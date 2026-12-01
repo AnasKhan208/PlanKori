@@ -33,6 +33,13 @@ export interface RateLimitCheckOptions {
   email?: string;
 }
 
+export interface UserRateLimitCheckOptions {
+  scope: string;
+  userId: string;
+  maxRequests: number;
+  windowSeconds: number;
+}
+
 /**
  * Enforces server-side fixed-window rate limiting via `public.check_rate_limit`,
  * which is executable ONLY by `service_role` (Decision D4 / ADR-020).
@@ -75,6 +82,32 @@ export async function enforceRateLimit({
     if (emailError || emailAllowed === false) {
       return false;
     }
+  }
+
+  return true;
+}
+
+/**
+ * Enforces authenticated user-scoped rate limiting (`<scope>:<user_id>`, e.g. `upload:<user_id>` 20/hr)
+ * per docs/09-RLS-AND-SECURITY.md §4.
+ */
+export async function enforceUserRateLimit({
+  scope,
+  userId,
+  maxRequests,
+  windowSeconds,
+}: UserRateLimitCheckOptions): Promise<boolean> {
+  const admin = createAdminClient();
+  const key = `${scope}:${userId.trim().toLowerCase()}`;
+
+  const { data: allowed, error } = await admin.rpc('check_rate_limit', {
+    p_key: key,
+    p_max_requests: maxRequests,
+    p_window_seconds: windowSeconds,
+  });
+
+  if (error || allowed === false) {
+    return false;
   }
 
   return true;

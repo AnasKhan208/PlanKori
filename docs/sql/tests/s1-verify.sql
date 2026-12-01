@@ -13,7 +13,7 @@ CREATE TEMP TABLE IF NOT EXISTS pg_temp.s1_verify_results (
   check_name text NOT NULL,
   details text NOT NULL
 );
-
+GRANT ALL ON TABLE pg_temp.s1_verify_results TO authenticated, anon;
 TRUNCATE TABLE pg_temp.s1_verify_results;
 
 DO $$

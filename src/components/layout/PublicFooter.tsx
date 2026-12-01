@@ -48,11 +48,17 @@ export async function PublicFooter({ session }: PublicFooterProps) {
               {tFooter('quickLinks')}
             </h2>
             <div className="flex flex-col items-start gap-1">
+              <Link
+                href="/companies"
+                className="inline-flex min-h-11 items-center text-sm font-medium text-foreground hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none rounded-sm"
+              >
+                {tCommon('companiesDirectory')}
+              </Link>
               {session ? (
                 <>
                   <Link
                     href={getDashboardPathForRole(session.role)}
-                    className="inline-flex min-h-11 items-center text-sm font-medium text-foreground hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none rounded-sm"
+                    className="inline-flex min-h-11 items-center text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none rounded-sm"
                   >
                     {tCommon('goToDashboard')}
                   </Link>
@@ -67,7 +73,7 @@ export async function PublicFooter({ session }: PublicFooterProps) {
                 <>
                   <Link
                     href="/register"
-                    className="inline-flex min-h-11 items-center text-sm font-medium text-foreground hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none rounded-sm"
+                    className="inline-flex min-h-11 items-center text-sm font-medium text-muted-foreground hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none rounded-sm"
                   >
                     {tCommon('register')}
                   </Link>

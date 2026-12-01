@@ -33,18 +33,24 @@ export async function PublicNavbar({ session }: PublicNavbarProps) {
             aria-label="Primary"
             className="hidden items-center gap-1 md:flex"
           >
-            <a
-              href="#how-it-works"
+            <Link
+              href="/companies"
+              className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+            >
+              {tNav('companies')}
+            </Link>
+            <Link
+              href="/#how-it-works"
               className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
             >
               {tNav('howItWorks')}
-            </a>
-            <a
-              href="#event-categories"
+            </Link>
+            <Link
+              href="/#event-categories"
               className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
             >
               {tNav('categories')}
-            </a>
+            </Link>
           </nav>
         </div>
 
@@ -56,6 +62,7 @@ export async function PublicNavbar({ session }: PublicNavbarProps) {
               fullName={session.fullName}
               email={session.email}
               role={session.role}
+              avatarUrl={session.avatarUrl}
             />
           ) : (
             <div className="flex items-center gap-1.5 sm:gap-2">

@@ -17,12 +17,26 @@ import {
 } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 
+export interface DashboardQuickLink {
+  href: string;
+  label: string;
+  variant?: 'default' | 'outline';
+}
+
 interface RoleDashboardPlaceholderProps {
   session: AuthenticatedSessionData;
+  banner?: React.ReactNode;
+  extraStatLabel?: string;
+  extraStatValue?: string;
+  quickLinks?: DashboardQuickLink[];
 }
 
 export async function RoleDashboardPlaceholder({
   session,
+  banner,
+  extraStatLabel,
+  extraStatValue,
+  quickLinks,
 }: RoleDashboardPlaceholderProps) {
   const locale = await getLocale();
   const tHome = await getTranslations('dashboard.home');
@@ -46,6 +60,8 @@ export async function RoleDashboardPlaceholder({
 
   return (
     <div className="space-y-6">
+      {banner}
+
       <div className="space-y-1.5">
         <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
           {tHome('welcome', { name: session.fullName })}
@@ -84,10 +100,10 @@ export async function RoleDashboardPlaceholder({
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center gap-2 text-xs font-medium">
               <ShieldCheckIcon className="size-4 text-primary" />
-              <span>{tHome('statusCardTitle')}</span>
+              <span>{extraStatLabel ?? tHome('statusCardTitle')}</span>
             </CardDescription>
             <CardTitle className="text-lg font-bold text-primary">
-              {tHome('statusActive')}
+              {extraStatValue ?? tHome('statusActive')}
             </CardTitle>
           </CardHeader>
         </Card>
@@ -102,17 +118,32 @@ export async function RoleDashboardPlaceholder({
             {nextDescByRole[session.role]}
           </CardDescription>
         </CardHeader>
-        <CardContent>
-          <Link
-            href="/settings/profile"
-            className={cn(
-              buttonVariants({ variant: 'outline' }),
-              'min-h-11 gap-2 text-sm font-semibold'
-            )}
-          >
-            <SettingsIcon className="size-4" />
-            <span>{tHome('manageSettingsCta')}</span>
-          </Link>
+        <CardContent className="flex flex-wrap items-center gap-3">
+          {quickLinks && quickLinks.length > 0 ? (
+            quickLinks.map((ql) => (
+              <Link
+                key={ql.href}
+                href={ql.href}
+                className={cn(
+                  buttonVariants({ variant: ql.variant ?? 'default' }),
+                  'min-h-11 gap-2 text-sm font-semibold'
+                )}
+              >
+                <span>{ql.label}</span>
+              </Link>
+            ))
+          ) : (
+            <Link
+              href="/settings/profile"
+              className={cn(
+                buttonVariants({ variant: 'outline' }),
+                'min-h-11 gap-2 text-sm font-semibold'
+              )}
+            >
+              <SettingsIcon className="size-4" />
+              <span>{tHome('manageSettingsCta')}</span>
+            </Link>
+          )}
         </CardContent>
       </Card>
     </div>

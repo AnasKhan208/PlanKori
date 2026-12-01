@@ -37,18 +37,20 @@
 | | **Read** | None (Public display comes from `companies`/`vendors` or safe views) | **Own** only (`id = auth.uid()`) | **Own** only (`id = auth.uid()`) | **Own** only (`id = auth.uid()`) | **All** |
 | | **Update** | None | **Own** (guarded: cannot edit `role`, `is_active`, `deleted_at`, `email`) | **Own** (guarded: cannot edit `role`, `is_active`, `deleted_at`, `email`) | **Own** (guarded: cannot edit `role`, `is_active`, `deleted_at`, `email`) | **All** (can toggle `is_active`) |
 | | **Delete** | None | Soft-delete Own | Soft-delete Own | Soft-delete Own | Soft-delete Any |
-| **`companies`** | **Create** | None | None | Auto-created at signup (1:1) | None | None |
-| | **Read** | **Public** (`verification_status = 'verified'`, non-deleted) | **Public** (`verified`) | **Own** (any status) + **Public** (`verified`) | **Public** (`verified`) | **All** |
-| | **Update** | None | None | **Own** (guarded: cannot edit `verification_status`, `is_featured`, `avg_rating`) | None | **All** (verify, suspend, feature) |
-| | **Delete** | None | None | Soft-delete Own | None | Soft-delete Any |
-| **`vendors`** | **Create** | None | None | None | Auto-created at signup (1:1) | None |
-| | **Read** | **Public** (`verification_status = 'verified'`, non-deleted) | **Public** (`verified`) | **Public** (`verified`) | **Own** (any status) + **Public** (`verified`) | **All** |
-| | **Update** | None | None | None | **Own** (guarded: cannot edit `verification_status`, `is_featured`, `avg_rating`) | **All** (verify, suspend, feature) |
-| | **Delete** | None | None | None | Soft-delete Own | Soft-delete Any |
+| **`companies`** | **Create** | None | None | Auto-created at signup (1:1) + backfilled | None | None |
+| | **Read (Base Table)** | None (uses `public_companies` view) | None (uses `public_companies` view) | **Own** only (`owner_id = auth.uid()`) | None (uses `public_companies` view) | **All** |
+| | **Read (`public_companies` View)** | **Public** (`verified`, non-deleted, safe columns only) | **Public** (`verified`, safe columns) | **Public** (`verified`, safe columns) | **Public** (`verified`, safe columns) | **Public** |
+| | **Update** | None | None | **Own** (guarded: cannot edit `verification_status`, `verified_at`, `verified_by`, `rejection_reason`, `is_featured`, `avg_rating`, `review_count`, `completed_events_count`, `deleted_at`; moves to `pending` strictly via `submit_verification_for_review()`) | None | **All** (verify/reject via `admin_review_verification()`, suspend, feature) |
+| | **Delete** | None | None | None (guarded) | None | Soft-delete Any |
+| **`vendors`** | **Create** | None | None | None | Auto-created at signup (1:1) + backfilled | None |
+| | **Read (Base Table)** | None (uses `public_vendors` view) | None (uses `public_vendors` view) | None (uses `public_vendors` view) | **Own** only (`owner_id = auth.uid()`) | **All** |
+| | **Read (`public_vendors` View)** | **Public** (`verified`, non-deleted, safe columns only) | **Public** (`verified`, safe columns) | **Public** (`verified`, safe columns) | **Public** (`verified`, safe columns) | **Public** |
+| | **Update** | None | None | None | **Own** (guarded: cannot edit `verification_status`, `verified_at`, `verified_by`, `rejection_reason`, `is_featured`, `avg_rating`, `review_count`, `completed_bookings_count`, `deleted_at`; moves to `pending` strictly via `submit_verification_for_review()`) | **All** (verify/reject via `admin_review_verification()`, suspend, feature) |
+| | **Delete** | None | None | None | None (guarded) | Soft-delete Any |
 | **`verification_documents`** | **Create** | None | None | **Own** | **Own** | None |
 | | **Read** | None | None | **Own** | **Own** | **All** |
-| | **Update** | None | None | None (upload new doc if rejected) | None (upload new doc if rejected) | **All** (approve/reject status) |
-| | **Delete** | None | None | **Own** (only while `pending`) | **Own** (only while `pending`) | **All** |
+| | **Update** | None | None | None (re-upload newest doc per type if rejected) | None (re-upload newest doc per type if rejected) | **All** (via `admin_review_verification()`) |
+| | **Delete** | None | None | **Own** (DB row only while `pending`; Storage `verification-docs` object delete is Admin only) | **Own** (DB row only while `pending`; Storage `verification-docs` object delete is Admin only) | **All** |
 | **`event_categories` & `vendor_categories`** | **Create/Update/Delete** | None | None | None | None | **All** |
 | | **Read** | **All** (`is_active = true`) | **All** (`is_active = true`) | **All** (`is_active = true`) | **All** (`is_active = true`) | **All** |
 | **`events`** | **Create** | None | **Own** (subject to monthly plan quota) | None | None | None |
@@ -117,7 +119,9 @@
    - Before a Host accepts a Company's bid (`events.status` reaches `'awarded'`), the Host's `phone`, `email`, and exact `address_line` are masked in public/company event views (companies only see `division`, `district`, `venue_name` if public, guest count, and budget range).
    - Before a Company accepts a Vendor's quotation (`bookings` created), the Vendor's direct `phone`/`email` and the Company's direct `phone`/`email` remain masked inside RFQ/Quotation/Chat payloads; messages matching BD phone patterns (`01[3-9]\d{8}` or spaced/dashed variants) or email patterns trigger automatic redaction (`is_redacted = true`) in pre-contract threads.
 3. **Host Private Notes Isolation:** `bids.host_notes` (where a Host writes internal comparison remarks like *"Negotiate stage cost down by 20k"*) is stripped from any Company-facing Server Action/query and protected via column/DTO selection.
-4. **Verification Document Strict Privacy:** NID scans, Trade Licenses, and TIN certificates in `verification-docs` bucket are readable **exclusively** by the uploading entity owner and `admin` via short-lived (60-second) signed URLs. Never expose them in public profiles.
+4. **Verification Document & KYC Field Strict Privacy (`ADR-025`):**
+   - Base `companies` and `vendors` tables allow `SELECT` **exclusively** for the owning user (`owner_id = auth.uid()`) or `admin`. Public and cross-role directory/profile reads go strictly through `public_companies` and `public_vendors` views, which filter `verification_status = 'verified' AND deleted_at IS NULL` and omit `owner_id`, `address`, `trade_license_no`, `tin_no`, `nid_or_trade_license_no`, and `rejection_reason`.
+   - NID scans, Trade Licenses, and TIN certificates in `verification-docs` bucket are readable **exclusively** by the uploading entity owner and `admin` via short-lived (60-second) signed URLs, and cannot be deleted by owners in Storage (Admin only). Never expose them in public profiles.
 5. **Financial Ledger Immutability:** `payments` and `audit_logs` cannot be inserted, updated, or deleted directly from the browser (`anon` or `authenticated` Supabase client). All payment rows are created and updated strictly by verified Server Actions and Webhook Route Handlers using the server-only admin client after cryptographic gateway validation.
 
 ---

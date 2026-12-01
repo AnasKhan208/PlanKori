@@ -10,8 +10,9 @@
 
 1. **PostgreSQL Row Level Security (RLS):** Enabled unconditionally on all **29 tables** in `public` (`ENABLE ROW LEVEL SECURITY`). Default deny applies whenever no policy matches.
 2. **`SECURITY DEFINER` Helper Functions:** Avoid self-referential RLS infinite recursion and expensive subqueries by resolving `current_user_role()`, `is_admin()`, `current_company_id()`, `current_vendor_id()`, `is_conversation_participant(uuid)`, and `is_company_invited_to_event(uuid)` with `STABLE SECURITY DEFINER SET search_path = public`.
-3. **Privilege-Escalation Column Guard Triggers:** Because PostgreSQL RLS controls row access rather than column-level updates on `UPDATE` policies, `BEFORE UPDATE` triggers (`protect_profile_sensitive_columns`, `protect_company_sensitive_columns`, `protect_vendor_sensitive_columns`) block non-admin users from altering `role`, `is_active`, `deleted_at`, `email`, `verification_status`, `verified_at`, `verified_by`, `is_featured`, `avg_rating`, `review_count`, or `completed_*_count` even via direct PostgREST `PATCH` calls.
-4. **Strict Service Role Isolation:** `SUPABASE_SERVICE_ROLE_KEY` is marked with `import 'server-only'` inside `src/lib/supabase/admin.ts` and used **only** inside verified payment webhooks, `/api/cron/daily-maintenance`, server-only rate limiting (`src/lib/utils/rate-limit.ts` calling `check_rate_limit()`), and authenticated Admin Server Actions.
+3. **Privilege-Escalation Column Guard Triggers (`ADR-026`):** Because PostgreSQL RLS controls row access rather than column-level updates on `UPDATE` policies, `BEFORE UPDATE` triggers (`protect_profile_sensitive_columns`, `protect_company_sensitive_columns`, `protect_vendor_sensitive_columns`) block non-admin client calls from altering `role`, `is_active`, `deleted_at`, `email`, `owner_id`, `verification_status`, `verified_at`, `verified_by`, `rejection_reason`, `is_featured`, `avg_rating`, `review_count`, or `completed_*_count` even via direct PostgREST `PATCH` calls. Owners transition `unsubmitted`/`rejected` → `pending` exclusively through the `SECURITY DEFINER` RPC `submit_verification_for_review()` after required `verification_documents` exist.
+4. **Safe Public Views (`ADR-025`):** Base tables `companies` and `vendors` deny public/cross-role `SELECT` so private KYC identifiers (`trade_license_no`, `tin_no`, `nid_or_trade_license_no`, `address`, `owner_id`, `rejection_reason`) never leak. Public and cross-role reads use `public_companies` and `public_vendors` (`security_barrier = true`, `GRANT SELECT` to `anon` and `authenticated`).
+5. **Strict Service Role Isolation:** `SUPABASE_SERVICE_ROLE_KEY` is marked with `import 'server-only'` inside `src/lib/supabase/admin.ts` and used **only** inside verified payment webhooks, `/api/cron/daily-maintenance`, and server-only rate limiting (`src/lib/utils/rate-limit.ts` calling `check_rate_limit()`). Admin KYC review (`admin_review_verification`) runs via the normal authenticated server client (`ADR-027`).
 
 ---
 
@@ -20,8 +21,8 @@
 | # | Table | `SELECT` Policy | `INSERT` Policy | `UPDATE` Policy | `DELETE` Policy |
 | :-: | :--- | :--- | :--- | :--- | :--- |
 | 1 | `profiles` | Own row (`id = auth.uid()`) or Admin (`is_admin()`) ONLY | Auth trigger only (`auth.users`) | Own row (guarded trigger) or Admin | Admin (soft delete preferred) |
-| 2 | `companies` | Public (`verified`, non-deleted), Own, or Admin | Auth trigger only | Own (guarded trigger) or Admin | Admin |
-| 3 | `vendors` | Public (`verified`, non-deleted), Own, or Admin | Auth trigger only | Own (guarded trigger) or Admin | Admin |
+| 2 | `companies` | Own (`owner_id = auth.uid()`) or Admin ONLY (public reads via `public_companies` view) | Auth trigger / backfill only | Own (strictly guarded trigger) or Admin | Admin |
+| 3 | `vendors` | Own (`owner_id = auth.uid()`) or Admin ONLY (public reads via `public_vendors` view) | Auth trigger / backfill only | Own (strictly guarded trigger) or Admin | Admin |
 | 4 | `verification_documents` | Own (`owner_id = auth.uid()`) or Admin | Own (`company`/`vendor` owner) | Admin only | Own while `status = 'pending'`, or Admin |
 | 5 | `event_categories` | Public (`is_active = true`) or Admin | Admin only | Admin only | Admin only |
 | 6 | `vendor_categories` | Public (`is_active = true`) or Admin | Admin only | Admin only | Admin only |
@@ -55,10 +56,10 @@
 
 | Bucket | Public? | `SELECT` (Read) | `INSERT` (Upload) | `DELETE` |
 | :--- | :---: | :--- | :--- | :--- |
-| `avatars` | Yes | Public (`anon` + `authenticated`) | Authenticated user into `{auth.uid()}/...` | Owner (`foldername[1] = auth.uid()`) |
-| `portfolio-media` | Yes | Public (`anon` + `authenticated`) | Authenticated Company/Vendor into `{auth.uid()}/...` | Owner (`foldername[1] = auth.uid()`) |
+| `avatars` | Yes | Public (`anon` + `authenticated`) | Authenticated user into `{auth.uid()}/...` (no upsert) | Owner (`foldername[1] = auth.uid()`) or Admin |
+| `portfolio-media` | Yes | Public (`anon` + `authenticated`) | Authenticated Company/Vendor (`current_user_role() IN ('company','vendor')`) into `{auth.uid()}/...` (no upsert) | Owner (`foldername[1] = auth.uid()`) or Admin |
 | `event-attachments` | No | Host (`foldername[1] = auth.uid()`), Admin, or Server-generated signed URL | Host into `{auth.uid()}/...` | Host (`foldername[1] = auth.uid()`) or Admin |
-| `verification-docs` | No | **STRICT:** Uploader (`foldername[1] = auth.uid()`) or `is_admin()` only | Company/Vendor into `{auth.uid()}/...` | Uploader (while pending) or Admin |
+| `verification-docs` | No | **STRICT:** Uploader (`foldername[1] = auth.uid()`) or `is_admin()` only | Company/Vendor into `{auth.uid()}/...` (no upsert) | **Admin only** (no owner delete — `ADR-028`) |
 | `chat-attachments` | No | Conversation participants (`is_conversation_participant(foldername[1]::uuid)`) or Admin | Conversation participants into `{conversation_id}/{auth.uid()}/...` | Admin only |
 | `dispute-evidence` | No | Dispute parties (via signed URL / dispute lookup) or Admin | Dispute participant into `{dispute_id}/{auth.uid()}/...` | Admin only |
 

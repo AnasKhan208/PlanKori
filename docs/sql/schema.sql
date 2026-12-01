@@ -801,6 +801,9 @@ CREATE TABLE public.rate_limit_buckets (
 -- 4. PERFORMANCE & SEARCH INDEXES
 -- ============================================================================
 
+CREATE UNIQUE INDEX idx_companies_slug_lower ON public.companies (lower(slug));
+CREATE UNIQUE INDEX idx_vendors_slug_lower ON public.vendors (lower(slug));
+
 CREATE INDEX idx_companies_search ON public.companies (verification_status, is_featured DESC, avg_rating DESC) WHERE deleted_at IS NULL;
 CREATE INDEX idx_companies_name_trgm ON public.companies USING gin (company_name gin_trgm_ops);
 CREATE INDEX idx_companies_division ON public.companies (division, district) WHERE deleted_at IS NULL;
@@ -862,6 +865,32 @@ $$;
 -- ============================================================================
 
 -- 6.1 Safe Auth Signup Provisioning (NEVER allows self-signup as 'admin')
+CREATE OR REPLACE FUNCTION public.build_provider_slug(
+  p_name text,
+  p_fallback_prefix text,
+  p_user_id uuid
+)
+RETURNS text
+LANGUAGE plpgsql
+IMMUTABLE
+SET search_path = public
+AS $$
+DECLARE
+  v_cleaned text;
+  v_suffix text;
+BEGIN
+  v_cleaned := btrim(lower(regexp_replace(COALESCE(p_name, ''), '[^a-zA-Z0-9]+', '-', 'g')), '-');
+  IF v_cleaned = '' OR v_cleaned !~ '[a-z]' THEN
+    v_cleaned := lower(COALESCE(NULLIF(btrim(p_fallback_prefix), ''), 'provider'));
+  END IF;
+  v_cleaned := btrim(left(v_cleaned, 53), '-');
+  v_suffix := lower(substr(replace(p_user_id::text, '-', ''), 1, 6));
+  RETURN v_cleaned || '-' || v_suffix;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.build_provider_slug(text, text, uuid) FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.handle_new_auth_user()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -872,6 +901,7 @@ DECLARE
   v_raw_role text;
   v_role public.user_role;
   v_full_name text;
+  v_entity_name text;
   v_locale text;
   v_slug text;
   v_free_plan_id uuid;
@@ -883,7 +913,7 @@ BEGIN
     v_role := v_raw_role::public.user_role;
   END IF;
 
-  v_full_name := COALESCE(NULLIF(trim(NEW.raw_user_meta_data ->> 'full_name'), ''), split_part(NEW.email, '@', 1));
+  v_full_name := COALESCE(NULLIF(btrim(NEW.raw_user_meta_data ->> 'full_name'), ''), split_part(COALESCE(NEW.email, 'user'), '@', 1));
   v_locale := COALESCE(NULLIF(NEW.raw_user_meta_data ->> 'preferred_locale', ''), 'en');
   IF v_locale NOT IN ('en', 'bn') THEN
     v_locale := 'en';
@@ -892,22 +922,18 @@ BEGIN
   INSERT INTO public.profiles (id, role, full_name, email, preferred_locale)
   VALUES (NEW.id, v_role, v_full_name, COALESCE(NEW.email, ''), v_locale);
 
-  v_slug := lower(regexp_replace(v_full_name, '[^a-zA-Z0-9]+', '-', 'g')) || '-' || substr(NEW.id::text, 1, 6);
-
   IF v_role = 'company' THEN
+    v_entity_name := COALESCE(NULLIF(btrim(NEW.raw_user_meta_data ->> 'business_name'), ''), v_full_name);
+    v_slug := public.build_provider_slug(v_entity_name, 'company', NEW.id);
     INSERT INTO public.companies (owner_id, company_name, slug)
-    VALUES (
-      NEW.id,
-      COALESCE(NULLIF(trim(NEW.raw_user_meta_data ->> 'business_name'), ''), v_full_name),
-      v_slug
-    );
+    VALUES (NEW.id, v_entity_name, v_slug)
+    ON CONFLICT (owner_id) DO NOTHING;
   ELSIF v_role = 'vendor' THEN
+    v_entity_name := COALESCE(NULLIF(btrim(NEW.raw_user_meta_data ->> 'business_name'), ''), v_full_name);
+    v_slug := public.build_provider_slug(v_entity_name, 'vendor', NEW.id);
     INSERT INTO public.vendors (owner_id, business_name, slug)
-    VALUES (
-      NEW.id,
-      COALESCE(NULLIF(trim(NEW.raw_user_meta_data ->> 'business_name'), ''), v_full_name),
-      v_slug
-    );
+    VALUES (NEW.id, v_entity_name, v_slug)
+    ON CONFLICT (owner_id) DO NOTHING;
   END IF;
 
   SELECT id INTO v_free_plan_id
@@ -1099,6 +1125,38 @@ $$;
 
 REVOKE ALL ON FUNCTION public.check_rate_limit(text, int, int) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.check_rate_limit(text, int, int) TO service_role;
+
+-- 6.5 Safe Public Directory Views (ADR-025)
+CREATE OR REPLACE VIEW public.public_companies
+WITH (security_barrier = true)
+AS
+SELECT
+  id, company_name, slug, tagline, description, logo_url, cover_url,
+  established_year, team_size, division, district, service_areas, portfolio_images,
+  avg_rating, review_count, completed_events_count, is_featured, verified_at
+FROM public.companies
+WHERE verification_status = 'verified' AND deleted_at IS NULL;
+
+CREATE OR REPLACE VIEW public.public_vendors
+WITH (security_barrier = true)
+AS
+SELECT
+  id, business_name, slug, primary_category_id, tagline, description,
+  logo_url, cover_url, division, district, service_areas,
+  avg_rating, review_count, completed_bookings_count, is_featured, verified_at
+FROM public.vendors
+WHERE verification_status = 'verified' AND deleted_at IS NULL;
+
+REVOKE ALL ON public.public_companies FROM PUBLIC;
+GRANT SELECT ON public.public_companies TO anon, authenticated, service_role;
+
+REVOKE ALL ON public.public_vendors FROM PUBLIC;
+GRANT SELECT ON public.public_vendors TO anon, authenticated, service_role;
+
+-- 6.6 KYC Submission & Admin Review RPCs (ADR-026, ADR-027)
+-- Full definitions maintained in supabase/migrations/0002_s02_profiles_kyc.sql:
+--   public.submit_verification_for_review() RETURNS public.verification_status
+--   public.admin_review_verification(p_target_type text, p_target_id uuid, p_decision text, p_reason text) RETURNS public.verification_status
 
 -- ============================================================================
 -- 7. IDEMPOTENT CATALOG SEED DATA (Plans + Bangladeshi Event & Vendor Categories)
