@@ -1,0 +1,302 @@
+# 05 — Business Rules and State Machines
+
+> **Document Status:** Canonical Domain Logic & State Transition Specification  
+> **Single Source of Truth:** Enum values match `docs/sql/schema.sql` verbatim. All transitions are enforced inside Server Actions / Route Handlers / SQL functions—never solely in client React state.
+
+---
+
+## 1. Entity Lifecycle State Machines
+
+### 1.1 Event Lifecycle (`public.event_status`)
+
+```mermaid
+stateDiagram-v2
+    [*] --> draft
+    draft --> published : Host publishes (quota check)
+    draft --> cancelled : Host deletes or cancels
+    published --> bidding_closed : Host closes early or deadline passes
+    published --> awarded : Host accepts 1 winning bid
+    published --> cancelled : Host cancels (0 funded escrow)
+    published --> expired : Deadline + 7d award window elapsed
+    bidding_closed --> awarded : Host accepts 1 winning bid
+    bidding_closed --> cancelled : Host cancels
+    bidding_closed --> expired : 7d award window elapsed
+    awarded --> in_progress : Advance escrow milestone funded
+    awarded --> cancelled : Cancelled before completion
+    awarded --> disputed : Host or Company opens dispute
+    in_progress --> completed : Event date passed & Host confirms
+    in_progress --> cancelled : Emergency cancellation
+    in_progress --> disputed : Host or Company opens dispute
+    disputed --> in_progress : Dispute resolved / withdrawn
+    disputed --> completed : Admin resolves in favor of completion
+    disputed --> cancelled : Admin resolves with full refund
+    completed --> [*]
+    cancelled --> [*]
+    expired --> [*]
+```
+
+| From | Event / Trigger | Actor | Guard Condition | Side Effects | To |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `draft` | Publish Event | Host | Valid dates (`bidding_deadline < event_date`), monthly quota ok | Increment `events_posted_count` | `published` |
+| `published` | Deadline Reached / Manual Close | System / Host | `now() >= bidding_deadline` or Host action | Stop new bid submissions | `bidding_closed` |
+| `published` / `bidding_closed` | Accept Winning Bid | Host | Target bid `status IN ('submitted', 'shortlisted')` | Reject other bids, set `winning_bid_id`, create 3 `host_to_company` milestones, open chat | `awarded` |
+| `published` / `bidding_closed` | Award Window Expired | Cron | `now() > bidding_deadline + interval '7 days'` and no `winning_bid_id` | Expire remaining open bids, notify Host | `expired` |
+| `awarded` | Advance Milestone Funded | Payment IPN | `advance` milestone `status = 'funded'` | Unlock Host/Company contact info, enable RFQ workspace | `in_progress` |
+| `in_progress` | Confirm Completion | Host (or Cron +14d post-event if no open disputes) | `current_date >= event_date` & no active unresolved bookings | Unlock two-way `reviews`, increment `completed_events_count` | `completed` |
+| `awarded` / `in_progress` | Open Dispute | Host / Company | Linked milestone funded | Freeze targeted milestone (`disputed`) | `disputed` |
+
+---
+
+### 1.2 Bid Lifecycle (`public.bid_status`)
+
+```mermaid
+stateDiagram-v2
+    [*] --> submitted : Verified Company submits bid
+    submitted --> shortlisted : Host shortlists
+    submitted --> accepted : Host awards event
+    submitted --> rejected : Host rejects or awards another
+    submitted --> withdrawn : Company withdraws before award
+    submitted --> expired : valid_until passed or event expired
+    shortlisted --> accepted : Host awards event
+    shortlisted --> rejected : Host rejects or awards another
+    shortlisted --> withdrawn : Company withdraws
+    shortlisted --> expired : valid_until passed or event expired
+    accepted --> [*]
+    rejected --> [*]
+    withdrawn --> [*]
+    expired --> [*]
+```
+
+- **Guard:** Only companies with `companies.verification_status = 'verified'` and available `max_bids_per_month` quota can create a bid on a `published` event before `bidding_deadline`.
+- **Quota Rule:** Withdrawing a bid does **not** restore the monthly bid quota slot (prevents spam-bid-and-withdraw gaming).
+
+---
+
+### 1.3 RFQ Lifecycle (`public.rfq_status`)
+
+```mermaid
+stateDiagram-v2
+    [*] --> draft
+    draft --> sent : Company dispatches RFQ (quota check)
+    sent --> quoted : Vendor submits quotation
+    sent --> declined : Vendor declines RFQ
+    sent --> cancelled : Company cancels RFQ
+    sent --> expired : response_deadline elapsed
+    quoted --> negotiating : Company sends counter-offer
+    quoted --> accepted : Company accepts quotation
+    quoted --> cancelled : Company rejects/cancels
+    quoted --> expired : Quotation valid_until elapsed
+    negotiating --> accepted : Company accepts revised quote
+    negotiating --> declined : Vendor withdraws or declines
+    negotiating --> cancelled : Company cancels
+    negotiating --> expired : Deadline elapsed
+    accepted --> [*]
+    declined --> [*]
+    cancelled --> [*]
+    expired --> [*]
+```
+
+---
+
+### 1.4 Quotation Lifecycle (`public.quotation_status`)
+
+```mermaid
+stateDiagram-v2
+    [*] --> submitted : Vendor submits initial quote (rev 1)
+    submitted --> countered_by_company : Company counters (max 5 rounds)
+    submitted --> accepted : Company accepts -> creates Booking
+    submitted --> rejected : Company rejects
+    submitted --> withdrawn : Vendor withdraws
+    submitted --> expired : valid_until passed
+    countered_by_company --> revised_by_vendor : Vendor revises price/terms (rev + 1)
+    countered_by_company --> withdrawn : Vendor declines counter
+    countered_by_company --> expired : valid_until passed
+    revised_by_vendor --> countered_by_company : Company counters (if rev < 5)
+    revised_by_vendor --> accepted : Company accepts -> creates Booking
+    revised_by_vendor --> rejected : Company rejects
+    revised_by_vendor --> withdrawn : Vendor withdraws
+    revised_by_vendor --> expired : valid_until passed
+    accepted --> [*]
+    rejected --> [*]
+    withdrawn --> [*]
+    expired --> [*]
+```
+
+---
+
+### 1.5 Booking Lifecycle (`public.booking_status`)
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending_advance : Quotation accepted
+    pending_advance --> confirmed : Advance milestone funded
+    pending_advance --> cancelled : Cancelled before advance paid
+    confirmed --> in_delivery : Vendor starts setup / dispatch
+    confirmed --> cancelled : Cancelled (policy refund rules)
+    confirmed --> disputed : Party opens dispute
+    in_delivery --> delivered : Vendor marks delivered
+    in_delivery --> disputed : Party opens dispute
+    delivered --> completed : Company confirms & final milestone approved
+    delivered --> disputed : Party opens dispute
+    disputed --> confirmed : Dispute resolved / withdrawn
+    disputed --> completed : Admin resolves release
+    disputed --> cancelled : Admin resolves full refund
+    completed --> [*]
+    cancelled --> [*]
+```
+
+- **Double-Booking Guard:** When transitioning `pending_advance` → `confirmed`, the Server Action locks `vendor_availability` rows for `service_date..COALESCE(service_end_date, service_date)` as `'booked'`. If any date is already `'booked'`, the confirmation fails and prompts refund/reschedule.
+
+---
+
+### 1.6 Escrow Milestone (`public.milestone_status`) & Payment (`public.payment_status`)
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending : Generated on Bid Award or Booking Created
+    pending --> funded : Gateway IPN/Callback validates payment
+    funded --> release_requested : Payee submits delivery/completion request
+    funded --> disputed : Payer or Payee opens dispute
+    funded --> refunded : Approved cancellation refund
+    release_requested --> approved_for_release : Payer approves OR 72h uncontested cron
+    release_requested --> disputed : Payer disputes before approval
+    approved_for_release --> released : Sandbox settlement / Admin payout logged
+    disputed --> released : Admin resolves release_payee or split
+    disputed --> refunded : Admin resolves refund_payer or split
+    released --> [*]
+    refunded --> [*]
+```
+
+**Payment Transaction State (`public.payment_status`):**
+`initiated` → `processing` → `succeeded` (terminal) | `failed` (terminal) | `cancelled` (terminal); `succeeded` → `refunded` (on refund settlement).
+
+---
+
+### 1.7 Subscription Lifecycle (`public.subscription_status`)
+
+```mermaid
+stateDiagram-v2
+    [*] --> active : Free plan at signup OR Paid plan checkout succeeded
+    [*] --> trialing : Optional promo trial (if granted by Admin)
+    trialing --> active : Paid checkout succeeded
+    trialing --> past_due : Trial end passed without payment
+    active --> past_due : current_period_end passed without renewal
+    active --> cancelled : User cancels (remains active until period end)
+    past_due --> active : Renewal checkout succeeded within 3d grace
+    past_due --> expired : 3-day grace elapsed -> fallback to free plan
+    cancelled --> expired : current_period_end reached -> fallback to free plan
+    expired --> active : User purchases plan again
+```
+
+---
+
+### 1.8 Dispute Lifecycle (`public.dispute_status`)
+
+```mermaid
+stateDiagram-v2
+    [*] --> open : Party files dispute + freezes milestone
+    open --> awaiting_response : System notifies counterparty (48h window)
+    open --> closed_cancelled : Raising party withdraws before review
+    awaiting_response --> under_review : Counterparty responds OR 48h elapsed
+    awaiting_response --> closed_cancelled : Raising party withdraws
+    under_review --> resolved_refund_payer : Admin refunds 100% to payer
+    under_review --> resolved_release_payee : Admin releases 100% to payee
+    under_review --> resolved_split : Admin splits exact BDT amounts
+    resolved_refund_payer --> [*]
+    resolved_release_payee --> [*]
+    resolved_split --> [*]
+    closed_cancelled --> [*]
+```
+
+---
+
+### 1.9 Provider Verification Lifecycle (`public.verification_status`)
+
+```mermaid
+stateDiagram-v2
+    [*] --> unsubmitted : Company or Vendor row created at signup
+    unsubmitted --> pending : Provider uploads docs & submits for review
+    pending --> under_review : Admin opens review case
+    pending --> verified : Admin approves directly
+    pending --> rejected : Admin rejects with reason
+    under_review --> verified : Admin approves
+    under_review --> rejected : Admin rejects with reason
+    rejected --> pending : Provider uploads corrected docs & resubmits
+    verified --> suspended : Admin suspends for policy/fraud violation
+    suspended --> verified : Admin reinstates after appeal
+```
+
+---
+
+## 2. Core Business Rules
+
+### 2.1 Monthly Quota & Reset Rules
+- Quotas are tracked per calendar month using `period_month = date_trunc('month', now() AT TIME ZONE 'Asia/Dhaka')::date` inside `subscription_usage`.
+- Monthly counters reset automatically at **00:00:00 `Asia/Dhaka` (UTC+6)** on the 1st of every month (naturally handled because `period_month` keys a fresh row for the new month).
+- Unused monthly quotas **do not roll over** to the next month.
+- **What counts toward monthly quota:**
+  - Host: Transitioning an event from `draft` → `published` (`events_posted_count`). Drafts are unlimited.
+  - Company Bids: Creating a bid (`bids_submitted_count`). Editing or withdrawing does not refund or double-count.
+  - Company RFQs: Transitioning an RFQ to `sent` (`rfqs_sent_count`). Draft RFQs do not consume quota.
+  - Vendor Quotations: Creating the initial quotation for an RFQ (`quotations_submitted_count`). Revising an existing quotation during negotiation (`rev 2..5`) does **not** consume extra quotation quota.
+  - Vendor Active Services: Hard cap on concurrent `vendor_services` where `is_active = true AND deleted_at IS NULL` (`max_active_services`).
+
+### 2.2 Visibility & Anti-Circumvention Rules
+- **Invite-Only Events:** Visible exclusively to the `host`, `admin`, and companies listed in `event_invitations`.
+- **Pre-Contract Contact Masking:**
+  - Before `events.status = 'awarded'`, Host email, phone, and exact street address are withheld from Company views.
+  - Before `bookings` exists, Vendor/Company phone and email are withheld in RFQ views.
+  - Chat messages and bid/quotation text fields run through a server-side sanitizer before contract award that replaces Bangladeshi mobile regexes (`(?:\+?88)?01[3-9][\s\-]?\d{4}[\s\-]?\d{4}`) and email addresses with `[Contact shared automatically after booking/award]`, setting `messages.is_redacted = true`.
+
+### 2.3 Two-Track Escrow & Commission Calculation Rules
+PlanKori operates **two independent escrow tracks** (`escrow_track`):
+1. **Track 1 (`host_to_company`):** Host funds milestones → Company receives net payout after Company's plan commission.
+2. **Track 2 (`company_to_vendor`):** Company funds milestones → Vendor receives net payout after Vendor's plan commission.
+
+**Default 3-Milestone Split (on Bid Award or Quotation Acceptance):**
+- **Milestone 1 (`advance`):** `30%` of `agreed_amount`, due immediately to activate contract / lock vendor date.
+- **Milestone 2 (`milestone`):** `40%` of `agreed_amount`, due `7 days` before `event_date` / `service_date` (or on `event_date - 1 day` if booked within 7 days).
+- **Milestone 3 (`final`):** `30%` of `agreed_amount`, due upon event/service delivery completion.
+
+**Commission Snapshot & BDT Arithmetic (Exact Rounding):**
+- At the moment `escrow_milestones` rows are generated, the payee's (`companies` for Track 1, `vendors` for Track 2) active subscription `commission_rate_pct` is snapshotted onto each milestone:
+  - `Free` tier = `5.00%` | `Basic` tier = `3.00%` | `Premium` tier = `1.50%`
+  - **Host pays `0.00%` platform fee on escrow** (commission is deducted from the provider's gross milestone payout).
+- Formula (all values rounded to 2 decimal places in `NUMERIC(12,2)`):
+  $$\text{commission\_amount} = \text{ROUND}\left(\text{gross\_amount} \times \frac{\text{commission\_rate\_pct}}{100}, 2\right)$$
+  $$\text{net\_payout\_amount} = \text{gross\_amount} - \text{commission\_amount}$$
+
+**Worked BDT Example:**
+- Host awards Company (on `company_basic`, `3.00%` fee) a `৳ 5,00,000` wedding contract:
+  - Advance (30%): `gross_amount = ৳ 1,50,000.00`, `commission_amount = ৳ 4,500.00`, `net_payout_amount = ৳ 1,45,500.00`.
+  - Pre-Event Milestone (40%): `gross = ৳ 2,00,000.00`, `commission = ৳ 6,000.00`, `net = ৳ 1,94,000.00`.
+  - Final Milestone (30%): `gross = ৳ 1,50,000.00`, `commission = ৳ 4,500.00`, `net = ৳ 1,45,500.00`.
+- That Company then books a Catering Vendor (on `vendor_free`, `5.00%` fee) for `৳ 2,00,000`:
+  - Advance (30%): `gross = ৳ 60,000.00`, `commission = ৳ 3,000.00`, `net = ৳ 57,000.00`.
+
+### 2.4 Cancellation & Refund Policy
+
+| Scenario | Timing Before `event_date` / `service_date` | Refund to Payer (on Funded Milestones) | Retention / Fee to Payee | Side Effects |
+| :--- | :--- | :---: | :---: | :--- |
+| **Payer Cancels** (Host cancels event OR Company cancels booking) | **> 30 days** before date | **90%** of funded Advance (100% of unfunded/future milestones cancelled) | **10%** of funded Advance (retained as planning/date-hold fee, minus commission) | Availability unlocked; notification sent |
+| | **15 – 30 days** before date | **50%** of funded Advance (plus 100% of unused mid/final milestones if not yet incurred) | **50%** of funded Advance | Availability unlocked |
+| | **7 – 14 days** before date | **25%** of funded Advance | **75%** of funded Advance | Availability unlocked |
+| | **< 7 days** before date | **0%** of Advance (100% of unstarted final milestone if service not rendered) | **100%** of Advance | Counterparty may dispute if force majeure |
+| **Payee Cancels** (Company withdraws post-award OR Vendor cancels confirmed booking) | Any time | **100%** of all funded milestones refunded to Payer | **0%** | Strike logged in `audit_logs`; 3 strikes in 90 days triggers Admin `suspended` review; Host/Company can invite backup provider |
+| **Mutual Cancellation / Force Majeure** | Any time | Per mutually agreed split or Admin resolution | Per mutually agreed split | Both parties confirm or Admin executes `resolved_split` |
+
+### 2.5 Expiry & Auto-Approval Windows
+- **Bid Default Validity:** `14 days` from submission or `bidding_deadline + 7 days`, whichever is later (editable by Company on submission).
+- **Event Award Window:** `7 days` after `bidding_deadline`; if Host takes no action, daily cron sets `events.status = 'expired'` and expires remaining bids.
+- **RFQ Default Response Deadline:** `72 hours` from dispatch (Company may set 24h–14 days).
+- **Quotation Default Validity:** `7 days` from latest revision.
+- **Dispute Counterparty Rebuttal Window:** `48 hours` after dispute opened (`awaiting_response` → `under_review`).
+- **Uncontested Milestone Release Auto-Approval:** `72 hours` after payee marks `release_requested` (only valid on or after `event_date` / `service_date`), if payer has neither approved nor filed a dispute, daily cron auto-transitions `release_requested` → `approved_for_release`.
+
+---
+
+## 3. Assumptions
+
+1. **Fixed 30/40/30 Milestone Split for MVP:** Custom milestone percentage builders add edge-case complexity; MVP standardizes `30% Advance / 40% Mid-Milestone / 30% Final` across all contracts (with Admin split-override during disputes).
+2. **Last-Minute Bookings (< 7 Days Out):** If a booking is created within 7 days of `service_date`, Milestone 1 (`30%`) and Milestone 2 (`40%`) share `due_date = service_date - 1 day` so funds are secured before execution begins.
+3. **Gateway Transaction Fees:** Payment gateway MDR fees (SSLCommerz/bKash ~1.5%–2.5% in production) are absorbed from PlanKori's platform commission or passed transparently at checkout in Phase 2; in Sandbox MVP, `payments.amount` equals exact `escrow_milestones.gross_amount`.

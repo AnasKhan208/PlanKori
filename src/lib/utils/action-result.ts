@@ -1,0 +1,40 @@
+export type ErrorCode =
+  | 'UNAUTHENTICATED'
+  | 'FORBIDDEN'
+  | 'VALIDATION_ERROR'
+  | 'NOT_FOUND'
+  | 'VERIFICATION_REQUIRED'
+  | 'QUOTA_EXCEEDED'
+  | 'SERVICE_LIMIT_REACHED'
+  | 'INVITE_LIMIT_REACHED'
+  | 'INVALID_STATE_TRANSITION'
+  | 'DATE_UNAVAILABLE'
+  | 'RATE_LIMITED'
+  | 'PAYMENT_ERROR'
+  | 'INTERNAL_ERROR';
+
+export type ActionResult<T = void> =
+  | { success: true; data: T }
+  | {
+      success: false;
+      error: {
+        code: ErrorCode;
+        message: string;
+        fieldErrors?: Record<string, string[]>;
+      };
+    };
+
+export function actionSuccess<T>(data: T): ActionResult<T> {
+  return { success: true, data };
+}
+
+export function actionError<T = never>(
+  code: ErrorCode,
+  message: string,
+  fieldErrors?: Record<string, string[]>
+): ActionResult<T> {
+  return {
+    success: false,
+    error: fieldErrors ? { code, message, fieldErrors } : { code, message },
+  };
+}

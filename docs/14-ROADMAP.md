@@ -1,0 +1,229 @@
+# 14 — Vertical Slice Implementation Roadmap (`S1`–`S14`)
+
+> **Document Status:** Canonical Execution Plan  
+> **Delivery Strategy:** 14 small, end-to-end vertical slices. Each slice includes its own DB migration, RLS, Server Actions, UI, and tests—sized for a single focused AI coding session.
+
+---
+
+## 1. Slice Dependency Graph
+
+```mermaid
+flowchart TD
+    S1["S1: Setup, Auth, Roles & i18n Shell"] --> S2["S2: Profiles & KYC Verification"]
+    S2 --> S3["S3: Host Events & Dashboard"]
+    S3 --> S4["S4: Company Job Board & Bidding"]
+    S4 --> S5["S5: Bid Comparison, Invites & Award"]
+    S2 --> S6["S6: Vendor Services, Calendar & Directory"]
+    S5 --> S7["S7: RFQ, Quotations & Negotiation"]
+    S6 --> S7
+    S7 --> S8["S8: Bookings & Execution Checklist"]
+    S5 --> S9["S9: Realtime Chat & Notifications"]
+    S8 --> S9
+    S1 --> S10["S10: Subscriptions & Feature Gating"]
+    S5 --> S11["S11: Payments Sandbox & Escrow"]
+    S8 --> S11
+    S10 --> S11
+    S11 --> S12["S12: Two-Way Reviews & Disputes"]
+    S2 --> S13["S13: Full Admin Panel & Audit Logs"]
+    S12 --> S13
+    S9 --> S14["S14: Analytics, Cron, Polish & Deploy"]
+    S13 --> S14
+```
+
+---
+
+## 2. Detailed Slice Specifications
+
+### Slice 1 (`S1`): Setup, Auth, Roles, i18n & Base Layout
+- **1. Goal:** Initialize Next.js + Tailwind + shadcn/ui + Supabase SSR auth, role-based routing, `next-intl` (`en`/`bn`), and responsive dashboard shell.
+- **2. Scope:** Project scaffold, `src/env.ts`, `src/proxy.ts` (Next.js 16 replacement for `middleware.ts`), landing page `/`, `/login`, `/register`, `/forgot-password`, `/reset-password`, `/api/auth/callback`, role redirect stubs (`/host/dashboard`, `/company/dashboard`, `/vendor/dashboard`, `/admin/dashboard`), `EN/বাংলা` switcher (`NEXT_LOCALE` cookie + `profiles.preferred_locale`). Excludes KYC uploads and full dashboards.
+- **3. Database Changes:** `0001_s01_auth_profiles.sql` (applied via Hosted Supabase SQL Editor) — extensions (`pgcrypto`, `pg_trgm`), `user_role`, `plan_tier`, `billing_cycle`, `subscription_status`, `set_updated_at()`, `profiles`, `subscription_plans` (seed 9 plans), `subscriptions`, `rate_limit_buckets`, `check_rate_limit()` (revoked from `anon`/`authenticated`, `service_role` only), `handle_new_auth_user()` trigger (S1 form: `profiles` + `free` subscription only).
+- **4. Pages / Routes:** `/`, `/login`, `/register`, `/forgot-password`, `/reset-password`, `/api/auth/callback`, role dashboard shells, `/settings/profile` (locale/password stub).
+- **5. Server Logic:** `registerUser`, `loginUser`, `logoutUser`, `requestPasswordReset`, `resendVerificationEmail`, `resetPassword`, `updateLocalePreference`.
+- **6. RLS & Storage Changes:** Enable RLS on `profiles` (strictly owner or admin `SELECT`), `subscription_plans`, `subscriptions`, `rate_limit_buckets`; `protect_profile_sensitive_columns()` trigger (`role`, `is_active`, `deleted_at`, `email`).
+- **7. Acceptance Criteria:** Registering as `host`/`company`/`vendor` provisions `profiles` + `free` plan; `'admin'` signup rejected; supports both `Confirm email` `OFF` (dev) and `ON` (with resend action); role guard reads `profiles.role` on server and redirects cross-role access.
+- **8. Test Checklist:** Vitest unit tests (Zod auth schemas, role whitelist, `getDashboardPathForRole`, safe redirect helper, `en`/`bn` key parity); hosted SQL verification script `docs/sql/tests/s1-verify.sql`; verify `360px` mobile header/nav.
+- **9. Dependencies:** None (starting slice).
+- **10. Definition of Done:** `pnpm typecheck`, `pnpm lint`, `pnpm test` green, `s1-verify.sql` prints all `PASS`, local login/logout/reset/locale switch verified.
+
+---
+
+### Slice 2 (`S2`): Role Profiles & KYC Verification Upload
+- **1. Goal:** Complete Host, Company, and Vendor profile management, WebP portfolio uploads, private KYC document submission, and a minimal Admin KYC verification helper so downstream slices have verified accounts.
+- **2. Scope:** Profile editors, `companies` & `vendors` public pages (`/companies/[slug]`, `/vendors/[slug]`), `/companies` directory stub, private `verification-docs` upload, KYC status banners, minimal `/admin/verifications` queue (full Admin suite finishes in `S13`).
+- **3. Database Changes:** `0002_s02_profiles_kyc.sql` — `verification_status`, `document_type`, `vendor_categories` (seed 7 categories), `companies`, `vendors`, `verification_documents`, `audit_logs`, `handle_new_auth_user()` updated to create 1:1 `companies`/`vendors` stub.
+- **4. Pages / Routes:** `/companies`, `/companies/[slug]`, `/company/profile`, `/company/verification`, `/vendor/profile`, `/vendor/verification`, `/settings/profile`, `/admin/verifications`.
+- **5. Server Logic:** `updateHostProfile`, `updateCompanyProfile`, `updateVendorProfile`, `submitVerificationDocument`, `getPrivateDocumentSignedUrl`, minimal `adminReviewVerification`.
+- **6. RLS & Storage Changes:** Enable RLS on `companies`, `vendors`, `verification_documents`, `vendor_categories`, `audit_logs`; column-protection triggers on `companies` & `vendors`; create buckets `avatars`, `portfolio-media`, `verification-docs` + storage policies.
+- **7. Acceptance Criteria:** Only `verified` companies/vendors appear on public `/companies`; non-admin cannot read another user's `verification-docs` or mutate `verification_status`; client compresses images to WebP.
+- **8. Test Checklist:** RLS test verifying private `verification-docs` isolation and column trigger block; UI test upload ≤ 5 MB & rejection reason banner.
+- **9. Dependencies:** `S1`.
+- **10. Definition of Done:** Profiles save with BD divisions, KYC files upload privately, Admin can approve/reject and log `audit_logs`.
+
+---
+
+### Slice 3 (`S3`): Host Event Creation, Attachments & Host Dashboard
+- **1. Goal:** Enable Hosts to create event drafts, upload private inspiration attachments, publish events, and manage them from `/host/dashboard`.
+- **2. Scope:** Event categories lookup, multi-step event brief form, WebP/PDF attachments (`event-attachments`), draft→published→cancelled transitions, Host dashboard KPIs. Excludes direct invites (`S5`) and bids (`S4`).
+- **3. Database Changes:** `0003_s03_events.sql` — `event_status`, `event_categories` (seed 7 Bangladeshi categories), `events`, `event_attachments`, `subscription_usage`, `consume_monthly_quota()`.
+- **4. Pages / Routes:** `/host/dashboard`, `/host/events`, `/host/events/new`, `/host/events/[id]`.
+- **5. Server Logic:** `createOrUpdateEventDraft`, `publishEvent`, `addEventAttachment`, `closeEventBidding`, `cancelEvent` (pre-escrow path).
+- **6. RLS & Storage Changes:** RLS on `event_categories`, `events`, `event_attachments`, `subscription_usage`; `event-attachments` private storage bucket & policies.
+- **7. Acceptance Criteria:** Host Free can publish up to 2 events/month (`QUOTA_EXCEEDED` on 3rd); `budget_max >= budget_min` and `bidding_deadline < event_date` enforced server-side.
+- **8. Test Checklist:** Unit test event Zod schema; RLS test ensuring Host B cannot edit Host A's event; verify `৳` BDT formatting on mobile.
+- **9. Dependencies:** `S2`.
+- **10. Definition of Done:** Host creates, attaches files, publishes, and views live event summary on `/host/dashboard`.
+
+---
+
+### Slice 4 (`S4`): Company Job Board, Search/Filter & Bid Submission
+- **1. Goal:** Let verified Event Management Companies discover open Host events and submit structured competitive bids.
+- **2. Scope:** `/company/jobs` filterable by BD division, category, budget, guest count; `/company/jobs/[eventId]` brief viewer (with masked Host contact info); structured bid builder; `/company/bids` tracker (submit, edit, withdraw).
+- **3. Database Changes:** `0004_s04_bids.sql` — `bid_status`, `bids` (unique `(event_id, company_id)`), deferred FK `events.winning_bid_id`.
+- **4. Pages / Routes:** `/company/dashboard`, `/company/jobs`, `/company/jobs/[eventId]`, `/company/bids`.
+- **5. Server Logic:** `submitBid`, `updateOrWithdrawBid`, Company job board queries (with `pg_trgm` & masked Host phone/email).
+- **6. RLS & Storage Changes:** Enable RLS on `bids` (strict competitive isolation: Company sees ONLY own bids); update `events_select` policy for verified companies.
+- **7. Acceptance Criteria:** Unverified companies see `VERIFICATION_REQUIRED`; verified `company_free` capped at 3 bids/month; Company B querying `bids` receives 0 rows for Company A; phone/email stripped from pre-award cover letters.
+- **8. Test Checklist:** RLS isolation test between 2 companies; unit test contact redaction regex; E2E/manual bid submission flow.
+- **9. Dependencies:** `S3`.
+- **10. Definition of Done:** Verified company browses Dhaka/Chattogram events, submits structured JSONB package bid, and tracks status.
+
+---
+
+### Slice 5 (`S5`): Host Bid Comparison, Direct Invites & Event Award
+- **1. Goal:** Enable Hosts to invite verified companies directly, compare bids side-by-side, shortlist candidates, and award 1 winning company.
+- **2. Scope:** Direct invitation picker (plan limit `3`/`10`/Unlimited), `is_invite_only` enforcement, side-by-side comparison drawer, private `host_notes`, atomic award workflow (creating placeholder `host_to_company` schedule structure finalized in `S11`).
+- **3. Database Changes:** `0005_s05_invitations_award.sql` — `invitation_status`, `event_invitations`, helper `is_company_invited_to_event()`.
+- **4. Pages / Routes:** `/host/events/[id]/bids`, update `/host/events/[id]` & `/company/jobs` (Invited tab).
+- **5. Server Logic:** `inviteCompanyToEvent`, `shortlistOrRejectBid`, `saveBidHostNotes`, `awardEventToBid` (atomic bid accept + reject others + event `awarded`).
+- **6. RLS & Storage Changes:** Enable RLS on `event_invitations`; update `events_select` & `bids_insert_verified_company` for `is_invite_only` events.
+- **7. Acceptance Criteria:** Invite-only event hidden from uninvited companies; awarding atomically marks 1 bid `accepted`, others `rejected`, and sets `events.status = 'awarded'`.
+- **8. Test Checklist:** Integration test for `awardEventToBid` atomicity & invite limit enforcement; verify `host_notes` stripped from Company queries.
+- **9. Dependencies:** `S4`.
+- **10. Definition of Done:** Host compares bids, saves private notes, invites companies, and awards an event cleanly.
+
+---
+
+### Slice 6 (`S6`): Vendor Services, Availability Calendar & Public Directory
+- **1. Goal:** Enable Vendors to publish service packages with BDT pricing units and manage their availability calendar, powering the public `/vendors` directory.
+- **2. Scope:** Vendor service CRUD, `max_active_services` enforcement (`2`/`10`/Unlimited), interactive 90-day `vendor_availability` calendar, public `/vendors` and `/vendors/[slug]` pages with category, division, price & date availability search.
+- **3. Database Changes:** `0006_s06_vendor_services_availability.sql` — `pricing_unit`, `availability_status`, `vendor_services`, `vendor_availability`.
+- **4. Pages / Routes:** `/vendor/dashboard`, `/vendor/services`, `/vendor/availability`, `/vendors`, `/vendors/[slug]`.
+- **5. Server Logic:** `upsertVendorService`, `setVendorAvailability`, public vendor search queries (`pg_trgm` + date exclusion).
+- **6. RLS & Storage Changes:** Enable RLS on `vendor_services`, `vendor_availability` (protecting `'booked'` rows from manual unlock).
+- **7. Acceptance Criteria:** `vendor_free` blocked from activating >2 services; `/vendors?date=2027-01-20` excludes vendors marked `blocked` or `booked` on that date.
+- **8. Test Checklist:** Integration test service cap & availability date filter; mobile calendar touch-target check.
+- **9. Dependencies:** `S2`.
+- **10. Definition of Done:** Verified vendor publishes packages, blocks offline dates, and appears in public filtered directory.
+
+---
+
+### Slice 7 (`S7`): Company-to-Vendor RFQs, Quotations & Negotiation
+- **1. Goal:** Build the B2B sourcing loop where awarded Companies send RFQs to Vendors, receive itemized quotations, negotiate counter-offers, and accept a winning quote.
+- **2. Scope:** Single/multi-vendor RFQ dispatch, Vendor RFQ inbox & quotation builder, JSONB `negotiation_history` (max 5 rounds), Company quotation comparison per event, accept quotation transition.
+- **3. Database Changes:** `0007_s07_rfqs_quotations.sql` — `rfq_status`, `quotation_status`, `rfqs`, `quotations`.
+- **4. Pages / Routes:** `/company/events/[id]` (Sourcing/RFQ tab), `/company/rfqs`, `/vendor/rfqs`, `/vendor/rfqs/[id]`.
+- **5. Server Logic:** `sendRfq`, `declineRfq`, `submitQuotation`, `counterQuotation`, `reviseQuotation`, `acceptQuotation`.
+- **6. RLS & Storage Changes:** Enable RLS on `rfqs` and `quotations` (strictly scoped to sending company and target vendor).
+- **7. Acceptance Criteria:** `consume_monthly_quota` gates both RFQs (Company) and initial Quotations (Vendor); revising a quote does not burn extra quota; max 5 rounds enforced; accepting creates a booking record (`S8` completes full booking lifecycle).
+- **8. Test Checklist:** Unit test negotiation round limit & line-item sum validation; integration test cross-vendor RFQ isolation.
+- **9. Dependencies:** `S5`, `S6`.
+- **10. Definition of Done:** Company and Vendor complete full RFQ → Quote → Counter → Revised Quote → Accept loop.
+
+---
+
+### Slice 8 (`S8`): Vendor Bookings, Date Locking & Execution Checklist
+- **1. Goal:** Formalize confirmed B2B vendor bookings with automatic availability locking and launch the shared `event_tasks` execution checklist.
+- **2. Scope:** `bookings` lifecycle (`pending_advance` → `confirmed` → `in_delivery` → `delivered` → `completed` / `cancelled`), `vendor_availability` `'booked'` lock, `event_tasks` checklist builder for Companies, Host read-only progress view, Vendor task status updates.
+- **3. Database Changes:** `0008_s08_bookings_tasks.sql` — `booking_status`, `task_status`, `bookings`, deferred FK `vendor_availability.booking_id`, `event_tasks`.
+- **4. Pages / Routes:** `/company/bookings`, `/company/events/[id]` (Checklist & Bookings tabs), `/vendor/bookings`, `/vendor/bookings/[id]`, update `/host/events/[id]` (Read-only checklist progress).
+- **5. Server Logic:** `acceptQuotation` booking creation + `updateBookingDeliveryStatus`, `cancelBooking`, `upsertEventTask`, `confirmEventCompleted`.
+- **6. RLS & Storage Changes:** Enable RLS on `bookings` and `event_tasks` (Host sees `is_visible_to_host = true` only; Vendor sees only tasks linked to own `booking_id`).
+- **7. Acceptance Criteria:** Confirming booking locks `vendor_availability` date; Vendor cannot manually unlock `'booked'` dates; Host sees progress bar without seeing internal Company-only tasks.
+- **8. Test Checklist:** Integration test double-booking conflict guard & task visibility RLS; manual QA of delivery progression.
+- **9. Dependencies:** `S7`.
+- **10. Definition of Done:** Accepted quotation creates booking, locks vendor date, and Company/Vendor/Host share live checklist progress.
+
+---
+
+### Slice 9 (`S9`): Context-Scoped Realtime Chat & Notifications
+- **1. Goal:** Enable real-time contextual messaging (`host_company`, `company_vendor`) with pre-award contact redaction, plus in-app notifications and critical Resend emails.
+- **2. Scope:** Auto-created conversations on shortlist/award/RFQ, `/messages` inbox & `/messages/[conversationId]` Realtime view (with strict unmount cleanup), private `chat-attachments`, regex contact redaction, `notifications` bell + Resend email helper.
+- **3. Database Changes:** `0009_s09_chat_notifications.sql` — `conversation_type`, `notification_type`, `conversations`, `conversation_participants`, `messages`, `notifications`.
+- **4. Pages / Routes:** `/messages`, `/messages/[conversationId]`, `/notifications`, header `NotificationBell`.
+- **5. Server Logic:** `sendChatMessage`, `markConversationRead`, `markNotificationsRead`, `sendTransactionalEmail()` (Resend wrapper with daily quota guard).
+- **6. RLS & Storage Changes:** Enable RLS on `conversations`, `conversation_participants`, `messages`, `notifications`; create `chat-attachments` private bucket & policies.
+- **7. Acceptance Criteria:** Realtime messages appear without page refresh; channel unsubscribes on route leave; BD phones/emails redacted in pre-award threads; non-participants get 0 rows.
+- **8. Test Checklist:** Unit test BD phone/email sanitizer; RLS test for conversation participant isolation; 2-browser Realtime delivery test.
+- **9. Dependencies:** `S5`, `S8`.
+- **10. Definition of Done:** Contextual chat and Resend notifications work reliably across Host↔Company and Company↔Vendor workflows.
+
+---
+
+### Slice 10 (`S10`): Subscription Plans, Usage Meters & Feature Gating
+- **1. Goal:** Build the `/pricing` showcase, `/settings/subscription` quota meter & upgrade/downgrade management, and complete server-side feature gating across all paid perks.
+- **2. Scope:** Public `/pricing` page, `/settings/subscription` dashboard, upgrade checkout trigger (wired to `S11` gateway), scheduled downgrades, pro-rata Basic→Premium calculator, analytics/featured/invite-only paywall guards.
+- **3. Database Changes:** `0010_s10_subscription_enhancements.sql` — helper view/RPCs for usage summary & featured flag sync triggers/functions.
+- **4. Pages / Routes:** `/pricing`, `/settings/subscription`, gated paywall cards on `/company/analytics` & `/vendor/analytics`.
+- **5. Server Logic:** `getActiveSubscriptionWithUsage`, `initiateSubscriptionCheckout` (session prep), `schedulePlanDowngradeOrCancel`, `assertPlanFeature()`.
+- **6. RLS & Storage Changes:** Verify `subscription_plans`, `subscriptions`, `subscription_usage` RLS policies prevent client plan tampering.
+- **7. Acceptance Criteria:** Free users cannot access `has_analytics_access` data or `is_invite_only`; Basic→Premium pro-rata credit computes accurately in BDT; scheduled downgrade preserves paid tier until `current_period_end`.
+- **8. Test Checklist:** Unit test pro-rata math & downgrade scheduling; integration test concurrent `consume_monthly_quota` race-condition safety.
+- **9. Dependencies:** `S1`–`S8`.
+- **10. Definition of Done:** All plan limits, badges, and paywalls enforce accurately on server and display clear meters in UI.
+
+---
+
+### Slice 11 (`S11`): SSLCommerz & bKash Sandbox Payments + Two-Track Escrow
+- **1. Goal:** Integrate SSLCommerz and bKash Tokenized Checkout Sandboxes for subscription billing and two-track milestone escrow (`host_to_company` and `company_to_vendor`).
+- **2. Scope:** 30/40/30 milestone generator on Bid Award & Quotation Accept, SSLCommerz Session + IPN + Callback handlers, bKash Grant + Create + Execute callback handler, milestone release request/approval UI, `/host/payments`, `/company/bookings`, `/payments/result`.
+- **3. Database Changes:** `0011_s11_payments_escrow.sql` — `payment_gateway`, `payment_purpose`, `payment_status`, `escrow_track`, `milestone_type`, `milestone_status`, `escrow_milestones`, `payments` (with partial unique `idx_payments_gateway_trx_unique`).
+- **4. Pages / Routes:** `/payments/result`, `/host/payments`, `/host/events/[id]` (Escrow tab), `/company/events/[id]` (Milestones tab), `/vendor/bookings/[id]` (Milestones), `/api/payments/sslcommerz/ipn`, `/api/payments/sslcommerz/callback`, `/api/payments/bkash/callback`.
+- **5. Server Logic:** `initiateMilestonePayment`, `initiateSubscriptionCheckout`, `requestMilestoneRelease`, `approveMilestoneRelease`, SSLCommerz/bKash server-only clients & webhook handlers.
+- **6. RLS & Storage Changes:** Enable RLS on `escrow_milestones` & `payments` (browser clients cannot insert/update `payments`!).
+- **7. Acceptance Criteria:** Commission (`5%`/`3%`/`1.5%`) snapshots accurately onto milestones (`gross = commission + net`); duplicate IPNs are idempotent; funding Advance transitions event to `in_progress` and booking to `confirmed` (+ locks `vendor_availability`).
+- **8. Test Checklist:** Unit test 30/40/30 BDT split & commission math; integration test webhook signature/amount mismatch rejection & idempotency; Sandbox end-to-end checkout test.
+- **9. Dependencies:** `S5`, `S8`, `S10`.
+- **10. Definition of Done:** Both SSLCommerz and bKash Sandboxes fund subscriptions and milestones end-to-end with server validation.
+
+---
+
+### Slice 12 (`S12`): Two-Way Reviews & Formal Dispute Filing
+- **1. Goal:** Implement verified post-completion two-way ratings/reviews and formal dispute filing with escrow freezing and evidence uploads.
+- **2. Scope:** Review submission modals after `completed` events/bookings, public review lists on `/companies/[slug]` & `/vendors/[slug]`, `flagged_for_moderation` action, Dispute filing form with `dispute-evidence` upload, Counterparty 48h rebuttal form, `dispute_mediation` chat auto-creation.
+- **3. Database Changes:** `0012_s12_reviews_disputes.sql` — `dispute_status`, `dispute_reason`, `reviews`, `refresh_entity_ratings()` trigger, `disputes`, deferred FK `conversations.dispute_id`.
+- **4. Pages / Routes:** `/host/disputes`, `/company/disputes`, `/vendor/disputes`, review forms on completed `/host/events/[id]`, `/company/events/[id]`, `/vendor/bookings/[id]`.
+- **5. Server Logic:** `submitReview`, `flagReview`, `openDispute`, `submitDisputeResponse`, `withdrawDispute`.
+- **6. RLS & Storage Changes:** Enable RLS on `reviews` and `disputes`; create `dispute-evidence` private bucket & storage policies.
+- **7. Acceptance Criteria:** Cannot review uncompleted transaction or submit duplicate review; opening dispute immediately freezes targeted milestone to `disputed` and creates `dispute_mediation` chat; `avg_rating` recalculates automatically.
+- **8. Test Checklist:** Integration test rating trigger & duplicate review constraint; RLS test confirming `dispute-evidence` is readable only by parties + Admin.
+- **9. Dependencies:** `S11`.
+- **10. Definition of Done:** Completed contracts collect verified two-way ratings; disputes freeze milestones and capture two-sided evidence.
+
+---
+
+### Slice 13 (`S13`): Full Admin Control Panel & Audit Logs
+- **1. Goal:** Deliver the complete Admin operations suite for KYC management, dispute mediation & escrow splitting, user/subscription overrides, moderation, and audit logging.
+- **2. Scope:** Full `/admin/dashboard`, `/admin/verifications`, `/admin/disputes/[id]` (with exact BDT split calculator), `/admin/users` (suspend/plan override), `/admin/events` (flagged reviews & event moderation), `/admin/audit-logs`, `/admin/categories`.
+- **3. Database Changes:** `0013_s13_admin_indexes.sql` — any composite admin dashboard reporting views/indexes (schema tables already established).
+- **4. Pages / Routes:** `/admin/dashboard`, `/admin/verifications`, `/admin/disputes`, `/admin/disputes/[id]`, `/admin/users`, `/admin/events`, `/admin/audit-logs`.
+- **5. Server Logic:** `adminReviewVerification`, `adminResolveDispute`, `adminOverrideSubscription`, `adminSuspendProvider`, `adminModerateReview`, `adminManageCategory`.
+- **6. RLS & Storage Changes:** Audit and verify `is_admin()` enforcement across all admin Server Actions and `audit_logs` read-only policy.
+- **7. Acceptance Criteria:** Non-admins attempting any `/admin/*` route or Server Action receive redirect / `FORBIDDEN`; dispute split enforces `payerRefund + payeeRelease == gross_amount`; every admin action writes an immutable `audit_logs` row.
+- **8. Test Checklist:** Security integration test calling every admin Server Action with `host`/`company`/`vendor` sessions; manual KYC & split-dispute QA.
+- **9. Dependencies:** `S2`, `S12`.
+- **10. Definition of Done:** Admin operates entire marketplace governance lifecycle from `/admin/*` with full audit trail.
+
+---
+
+### Slice 14 (`S14`): Analytics, Daily Cron, Bangla Polish, E2E Suite & Vercel Deployment
+- **1. Goal:** Complete gated role analytics dashboards, finalize Bangla (`bn.json`) translations, deploy the consolidated Vercel daily maintenance cron, run full Playwright E2E regression, and ship to Vercel Hobby + Supabase Free.
+- **2. Scope:** `/host/analytics`, `/company/analytics`, `/vendor/analytics`, `/api/cron/daily-maintenance`, complete `messages/bn.json`, `supabase/seed.sql`, Playwright golden-path suite, production environment & Resend SMTP setup.
+- **3. Database Changes:** `0014_s14_cron_helpers.sql` — SQL helper RPCs for daily expiry batching & analytics aggregations (`get_company_analytics()`, `get_vendor_analytics()`).
+- **4. Pages / Routes:** `/host/analytics`, `/company/analytics`, `/vendor/analytics`, `/api/cron/daily-maintenance`.
+- **5. Server Logic:** `GET /api/cron/daily-maintenance` (event/bid/RFQ/quote expiration, subscription grace/fallback, 72h uncontested milestone auto-approval, rate-limit cleanup, DB keep-alive), analytics queries.
+- **6. RLS & Storage Changes:** Verify `CRON_SECRET` auth check; run full `rls_policies.sql` parity audit on Supabase remote project.
+- **7. Acceptance Criteria:** Cron authenticates strictly via `CRON_SECRET`; Playwright E2E golden flow passes on desktop & mobile viewports; `en` and `bn` UIs have 0 missing keys; deployed Vercel URL connects to Supabase Free & Resend Free at `\$0/mo`.
+- **8. Test Checklist:** Full Vitest + Supabase RLS + Playwright E2E run; Lighthouse mobile performance/accessibility pass; Manual QA checklist (`13-TESTING-AND-QA.md`) signed off.
+- **9. Dependencies:** `S1`–`S13`.
+- **10. Definition of Done:** Live staging/capstone URL on Vercel Hobby passing all automated tests and zero-cost health checks.

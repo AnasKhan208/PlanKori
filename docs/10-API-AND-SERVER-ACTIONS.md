@@ -1,0 +1,150 @@
+# 10 — API Route Handlers, Server Actions & Edge Functions
+
+> **Document Status:** Canonical Server Contract Specification  
+> **Architecture:** Mutations use **Next.js Server Actions**; External Webhooks, Auth Callbacks & Daily Cron use **Next.js Route Handlers** (`/api/...`); Optional async email batching uses **Supabase Edge Functions**.
+
+---
+
+## 1. Standard Server Action Response Envelope & Error Codes
+
+Every Server Action returns a deterministic discriminated union (never uncaught raw exceptions):
+
+```ts
+export type ErrorCode =
+  | 'UNAUTHENTICATED'
+  | 'FORBIDDEN'
+  | 'VALIDATION_ERROR'
+  | 'NOT_FOUND'
+  | 'VERIFICATION_REQUIRED'
+  | 'QUOTA_EXCEEDED'
+  | 'SERVICE_LIMIT_REACHED'
+  | 'INVITE_LIMIT_REACHED'
+  | 'INVALID_STATE_TRANSITION'
+  | 'DATE_UNAVAILABLE'
+  | 'RATE_LIMITED'
+  | 'PAYMENT_ERROR'
+  | 'INTERNAL_ERROR';
+
+export type ActionResult<T = void> =
+  | { success: true; data: T }
+  | {
+      success: false;
+      error: {
+        code: ErrorCode;
+        message: string;
+        fieldErrors?: Record<string, string[]>;
+      };
+    };
+```
+
+---
+
+## 2. Server Actions Catalog (By Module)
+
+### 2.1 Auth & Locale (`src/features/auth/actions.ts`)
+| Action | Input (Zod) | Output | Auth Guard & Validations | Errors |
+| :--- | :--- | :--- | :--- | :--- |
+| `registerUser` | `{ email, password, fullName, role: 'host'\|'company'\|'vendor', businessName? }` | `{ requiresEmailConfirm: boolean }` | Public (`anon`); rate limit `10/15m` (IP + email); rejects `'admin'`; calls `supabase.auth.signUp` with metadata; supports both `Confirm email` `ON` and `OFF`. | `VALIDATION_ERROR`, `RATE_LIMITED` |
+| `loginUser` | `{ email, password, next? }` | `{ redirectTo: string }` | Public; rate limit `10/15m` (IP + email); generic error for wrong credentials; returns `VERIFICATION_REQUIRED` if email unconfirmed; reads `profiles.role` & `profiles.is_active` on server. | `VALIDATION_ERROR`, `VERIFICATION_REQUIRED`, `FORBIDDEN`, `RATE_LIMITED` |
+| `logoutUser` | `void` | `void` (redirects `/login`) | Authenticated (`auth.getUser()`). | `UNAUTHENTICATED` |
+| `requestPasswordReset` | `{ email }` | `{ sent: true }` | Public; rate limit `5/15m` (IP + email); always returns `{ sent: true }` (no enumeration). | `VALIDATION_ERROR`, `RATE_LIMITED` |
+| `resendVerificationEmail` | `{ email }` | `{ sent: true }` | Public; rate limit `5/15m` (IP + email); calls `supabase.auth.resend({ type: 'signup' })`; never reveals whether an email exists. | `VALIDATION_ERROR`, `RATE_LIMITED` |
+| `resetPassword` | `{ password, confirmPassword }` | `{ redirectTo: string }` | Authenticated recovery session (`auth.getUser()`); rate limit `5/15m`; updates password via `supabase.auth.updateUser`. | `UNAUTHENTICATED`, `VALIDATION_ERROR`, `RATE_LIMITED` |
+| `updateLocalePreference` | `{ locale: 'en' \| 'bn' }` | `{ locale }` | Authenticated (updates `profiles.preferred_locale` + `NEXT_LOCALE` cookie). | `UNAUTHENTICATED`, `VALIDATION_ERROR` |
+
+### 2.2 Profiles & Verification (`src/features/profiles/actions.ts`)
+| Action | Input | Output | Auth Guard & Validations | Errors |
+| :--- | :--- | :--- | :--- | :--- |
+| `updateHostProfile` | `{ fullName, phone, division, district, avatarUrl? }` | `{ profileId }` | `role = 'host'`; BD mobile regex `01[3-9]\d{8}`. | `FORBIDDEN`, `VALIDATION_ERROR` |
+| `updateCompanyProfile` | `{ companyName, slug, tagline, description, establishedYear, teamSize, division, district, address, serviceAreas[], tradeLicenseNo, tinNo, logoUrl?, coverUrl?, portfolioImages[] }` | `{ companyId }` | `role = 'company'`; slug uniqueness; enforces `max_portfolio_images`. | `FORBIDDEN`, `QUOTA_EXCEEDED`, `VALIDATION_ERROR` |
+| `updateVendorProfile` | `{ businessName, slug, primaryCategoryId, tagline, description, division, district, address, serviceAreas[], nidOrTradeLicenseNo, tinNo, logoUrl?, coverUrl? }` | `{ vendorId }` | `role = 'vendor'`; slug uniqueness check. | `FORBIDDEN`, `VALIDATION_ERROR` |
+| `submitVerificationDocument` | `{ docType, filePath, fileName, mimeType, fileSizeBytes }` | `{ documentId, status: 'pending' }` | `role IN ('company','vendor')`; file ≤ 5 MB; inserts `verification_documents` and transitions parent `verification_status` to `'pending'`. | `FORBIDDEN`, `VALIDATION_ERROR` |
+| `getPrivateDocumentSignedUrl` | `{ bucket, filePath }` | `{ signedUrl }` | Authenticated; validates ownership or `admin` before creating 60s signed URL. | `FORBIDDEN`, `NOT_FOUND` |
+
+### 2.3 Events & Invitations (`src/features/events/actions.ts`)
+| Action | Input | Output | Auth Guard & Validations | Errors |
+| :--- | :--- | :--- | :--- | :--- |
+| `createOrUpdateEventDraft` | `{ eventId?, categoryId, title, description, eventDate, eventEndDate?, startTime?, division, district, venueName?, addressLine?, guestCount, budgetMin, budgetMax, biddingDeadline, isInviteOnly }` | `{ eventId }` | `role = 'host'`; `budgetMax >= budgetMin`; `biddingDeadline < eventDate`; if `isInviteOnly`, requires `host_basic` or `host_premium`. | `FORBIDDEN`, `QUOTA_EXCEEDED`, `INVALID_STATE_TRANSITION` |
+| `publishEvent` | `{ eventId }` | `{ eventId, status: 'published' }` | Host owns event in `'draft'`; future `eventDate`; calls `consume_monthly_quota(userId, 'event')`. | `QUOTA_EXCEEDED`, `INVALID_STATE_TRANSITION` |
+| `addEventAttachment` | `{ eventId, filePath, fileName, mimeType, fileSizeBytes }` | `{ attachmentId }` | Host owns event (`draft` or `published`); max 5 attachments/event. | `FORBIDDEN`, `VALIDATION_ERROR` |
+| `inviteCompanyToEvent` | `{ eventId, companyId, message? }` | `{ invitationId }` | Host owns `'published'` event; target company is `'verified'`; count < plan invite cap (`3` Free / `10` Basic / unlimited); notifies company + Resend email. | `INVITE_LIMIT_REACHED`, `VERIFICATION_REQUIRED` |
+| `closeEventBidding` | `{ eventId }` | `{ status: 'bidding_closed' }` | Host owns `'published'` event. | `INVALID_STATE_TRANSITION` |
+| `cancelEvent` | `{ eventId, reason }` | `{ status: 'cancelled', refundSummary }` | Host owns event (`not completed/cancelled`); applies Section 2.4 (`05-BUSINESS-RULES`) refund rules if escrow funded. | `INVALID_STATE_TRANSITION` |
+
+### 2.4 Bidding & Company Award (`src/features/bidding/actions.ts`)
+| Action | Input | Output | Auth Guard & Validations | Errors |
+| :--- | :--- | :--- | :--- | :--- |
+| `submitBid` | `{ eventId, proposedAmount, coverLetter, packageDetails[], proposedTimeline[], validUntil }` | `{ bidId }` | `role = 'company'` & `verification_status = 'verified'`; rate limit `10/hr`; event `'published'` & before deadline; `consume_monthly_quota(userId, 'bid')`; sanitizes phone/email. | `VERIFICATION_REQUIRED`, `QUOTA_EXCEEDED`, `INVALID_STATE_TRANSITION` |
+| `updateOrWithdrawBid` | `{ bidId, action: 'update' \| 'withdraw', payload? }` | `{ bidId, status }` | Owning verified company; only while `status = 'submitted'` and before deadline. | `FORBIDDEN`, `INVALID_STATE_TRANSITION` |
+| `shortlistOrRejectBid` | `{ bidId, decision: 'shortlisted' \| 'rejected', hostNotes? }` | `{ bidId, status }` | Host owns parent event; if `shortlisted`, creates/opens `host_company` conversation. | `FORBIDDEN`, `INVALID_STATE_TRANSITION` |
+| `saveBidHostNotes` | `{ bidId, hostNotes }` | `{ bidId }` | Host owns parent event. | `FORBIDDEN` |
+| `awardEventToBid` | `{ eventId, bidId }` | `{ eventId, winningBidId, milestones[] }` | Host owns event (`published`/`bidding_closed`) & has phone set; bid `submitted`/`shortlisted`; atomically accepts winner, rejects competitors, generates 3 `host_to_company` milestones (30/40/30) with company's plan commission rate, opens/updates `host_company` conversation, sends notifications + email. | `VALIDATION_ERROR`, `INVALID_STATE_TRANSITION` |
+
+### 2.5 Vendor Services & Availability (`src/features/vendors/actions.ts`)
+| Action | Input | Output | Auth Guard & Validations | Errors |
+| :--- | :--- | :--- | :--- | :--- |
+| `upsertVendorService` | `{ serviceId?, categoryId, title, description, pricingUnit, basePrice, minOrderQty, maxCapacity?, inclusions[], portfolioImages[], isActive }` | `{ serviceId }` | `role = 'vendor'`; enforces `max_active_services` if `isActive = true` and `max_portfolio_images` per service. | `SERVICE_LIMIT_REACHED`, `VALIDATION_ERROR` |
+| `setVendorAvailability` | `{ dates: string[], status: 'available' \| 'tentative' \| 'blocked', note? }` | `{ updatedCount }` | `role = 'vendor'`; rejects any date currently `'booked'` by an active booking. | `DATE_UNAVAILABLE`, `FORBIDDEN` |
+
+### 2.6 RFQs & Quotations (`src/features/rfq/actions.ts`)
+| Action | Input | Output | Auth Guard & Validations | Errors |
+| :--- | :--- | :--- | :--- | :--- |
+| `sendRfq` | `{ eventId, vendorId, vendorServiceId?, categoryId, title, requirementsDescription, serviceDate, guestOrUnitCount, targetBudget?, deliveryLocation, responseDeadline }` | `{ rfqId }` | Verified company owning `eventId`; target vendor `'verified'`; date not `'booked'`/`'blocked'`; rate limit `20/hr`; `consume_monthly_quota(userId, 'rfq')`; notifies vendor. | `VERIFICATION_REQUIRED`, `QUOTA_EXCEEDED`, `DATE_UNAVAILABLE` |
+| `declineRfq` | `{ rfqId, reason? }` | `{ rfqId, status: 'declined' }` | Owning vendor (`rfq.status = 'sent'`). | `INVALID_STATE_TRANSITION` |
+| `submitQuotation` | `{ rfqId, quotedAmount, lineItems[], inclusions?, exclusions?, termsAndConditions?, validUntil }` | `{ quotationId }` | Verified vendor owns RFQ; `consume_monthly_quota(userId, 'quotation')`; updates `rfqs.status = 'quoted'`; opens `company_vendor` chat. | `VERIFICATION_REQUIRED`, `QUOTA_EXCEEDED` |
+| `counterQuotation` | `{ quotationId, counterAmount, note }` | `{ quotationId, status: 'countered_by_company' }` | Owning company; `revision_number < 5`; appends entry to `negotiation_history`; sets `rfqs.status = 'negotiating'`. | `INVALID_STATE_TRANSITION` |
+| `reviseQuotation` | `{ quotationId, revisedAmount, lineItems[], note }` | `{ quotationId, revisionNumber }` | Owning vendor; `status = 'countered_by_company'`; increments `revision_number`. | `INVALID_STATE_TRANSITION` |
+| `acceptQuotation` | `{ quotationId }` | `{ bookingId, bookingReference }` | Owning company; `quotation.status IN ('submitted', 'revised_by_vendor')`; atomically creates `bookings` (`pending_advance`), snapshots vendor's `commission_rate_pct`, generates 3 `company_to_vendor` milestones (30/40/30). | `INVALID_STATE_TRANSITION`, `DATE_UNAVAILABLE` |
+
+### 2.7 Bookings & Execution Checklist (`src/features/bookings/actions.ts`)
+| Action | Input | Output | Auth Guard & Validations | Errors |
+| :--- | :--- | :--- | :--- | :--- |
+| `updateBookingDeliveryStatus` | `{ bookingId, nextStatus: 'in_delivery' \| 'delivered' \| 'completed', note? }` | `{ bookingId, status }` | `in_delivery`/`delivered` by Vendor; `completed` by Company after `delivered`. | `FORBIDDEN`, `INVALID_STATE_TRANSITION` |
+| `cancelBooking` | `{ bookingId, reason }` | `{ bookingId, refundSummary }` | Company or Vendor participant; unlocks `vendor_availability` future dates; applies tiered refund policy. | `INVALID_STATE_TRANSITION` |
+| `upsertEventTask` | `{ taskId?, eventId, bookingId?, title, description?, dueAt?, status, isVisibleToHost }` | `{ taskId }` | Awarded Company for `eventId` (or linked Vendor updating `status` only). | `FORBIDDEN` |
+| `confirmEventCompleted` | `{ eventId }` | `{ eventId, status: 'completed' }` | Host owns `'in_progress'` event; `event_date <= today`; no open disputes or active uncompleted bookings. | `INVALID_STATE_TRANSITION` |
+
+### 2.8 Chat & Notifications (`src/features/chat/actions.ts`, `src/features/notifications/actions.ts`)
+| Action | Input | Output | Auth Guard & Validations | Errors |
+| :--- | :--- | :--- | :--- | :--- |
+| `sendChatMessage` | `{ conversationId, body, attachmentPath?, attachmentName? }` | `{ messageId, isRedacted }` | Participant; conversation not locked; rate limit `30/min`; runs pre-contract contact redaction regex if parent event/booking not yet awarded/confirmed. | `FORBIDDEN`, `RATE_LIMITED` |
+| `markConversationRead` | `{ conversationId }` | `void` | Participant; sets `last_read_at = now()`. | `FORBIDDEN` |
+| `markNotificationsRead` | `{ notificationIds?: uuid[] }` | `{ updatedCount }` | Authenticated user (`recipient_id = auth.uid()`). | `UNAUTHENTICATED` |
+
+### 2.9 Subscriptions & Payments (`src/features/subscriptions/actions.ts`, `src/features/payments/actions.ts`)
+| Action | Input | Output | Auth Guard & Validations | Errors |
+| :--- | :--- | :--- | :--- | :--- |
+| `initiateSubscriptionCheckout` | `{ planCode, billingCycle: 'monthly' \| 'annual', gateway: 'sslcommerz' \| 'bkash' }` | `{ checkoutUrl, paymentReference }` | Authenticated user matching `plan.target_role`; computes exact BDT amount (including pro-rata credit if upgrading Basic→Premium); creates `payments` row and gateway session. | `PAYMENT_ERROR`, `RATE_LIMITED` |
+| `schedulePlanDowngradeOrCancel` | `{ targetPlanCode? }` | `{ cancelAtPeriodEnd: true }` | Authenticated paid subscriber. | `INVALID_STATE_TRANSITION` |
+| `initiateMilestonePayment` | `{ milestoneId, gateway: 'sslcommerz' \| 'bkash' }` | `{ checkoutUrl, paymentReference }` | `milestone.payer_id = auth.uid()` and `status = 'pending'`; creates `payments` row for exact `gross_amount`; calls gateway session API. | `FORBIDDEN`, `PAYMENT_ERROR` |
+| `requestMilestoneRelease` | `{ milestoneId, releaseNote? }` | `{ status: 'release_requested' }` | `milestone.payee_id = auth.uid()` and `status = 'funded'`. | `INVALID_STATE_TRANSITION` |
+| `approveMilestoneRelease` | `{ milestoneId }` | `{ status: 'released' }` | `milestone.payer_id = auth.uid()` and `status IN ('funded', 'release_requested')`; updates milestone (`released_at = now()` in Sandbox) + logs notification. | `FORBIDDEN`, `INVALID_STATE_TRANSITION` |
+
+### 2.10 Reviews, Disputes & Admin (`src/features/reviews`, `disputes`, `admin`)
+| Action | Input | Output | Auth Guard & Validations | Errors |
+| :--- | :--- | :--- | :--- | :--- |
+| `submitReview` | `{ eventId, bookingId?, rating, communicationRating, qualityRating, valueRating, comment }` | `{ reviewId }` | Participant in `'completed'` event or booking; prevents duplicates & self-reviews. | `INVALID_STATE_TRANSITION`, `FORBIDDEN` |
+| `openDispute` | `{ eventId, bookingId?, milestoneId?, reasonCategory, description, evidencePaths[] }` | `{ disputeId, disputeReference }` | Event or Booking participant; freezes `milestoneId` (`status = 'disputed'`); creates `dispute_mediation` conversation. | `FORBIDDEN`, `INVALID_STATE_TRANSITION` |
+| `submitDisputeResponse` | `{ disputeId, response, evidencePaths[] }` | `{ status: 'under_review' }` | `against_profile_id = auth.uid()` while `status IN ('open','awaiting_response')`. | `FORBIDDEN` |
+| `adminReviewVerification` | `{ entityType: 'company' \| 'vendor', entityId, decision: 'verified' \| 'rejected' \| 'suspended', reason? }` | `{ status }` | `role = 'admin'`; requires `reason` if rejecting/suspending; logs `audit_logs` + Resend email. | `FORBIDDEN`, `VALIDATION_ERROR` |
+| `adminResolveDispute` | `{ disputeId, outcome: 'resolved_refund_payer' \| 'resolved_release_payee' \| 'resolved_split', payerRefundAmount, payeeReleaseAmount, resolutionNotes }` | `{ disputeId, status }` | `role = 'admin'`; asserts `payerRefundAmount + payeeReleaseAmount === milestone.gross_amount`; updates milestone + `audit_logs`. | `VALIDATION_ERROR`, `FORBIDDEN` |
+| `adminOverrideSubscription` | `{ userId, planCode, durationDays, reason }` | `{ subscriptionId }` | `role = 'admin'`; writes `audit_logs`. | `FORBIDDEN` |
+
+---
+
+## 3. Next.js Route Handlers (`/api/...`)
+
+| Route & Method | Purpose | Auth / Verification Mechanism |
+| :--- | :--- | :--- |
+| `GET /api/auth/callback` | Exchanges Supabase Auth PKCE `code` for session cookies on email verify / password reset. | Supabase PKCE `exchangeCodeForSession(code)` |
+| `POST /api/payments/sslcommerz/ipn` | Authoritative server-to-server payment confirmation webhook from SSLCommerz. | Validates `store_id`, MD5 `verify_sign`, and calls SSLCommerz `validationserverAPI.php`. Uses `createAdminClient()` + idempotency guard. |
+| `POST /api/payments/sslcommerz/callback` | Receives browser POST redirect from SSLCommerz (`status=success\|fail\|cancel`), runs validation check if IPN hasn't arrived, and 303-redirects to `/payments/result?ref=...`. | `validationserverAPI.php` check on success path. |
+| `GET /api/payments/bkash/callback` | Receives browser redirect from bKash (`paymentID`, `status`), executes `executePayment` server-side, updates DB atomically, and redirects to `/payments/result?ref=...`. | Server-side bKash `grantToken` + `executePayment` + exact amount/invoice match. |
+| `GET /api/cron/daily-maintenance` | Single consolidated Vercel Hobby daily cron (`05 18 * * *` UTC = `00:05 Asia/Dhaka`). Expires overdue events/bids/RFQs/quotations; processes subscription grace periods & free-tier fallbacks; auto-approves 72h uncontested milestone releases; prunes `rate_limit_buckets > 24h`; keeps Supabase Free DB active. | `Authorization: Bearer ${process.env.CRON_SECRET}` |
+
+---
+
+## 4. Supabase Edge Functions Strategy
+
+- **MVP Approach:** All core mutations and Resend transactional emails execute cleanly inside Next.js Server Actions and `/api/cron/daily-maintenance` to keep local development (`pnpm dev`), TypeScript sharing, and Vercel debugging unified in one codebase.
+- **Dedicated Supabase Edge Function (`supabase/functions/send-email-digest/index.ts`):** Reserved as an isolated Deno worker invoked asynchronously by `pg_net` / Cron when daily non-critical email volume scales, batching unread notification summaries without blocking Next.js's 10-second Hobby timeout.

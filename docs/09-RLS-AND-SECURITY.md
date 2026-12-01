@@ -1,0 +1,119 @@
+# 09 — Row Level Security (RLS) and Security Architecture
+
+> **Document Status:** Canonical Security Specification  
+> **SQL Implementation:** [`docs/sql/rls_policies.sql`](file:///c:/PlanKori/docs/sql/rls_policies.sql)  
+> **Core Principle:** **Zero-Trust Client.** The browser holds the public `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Every table, storage bucket, Server Action, and Webhook Handler enforces authorization independently.
+
+---
+
+## 1. Security Defense Layers
+
+1. **PostgreSQL Row Level Security (RLS):** Enabled unconditionally on all **29 tables** in `public` (`ENABLE ROW LEVEL SECURITY`). Default deny applies whenever no policy matches.
+2. **`SECURITY DEFINER` Helper Functions:** Avoid self-referential RLS infinite recursion and expensive subqueries by resolving `current_user_role()`, `is_admin()`, `current_company_id()`, `current_vendor_id()`, `is_conversation_participant(uuid)`, and `is_company_invited_to_event(uuid)` with `STABLE SECURITY DEFINER SET search_path = public`.
+3. **Privilege-Escalation Column Guard Triggers:** Because PostgreSQL RLS controls row access rather than column-level updates on `UPDATE` policies, `BEFORE UPDATE` triggers (`protect_profile_sensitive_columns`, `protect_company_sensitive_columns`, `protect_vendor_sensitive_columns`) block non-admin users from altering `role`, `is_active`, `deleted_at`, `email`, `verification_status`, `verified_at`, `verified_by`, `is_featured`, `avg_rating`, `review_count`, or `completed_*_count` even via direct PostgREST `PATCH` calls.
+4. **Strict Service Role Isolation:** `SUPABASE_SERVICE_ROLE_KEY` is marked with `import 'server-only'` inside `src/lib/supabase/admin.ts` and used **only** inside verified payment webhooks, `/api/cron/daily-maintenance`, server-only rate limiting (`src/lib/utils/rate-limit.ts` calling `check_rate_limit()`), and authenticated Admin Server Actions.
+
+---
+
+## 2. RLS Policy Plan Across All 29 Tables
+
+| # | Table | `SELECT` Policy | `INSERT` Policy | `UPDATE` Policy | `DELETE` Policy |
+| :-: | :--- | :--- | :--- | :--- | :--- |
+| 1 | `profiles` | Own row (`id = auth.uid()`) or Admin (`is_admin()`) ONLY | Auth trigger only (`auth.users`) | Own row (guarded trigger) or Admin | Admin (soft delete preferred) |
+| 2 | `companies` | Public (`verified`, non-deleted), Own, or Admin | Auth trigger only | Own (guarded trigger) or Admin | Admin |
+| 3 | `vendors` | Public (`verified`, non-deleted), Own, or Admin | Auth trigger only | Own (guarded trigger) or Admin | Admin |
+| 4 | `verification_documents` | Own (`owner_id = auth.uid()`) or Admin | Own (`company`/`vendor` owner) | Admin only | Own while `status = 'pending'`, or Admin |
+| 5 | `event_categories` | Public (`is_active = true`) or Admin | Admin only | Admin only | Admin only |
+| 6 | `vendor_categories` | Public (`is_active = true`) or Admin | Admin only | Admin only | Admin only |
+| 7 | `events` | Host Own; Verified Company (`published` non-invite OR invited OR own bid); Vendor (only if linked `booking`); Admin | Host (`host_id = auth.uid()`) | Host Own or Admin | Host Own while `draft`, or Admin |
+| 8 | `event_attachments` | Same visibility as parent `events` row | Host Own (`uploaded_by = auth.uid()`) | None | Host Own (if event `draft`/`published`) or Admin |
+| 9 | `event_invitations` | Event Host, Invited Company, or Admin | Event Host | Event Host or Invited Company | Event Host (while `pending`) or Admin |
+| 10 | `bids` | Event Host, Bidding Company Own (`company_id`), or Admin (NEVER competing companies!) | Verified Company (`company_id = current_company_id()`) | Bidding Company Own (before award) or Event Host or Admin | None (withdraw instead) |
+| 11 | `vendor_services` | Public (`is_active = true` & verified vendor), Vendor Own, or Admin | Vendor Own | Vendor Own or Admin | Vendor Own or Admin |
+| 12 | `vendor_availability` | Public (for verified vendors), Vendor Own, or Admin | Vendor Own | Vendor Own (cannot unlock `booked`) or Admin | Vendor Own (`!= 'booked'`) or Admin |
+| 13 | `rfqs` | Sending Company, Target Vendor, or Admin | Verified Company (`company_id`) | Sending Company, Target Vendor, or Admin | Sending Company (`draft` only) or Admin |
+| 14 | `quotations` | Parent RFQ Company, Owning Vendor, or Admin | Verified Vendor (`vendor_id`) | Owning Vendor, Parent RFQ Company, or Admin | None |
+| 15 | `bookings` | Company, Vendor, Parent Event Host (read-only), or Admin | Server Action / Admin | Company, Vendor, or Admin | None (immutable ledger) |
+| 16 | `event_tasks` | Event Company, Host (`is_visible_to_host = true`), Linked Booking Vendor, or Admin | Event Company | Event Company, Linked Vendor (status), or Admin | Event Company or Admin |
+| 17 | `conversations` | `is_conversation_participant(id)` or Admin | Server Action / Participant | Admin (lock) | None |
+| 18 | `conversation_participants` | `is_conversation_participant(conversation_id)` or Admin | Server Action / Admin | Own (`last_read_at`) | Admin |
+| 19 | `messages` | `is_conversation_participant(conversation_id)` or Admin | Participant (`sender_id = auth.uid()`, thread not locked) | Admin (`is_redacted`) | None (immutable) |
+| 20 | `notifications` | Own (`recipient_id = auth.uid()`) or Admin | Server Action / Admin | Own (`is_read`, `read_at`) or Admin | Own or Admin |
+| 21 | `subscription_plans` | Public (`is_active = true`) or Admin | Admin only | Admin only | Admin only |
+| 22 | `subscriptions` | Own (`subscriber_id = auth.uid()`) or Admin | Server Action / Admin | Server Action / Admin | Admin only |
+| 23 | `subscription_usage` | Own (`subscriber_id = auth.uid()`) or Admin | RPC / Admin | RPC / Admin | Admin only |
+| 24 | `escrow_milestones` | `payer_id`, `payee_id`, Parent Event Host, or Admin | Server Action / Admin | Payer/Payee (via Server Action) or Admin | None (immutable) |
+| 25 | `payments` | `payer_id`, `payee_id`, or Admin | **Service Role / Admin only** | **Service Role / Admin only** | None (immutable) |
+| 26 | `reviews` | Public (`is_public = true`), Reviewer Own, or Admin | Authenticated Participant (`reviewer_id = auth.uid()`) | Reviewer Own (48h window) or Admin | Reviewer Own (48h) or Admin |
+| 27 | `disputes` | `raised_by`, `against_profile_id`, or Admin | `raised_by = auth.uid()` | `raised_by`, `against_profile_id` (rebuttal), or Admin | None |
+| 28 | `audit_logs` | Admin only | **Service Role / `SECURITY DEFINER` only** | None (immutable) | None (immutable) |
+| 29 | `rate_limit_buckets` | **None** (`SECURITY DEFINER` RPC `check_rate_limit` only) | RPC only | RPC only | RPC / Cron |
+
+---
+
+## 3. Storage Bucket Policies (`storage.objects`)
+
+| Bucket | Public? | `SELECT` (Read) | `INSERT` (Upload) | `DELETE` |
+| :--- | :---: | :--- | :--- | :--- |
+| `avatars` | Yes | Public (`anon` + `authenticated`) | Authenticated user into `{auth.uid()}/...` | Owner (`foldername[1] = auth.uid()`) |
+| `portfolio-media` | Yes | Public (`anon` + `authenticated`) | Authenticated Company/Vendor into `{auth.uid()}/...` | Owner (`foldername[1] = auth.uid()`) |
+| `event-attachments` | No | Host (`foldername[1] = auth.uid()`), Admin, or Server-generated signed URL | Host into `{auth.uid()}/...` | Host (`foldername[1] = auth.uid()`) or Admin |
+| `verification-docs` | No | **STRICT:** Uploader (`foldername[1] = auth.uid()`) or `is_admin()` only | Company/Vendor into `{auth.uid()}/...` | Uploader (while pending) or Admin |
+| `chat-attachments` | No | Conversation participants (`is_conversation_participant(foldername[1]::uuid)`) or Admin | Conversation participants into `{conversation_id}/{auth.uid()}/...` | Admin only |
+| `dispute-evidence` | No | Dispute parties (via signed URL / dispute lookup) or Admin | Dispute participant into `{dispute_id}/{auth.uid()}/...` | Admin only |
+
+---
+
+## 4. Zero-Cost PostgreSQL Rate Limiting
+
+Instead of paying for Upstash/Redis, `public.check_rate_limit(p_key, p_max_requests, p_window_seconds)` has `EXECUTE` revoked from `PUBLIC`, `anon`, and `authenticated` and granted exclusively to `service_role` (`ADR-020`). Server Actions invoke it strictly through `src/lib/utils/rate-limit.ts` (`import 'server-only'`) using `createAdminClient()` with hashed caller IP + normalized email keys:
+
+| Action / Endpoint | Rate Limit Key Pattern | Max Requests | Window |
+| :--- | :--- | :---: | :---: |
+| Register / Login | `auth:<register\|login>:<ip_and_email>` | `10` | `15 minutes` (900s) |
+| Password Reset / Resend Verify | `auth:<forgot\|resend>:<ip_and_email>` | `5` | `15 minutes` (900s) |
+| Bid Submission | `bid:<user_id>` | `10` | `1 hour` (3600s) |
+| RFQ Dispatch | `rfq:<user_id>` | `20` | `1 hour` (3600s) |
+| Chat Message Send | `msg:<user_id>` | `30` | `1 minute` (60s) |
+| File Upload / Signed URL | `upload:<user_id>` | `20` | `1 hour` (3600s) |
+| Payment Session Init | `pay:<user_id>` | `10` | `15 minutes` (900s) |
+
+Daily cron deletes stale rows in `rate_limit_buckets` where `window_started_at < now() - interval '24 hours'`.
+
+---
+
+## 5. Payment Gateway Webhook & Callback Verification
+
+### 5.1 SSLCommerz Verification Protocol
+1. Never trust browser redirect parameters (`POST /api/payments/sslcommerz/callback` alone).
+2. On IPN (`POST /api/payments/sslcommerz/ipn`) or Callback validation:
+   - Verify `store_id` matches `process.env.SSLCOMMERZ_STORE_ID`.
+   - Verify `verify_sign` / `verify_key` MD5 signature using `SSLCOMMERZ_STORE_PASSWORD`.
+   - Call SSLCommerz server-to-server **Order Validation API** (`GET .../validator/api/validationserverAPI.php?val_id=...&store_id=...&store_passwd=...&format=json`).
+   - Confirm response `status IN ('VALID', 'VALIDATED')`, `currency === 'BDT'`, `tran_id === payment.payment_reference`, and `Number(val_amount) === Number(payment.amount)`.
+   - Enforce idempotency: if `payment.status === 'succeeded'` or `gateway_trx_id` already exists in `payments`, return HTTP `200 OK` without double-crediting.
+
+### 5.2 bKash Tokenized Checkout Verification Protocol
+1. Obtain `id_token` server-side via `POST /tokenized/checkout/token/grant` (never send `app_secret` or `id_token` to browser).
+2. When `/api/payments/bkash/callback?paymentID=...&status=success` fires:
+   - Look up `payments` row by `gateway_session_key = paymentID`.
+   - Call `POST /tokenized/checkout/execute` server-side; if uncertain/timeout, fallback to `POST /tokenized/checkout/payment/status`.
+   - Confirm `transactionStatus === 'Completed'`, `currency === 'BDT'`, `Number(amount) === Number(payment.amount)`, and `merchantInvoiceNumber === payment.payment_reference`.
+   - Atomically mark `payments.status = 'succeeded'` and transition the target `escrow_milestones` or `subscriptions` row.
+
+---
+
+## 6. OWASP Top 10 Compliance Checklist
+
+| OWASP Category | PlanKori Control |
+| :--- | :--- |
+| **A01 Broken Access Control** | RLS on all 29 tables; Server Actions verify `auth.getUser()`, role, ownership, and `verification_status`; column-protection triggers block privilege escalation. |
+| **A02 Cryptographic Failures** | HTTPS enforced by Vercel/Supabase; no raw card/MFS PINs ever touch PlanKori (hosted SSLCommerz/bKash); secrets kept in server-only env vars. |
+| **A03 Injection** | Parameterized Supabase/PostgreSQL queries only; Zod schema validation on all inputs; React automatic JSX escaping; zero `dangerouslySetInnerHTML`. |
+| **A04 Insecure Design** | Explicit state machines (`05-BUSINESS-RULES`); pre-award contact redaction; atomic quota consumption RPC (`consume_monthly_quota`). |
+| **A05 Security Misconfiguration** | Strict TypeScript; security headers (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`) in `next.config.ts`; private buckets for sensitive KYC/evidence files. |
+| **A06 Vulnerable Components** | Minimal dependency footprint (shadcn/ui, Zod, `@supabase/ssr`); Dependabot / `pnpm audit` before release. |
+| **A07 Identification & Auth Failures** | Supabase Auth HTTP-only cookies refreshed in `src/proxy.ts`; password complexity rules; rate-limited auth endpoints; admin self-signup impossible. |
+| **A08 Software & Data Integrity** | Server-to-server payment validation; idempotent `gateway_trx_id` unique index; immutable `audit_logs` & `payments`. |
+| **A09 Security Logging & Monitoring** | `audit_logs` records all admin KYC, dispute, and override events; structured error logs in Vercel. |
+| **A10 SSRF** | Server outbound HTTP restricted strictly to whitelisted base URLs (`SSLCOMMERZ_*`, `BKASH_BASE_URL`, Resend); user-supplied URLs never fetched server-side. |

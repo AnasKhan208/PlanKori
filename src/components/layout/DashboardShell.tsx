@@ -1,0 +1,403 @@
+'use client';
+
+import { useState } from 'react';
+import {
+  BarChart3Icon,
+  BellIcon,
+  BriefcaseIcon,
+  CalendarDaysIcon,
+  CalendarPlusIcon,
+  ClipboardListIcon,
+  CreditCardIcon,
+  FileCheck2Icon,
+  FileSpreadsheetIcon,
+  FolderKanbanIcon,
+  GavelIcon,
+  HomeIcon,
+  MessageSquareIcon,
+  MoreHorizontalIcon,
+  PackageIcon,
+  ScrollTextIcon,
+  SettingsIcon,
+  ShieldAlertIcon,
+  ShieldCheckIcon,
+  SparklesIcon,
+  UsersIcon,
+  type LucideIcon,
+} from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
+import type { AuthenticatedSessionData } from '@/features/auth/queries';
+import { LogoutButton } from '@/features/auth/components/LogoutButton';
+import { Link, usePathname } from '@/i18n/navigation';
+import type { UserRole } from '@/lib/supabase/database.types';
+import { LocaleSwitcher } from '@/components/layout/LocaleSwitcher';
+import { UserAccountDropdown } from '@/components/layout/UserAccountDropdown';
+import { Separator } from '@/components/ui/separator';
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from '@/components/ui/sheet';
+import { cn } from '@/lib/utils';
+
+type NavLabelKey =
+  | 'home'
+  | 'events'
+  | 'postEvent'
+  | 'messages'
+  | 'notifications'
+  | 'payments'
+  | 'disputes'
+  | 'jobs'
+  | 'workspace'
+  | 'bids'
+  | 'rfqs'
+  | 'bookings'
+  | 'services'
+  | 'calendar'
+  | 'verification'
+  | 'analytics'
+  | 'kycQueue'
+  | 'users'
+  | 'moderation'
+  | 'auditLogs'
+  | 'settings'
+  | 'subscription';
+
+interface NavItemConfig {
+  key: NavLabelKey;
+  href?: string;
+  icon: LucideIcon;
+  comingSoon?: boolean;
+}
+
+const SIDEBAR_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
+  host: [
+    { key: 'home', href: '/host/dashboard', icon: HomeIcon },
+    { key: 'events', icon: CalendarDaysIcon, comingSoon: true },
+    { key: 'postEvent', icon: CalendarPlusIcon, comingSoon: true },
+    { key: 'messages', icon: MessageSquareIcon, comingSoon: true },
+    { key: 'notifications', icon: BellIcon, comingSoon: true },
+    { key: 'payments', icon: CreditCardIcon, comingSoon: true },
+    { key: 'disputes', icon: ShieldAlertIcon, comingSoon: true },
+  ],
+  company: [
+    { key: 'home', href: '/company/dashboard', icon: HomeIcon },
+    { key: 'jobs', icon: BriefcaseIcon, comingSoon: true },
+    { key: 'bids', icon: GavelIcon, comingSoon: true },
+    { key: 'workspace', icon: FolderKanbanIcon, comingSoon: true },
+    { key: 'rfqs', icon: FileSpreadsheetIcon, comingSoon: true },
+    { key: 'bookings', icon: ClipboardListIcon, comingSoon: true },
+    { key: 'verification', icon: ShieldCheckIcon, comingSoon: true },
+    { key: 'messages', icon: MessageSquareIcon, comingSoon: true },
+    { key: 'analytics', icon: BarChart3Icon, comingSoon: true },
+  ],
+  vendor: [
+    { key: 'home', href: '/vendor/dashboard', icon: HomeIcon },
+    { key: 'services', icon: PackageIcon, comingSoon: true },
+    { key: 'calendar', icon: CalendarDaysIcon, comingSoon: true },
+    { key: 'rfqs', icon: FileSpreadsheetIcon, comingSoon: true },
+    { key: 'bookings', icon: ClipboardListIcon, comingSoon: true },
+    { key: 'verification', icon: ShieldCheckIcon, comingSoon: true },
+    { key: 'messages', icon: MessageSquareIcon, comingSoon: true },
+    { key: 'analytics', icon: BarChart3Icon, comingSoon: true },
+  ],
+  admin: [
+    { key: 'home', href: '/admin/dashboard', icon: HomeIcon },
+    { key: 'kycQueue', icon: FileCheck2Icon, comingSoon: true },
+    { key: 'disputes', icon: ShieldAlertIcon, comingSoon: true },
+    { key: 'users', icon: UsersIcon, comingSoon: true },
+    { key: 'moderation', icon: ClipboardListIcon, comingSoon: true },
+    { key: 'auditLogs', icon: ScrollTextIcon, comingSoon: true },
+  ],
+};
+
+// First 4 items + 5th "More" sheet trigger = exact 5-item mobile bottom bar (docs/11 §2.1)
+const MOBILE_PRIMARY_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
+  host: [
+    { key: 'home', href: '/host/dashboard', icon: HomeIcon },
+    { key: 'events', icon: CalendarDaysIcon, comingSoon: true },
+    { key: 'postEvent', icon: CalendarPlusIcon, comingSoon: true },
+    { key: 'messages', icon: MessageSquareIcon, comingSoon: true },
+  ],
+  company: [
+    { key: 'home', href: '/company/dashboard', icon: HomeIcon },
+    { key: 'jobs', icon: BriefcaseIcon, comingSoon: true },
+    { key: 'workspace', icon: FolderKanbanIcon, comingSoon: true },
+    { key: 'rfqs', icon: FileSpreadsheetIcon, comingSoon: true },
+  ],
+  vendor: [
+    { key: 'home', href: '/vendor/dashboard', icon: HomeIcon },
+    { key: 'rfqs', icon: FileSpreadsheetIcon, comingSoon: true },
+    { key: 'calendar', icon: CalendarDaysIcon, comingSoon: true },
+    { key: 'bookings', icon: ClipboardListIcon, comingSoon: true },
+  ],
+  admin: [
+    { key: 'home', href: '/admin/dashboard', icon: HomeIcon },
+    { key: 'kycQueue', icon: FileCheck2Icon, comingSoon: true },
+    { key: 'disputes', icon: ShieldAlertIcon, comingSoon: true },
+    { key: 'users', icon: UsersIcon, comingSoon: true },
+  ],
+};
+
+const ACCOUNT_ITEMS: NavItemConfig[] = [
+  { key: 'settings', href: '/settings/profile', icon: SettingsIcon },
+  { key: 'subscription', icon: CreditCardIcon, comingSoon: true },
+];
+
+interface DashboardShellProps {
+  session: AuthenticatedSessionData;
+  children: React.ReactNode;
+}
+
+export function DashboardShell({ session, children }: DashboardShellProps) {
+  const pathname = usePathname();
+  const locale = useLocale();
+  const tCommon = useTranslations('common');
+  const tNav = useTranslations('dashboard.nav');
+  const tRoles = useTranslations('roles');
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+
+  const sidebarItems = SIDEBAR_ITEMS_BY_ROLE[session.role];
+  const mobilePrimaryItems = MOBILE_PRIMARY_ITEMS_BY_ROLE[session.role];
+
+  const planBadgeText = session.plan
+    ? locale === 'bn'
+      ? session.plan.nameBn
+      : session.plan.nameEn
+    : session.role === 'admin'
+      ? tCommon('adminPlanLabel')
+      : tCommon('freePlanFallback');
+
+  function renderSidebarNavItem(
+    item: NavItemConfig,
+    onNavigate?: () => void
+  ) {
+    const Icon = item.icon;
+    const isActive = Boolean(item.href && pathname === item.href);
+
+    if (item.comingSoon || !item.href) {
+      return (
+        <div
+          key={item.key}
+          aria-disabled="true"
+          className="flex min-h-11 cursor-not-allowed items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm text-muted-foreground/70 select-none"
+        >
+          <span className="flex min-w-0 items-center gap-2.5">
+            <Icon className="size-4 shrink-0" />
+            <span className="truncate">{tNav(item.key)}</span>
+          </span>
+          <span className="shrink-0 rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+            {tCommon('comingSoon')}
+          </span>
+        </div>
+      );
+    }
+
+    return (
+      <Link
+        key={item.key}
+        href={item.href}
+        onClick={onNavigate}
+        aria-current={isActive ? 'page' : undefined}
+        className={cn(
+          'flex min-h-11 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
+          isActive
+            ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+            : 'text-sidebar-foreground hover:bg-muted/70'
+        )}
+      >
+        <Icon className="size-4 shrink-0" />
+        <span className="truncate">{tNav(item.key)}</span>
+      </Link>
+    );
+  }
+
+  return (
+    <div className="flex min-h-screen w-full bg-background">
+      {/* Desktop Fixed 240px Sidebar (>= 1024px) */}
+      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-60 lg:flex-col lg:border-r lg:border-sidebar-border lg:bg-sidebar">
+        <div className="flex h-16 items-center justify-between border-b border-sidebar-border px-4">
+          <Link
+            href="/"
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg px-1 text-base font-extrabold tracking-tight text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          >
+            <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <SparklesIcon className="size-4" />
+            </span>
+            <span>{tCommon('brand')}</span>
+          </Link>
+        </div>
+
+        <div className="border-b border-sidebar-border bg-muted/40 px-4 py-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-foreground">
+              {tRoles(`${session.role}.badge`)}
+            </span>
+            <span className="truncate rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+              {planBadgeText}
+            </span>
+          </div>
+        </div>
+
+        <nav
+          aria-label={tNav('workspaceLabel')}
+          className="flex-1 space-y-5 overflow-y-auto p-3"
+        >
+          <div className="space-y-1">
+            <p className="px-3 pb-1 text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+              {tNav('workspaceLabel')}
+            </p>
+            {sidebarItems.map((item) => renderSidebarNavItem(item))}
+          </div>
+
+          <Separator />
+
+          <div className="space-y-1">
+            <p className="px-3 pb-1 text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+              {tNav('accountLabel')}
+            </p>
+            {ACCOUNT_ITEMS.map((item) => renderSidebarNavItem(item))}
+          </div>
+        </nav>
+
+        <div className="border-t border-sidebar-border p-3">
+          <LogoutButton variant="outline" className="w-full justify-start" />
+        </div>
+      </aside>
+
+      {/* Main Content Column */}
+      <div className="flex min-w-0 flex-1 flex-col lg:pl-60">
+        {/* Top Header (Mobile + Desktop) */}
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b border-border bg-card/95 px-4 backdrop-blur-sm sm:px-6">
+          <div className="flex min-w-0 items-center gap-2 lg:hidden">
+            <Link
+              href="/"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg px-1 text-base font-extrabold tracking-tight text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+            >
+              <span className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
+                <SparklesIcon className="size-3.5" />
+              </span>
+              <span className="truncate">{tCommon('brand')}</span>
+            </Link>
+          </div>
+
+          <div className="hidden items-center gap-2 lg:flex">
+            <span className="rounded-md bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
+              {tRoles(`${session.role}.label`)}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <LocaleSwitcher isAuthenticated={true} />
+            <UserAccountDropdown
+              fullName={session.fullName}
+              email={session.email}
+              role={session.role}
+            />
+          </div>
+        </header>
+
+        {/* Page Body (pb-24 on mobile clears sticky 5-item bottom bar) */}
+        <main className="flex-1 px-4 py-6 pb-24 sm:px-6 lg:pb-8">
+          <div className="mx-auto max-w-5xl">{children}</div>
+        </main>
+
+        {/* Sticky 5-Item Mobile Bottom Navigation Bar (< 1024px) */}
+        <nav
+          aria-label="Mobile workspace navigation"
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/98 px-1 py-1 backdrop-blur-sm lg:hidden"
+        >
+          <div className="mx-auto grid max-w-lg grid-cols-5 gap-0.5">
+            {mobilePrimaryItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = Boolean(item.href && pathname === item.href);
+
+              if (item.comingSoon || !item.href) {
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    disabled
+                    title={tCommon('comingSoon')}
+                    className="flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[10px] text-muted-foreground/55"
+                  >
+                    <Icon className="size-4 shrink-0" />
+                    <span className="max-w-full truncate">
+                      {tNav(item.key)}
+                    </span>
+                  </button>
+                );
+              }
+
+              return (
+                <Link
+                  key={item.key}
+                  href={item.href}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={cn(
+                    'flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[11px] font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
+                    isActive
+                      ? 'bg-primary/10 font-semibold text-primary'
+                      : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  <Icon className="size-4 shrink-0" />
+                  <span className="max-w-full truncate">{tNav(item.key)}</span>
+                </Link>
+              );
+            })}
+
+            {/* 5th Item: "More" Sheet Drawer */}
+            <Sheet open={mobileMoreOpen} onOpenChange={setMobileMoreOpen}>
+              <SheetTrigger
+                className={cn(
+                  'flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[11px] font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
+                  pathname.startsWith('/settings')
+                    ? 'bg-primary/10 font-semibold text-primary'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                <MoreHorizontalIcon className="size-4 shrink-0" />
+                <span className="max-w-full truncate">{tCommon('more')}</span>
+              </SheetTrigger>
+
+              <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto rounded-t-2xl p-0">
+                <SheetHeader className="border-b border-border p-4 text-left">
+                  <SheetTitle className="flex items-center justify-between gap-2 pr-8 text-base font-bold">
+                    <span className="truncate">{session.fullName}</span>
+                    <span className="shrink-0 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
+                      {planBadgeText}
+                    </span>
+                  </SheetTitle>
+                </SheetHeader>
+
+                <div className="space-y-4 p-4">
+                  <div className="space-y-1">
+                    {sidebarItems.map((item) =>
+                      renderSidebarNavItem(item, () => setMobileMoreOpen(false))
+                    )}
+                  </div>
+
+                  <Separator />
+
+                  <div className="space-y-1">
+                    {ACCOUNT_ITEMS.map((item) =>
+                      renderSidebarNavItem(item, () => setMobileMoreOpen(false))
+                    )}
+                  </div>
+
+                  <Separator />
+
+                  <LogoutButton variant="outline" className="w-full" />
+                </div>
+              </SheetContent>
+            </Sheet>
+          </div>
+        </nav>
+      </div>
+    </div>
+  );
+}

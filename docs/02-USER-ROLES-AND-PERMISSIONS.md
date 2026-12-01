@@ -1,0 +1,128 @@
+# 02 — User Roles and Permissions
+
+> **Document Status:** Canonical Access Control Specification  
+> **Single Source of Truth:** Aligned with `public.user_role` enum in `docs/sql/schema.sql` and policies in `docs/sql/rls_policies.sql`.
+
+---
+
+## 1. Role Definitions
+
+| Role Identifier | Postgres / Auth Mapping | Description | Onboarding & Verification Gate |
+| :--- | :--- | :--- | :--- |
+| **`visitor`** | `anon` (unauthenticated) | Public browser user not signed in. | Can view landing pages, public company/vendor directories, pricing, and public reviews. Cannot view private event briefs, submit bids, or send messages. |
+| **`host`** | `authenticated` (`profiles.role = 'host'`) | Event organizer (individual, family, or corporate buyer). | Email verification required at signup. No NID/Trade License required to post public events; phone number required before awarding a bid. |
+| **`company`** | `authenticated` (`profiles.role = 'company'`) | Event management agency bidding on Host events and subcontracting Vendors. | Creates 1:1 `companies` profile on signup. Can browse published events and upload verification docs while `pending`, **MUST have `companies.verification_status = 'verified'` to submit bids, receive direct invitations, or send RFQs**. |
+| **`vendor`** | `authenticated` (`profiles.role = 'vendor'`) | Specialized service provider (catering, decor, venue, photography, sound/lighting, transport). | Creates 1:1 `vendors` profile on signup. Can draft services and upload docs while `pending`, **MUST have `vendors.verification_status = 'verified'` to appear in public directory search, submit quotations, or accept bookings**. |
+| **`admin`** | `authenticated` (`profiles.role = 'admin'`) | PlanKori Trust, Verification, Operations & Dispute Administrator. | Cannot be selected during public signup (`handle_new_auth_user()` rejects `'admin'`). Provisioned exclusively via secure SQL migration or existing super-admin promotion. |
+
+---
+
+## 2. Permission Scopes Legend
+
+- **`All`**: Unrestricted access across all records.
+- **`Public`**: Access limited to publicly visible, non-deleted, active/verified records.
+- **`Own`**: Access limited strictly to rows owned by `auth.uid()` (via `owner_id`, `host_id`, `company_id = current_company_id()`, or `vendor_id = current_vendor_id()`).
+- **`Verified-Own`**: Requires ownership **AND** parent entity `verification_status = 'verified'`.
+- **`Participant`**: Access limited to records where the user is an explicit party (e.g., bid owner + event host; RFQ company + vendor; `conversation_participants` member; dispute `raised_by` / `against_profile_id`).
+- **`Scoped`**: Specific business-rule visibility defined in Section 4.
+- **`None`**: Strictly denied (enforced at both Server Action and PostgreSQL RLS layers).
+
+---
+
+## 3. Master Permission Matrix (`Role × Resource × Action`)
+
+| Resource (DB Table) | Action | `visitor` (`anon`) | `host` | `company` | `vendor` | `admin` |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`profiles`** | **Create** | None (Auth trigger creates on signup) | None (Trigger only) | None (Trigger only) | None (Trigger only) | None (Trigger only) |
+| | **Read** | None (Public display comes from `companies`/`vendors` or safe views) | **Own** only (`id = auth.uid()`) | **Own** only (`id = auth.uid()`) | **Own** only (`id = auth.uid()`) | **All** |
+| | **Update** | None | **Own** (guarded: cannot edit `role`, `is_active`, `deleted_at`, `email`) | **Own** (guarded: cannot edit `role`, `is_active`, `deleted_at`, `email`) | **Own** (guarded: cannot edit `role`, `is_active`, `deleted_at`, `email`) | **All** (can toggle `is_active`) |
+| | **Delete** | None | Soft-delete Own | Soft-delete Own | Soft-delete Own | Soft-delete Any |
+| **`companies`** | **Create** | None | None | Auto-created at signup (1:1) | None | None |
+| | **Read** | **Public** (`verification_status = 'verified'`, non-deleted) | **Public** (`verified`) | **Own** (any status) + **Public** (`verified`) | **Public** (`verified`) | **All** |
+| | **Update** | None | None | **Own** (guarded: cannot edit `verification_status`, `is_featured`, `avg_rating`) | None | **All** (verify, suspend, feature) |
+| | **Delete** | None | None | Soft-delete Own | None | Soft-delete Any |
+| **`vendors`** | **Create** | None | None | None | Auto-created at signup (1:1) | None |
+| | **Read** | **Public** (`verification_status = 'verified'`, non-deleted) | **Public** (`verified`) | **Public** (`verified`) | **Own** (any status) + **Public** (`verified`) | **All** |
+| | **Update** | None | None | None | **Own** (guarded: cannot edit `verification_status`, `is_featured`, `avg_rating`) | **All** (verify, suspend, feature) |
+| | **Delete** | None | None | None | Soft-delete Own | Soft-delete Any |
+| **`verification_documents`** | **Create** | None | None | **Own** | **Own** | None |
+| | **Read** | None | None | **Own** | **Own** | **All** |
+| | **Update** | None | None | None (upload new doc if rejected) | None (upload new doc if rejected) | **All** (approve/reject status) |
+| | **Delete** | None | None | **Own** (only while `pending`) | **Own** (only while `pending`) | **All** |
+| **`event_categories` & `vendor_categories`** | **Create/Update/Delete** | None | None | None | None | **All** |
+| | **Read** | **All** (`is_active = true`) | **All** (`is_active = true`) | **All** (`is_active = true`) | **All** (`is_active = true`) | **All** |
+| **`events`** | **Create** | None | **Own** (subject to monthly plan quota) | None | None | None |
+| | **Read** | None | **Own** | **Scoped** (`published` & non-invite-only; OR invited; OR own awarded/bidded events) | **Scoped** (only events linked to a `booking` with this vendor) | **All** |
+| | **Update** | None | **Own** (full edit in `draft`; limited edit in `published` before bids; status transitions) | None (Server Action updates on award/completion) | None | **All** |
+| | **Delete** | None | **Own** (hard delete only in `draft`; soft-delete/cancel otherwise) | None | None | **All** (soft-delete) |
+| **`event_attachments`** | **Create/Delete** | None | **Own** (if event editable) | None | None | **All** |
+| | **Read** | None | **Own** | **Scoped** (same visibility as parent `events`) | None | **All** |
+| **`event_invitations`** | **Create** | None | **Own** (for own event, verified companies only, plan limit) | None | None | None |
+| | **Read** | None | **Own** (event host) | **Own** (`company_id = current_company_id()`) | None | **All** |
+| | **Update** | None | **Own** (cancel/resend) | **Own** (`viewed`, `declined`, `responded`) | None | **All** |
+| | **Delete** | None | **Own** (while `pending`) | None | None | **All** |
+| **`bids`** | **Create** | None | None | **Verified-Own** (event `published`, not past deadline, monthly quota check, 1 bid/event) | None | None |
+| | **Read** | None | **Participant** (all bids on Own events, excluding private company drafts) | **Own** only (NEVER sees competitors' bids!) | None | **All** |
+| | **Update** | None | **Participant** (`shortlisted`, `accepted`, `rejected`, `host_notes` via Server Action) | **Own** (edit amount/letter before shortlisted/deadline; `withdrawn`) | None | **All** |
+| | **Delete** | None | None | None (must withdraw instead of deleting) | None | None |
+| **`vendor_services`** | **Create** | None | None | None | **Own** (capped by `max_active_services`) | None |
+| | **Read** | **Public** (`is_active = true`, vendor `verified`, within active service cap) | **Public** | **Public** | **Own** (all) + **Public** | **All** |
+| | **Update/Delete** | None | None | None | **Own** (soft delete if used in historical RFQs/bookings) | **All** |
+| **`vendor_availability`** | **Create/Update/Delete** | None | None | None | **Own** (cannot unlock `booked` rows tied to active booking) | **All** |
+| | **Read** | **Public** (for verified vendors, status + date only) | **Public** | **Public** | **Own** + **Public** | **All** |
+| **`rfqs`** | **Create** | None | None | **Verified-Own** (monthly quota check; must own an awarded/in-progress event or verified company account) | None | None |
+| | **Read** | None | None | **Own** (`company_id`) | **Own** (`vendor_id`) | **All** |
+| | **Update** | None | None | **Own** (cancel/negotiating via Server Action) | **Own** (decline/quoted via Server Action) | **All** |
+| | **Delete** | None | None | **Own** (only in `draft`) | None | None |
+| **`quotations`** | **Create** | None | None | None | **Verified-Own** (for received `rfqs`, monthly quota check) | None |
+| | **Read** | None | None | **Participant** (on Own `rfqs`) | **Own** (`vendor_id`) | **All** |
+| | **Update** | None | None | **Participant** (`countered_by_company`, `accepted`, `rejected` via Server Action) | **Own** (`revised_by_vendor`, `withdrawn` via Server Action) | **All** |
+| | **Delete** | None | None | None | None | None |
+| **`bookings`** | **Create** | None | None | Server Action only (created when Company accepts Quotation) | None | None |
+| | **Read** | None | **Scoped** (bookings tied to Own `events` — summary/vendor status only, financial rates hidden unless needed) | **Participant** (`company_id`) | **Participant** (`vendor_id`) | **All** |
+| | **Update** | None | None | **Participant** (confirm delivery / complete / cancel via Server Action) | **Participant** (mark `in_delivery` / `delivered` / cancel via Server Action) | **All** |
+| | **Delete** | None | None | None | None | None |
+| **`event_tasks`** | **Create/Update/Delete** | None | None (can mark host-assigned tasks or view progress) | **Own** (event's awarded company) | **Scoped** (update own linked booking task status) | **All** |
+| | **Read** | None | **Participant** (where `is_visible_to_host = true`) | **Own** (`company_id`) | **Scoped** (tasks linked to Own `booking_id`) | **All** |
+| **`conversations` & `messages`** | **Create** | None | **Participant** (only in joined conversations) | **Participant** | **Participant** | **Participant** (dispute mediation threads) |
+| | **Read** | None | **Participant** (`conversation_participants`) | **Participant** | **Participant** | **All** (read-only audit & active dispute threads) |
+| | **Update/Delete** | None | None (messages are immutable) | None | None | Update `conversations.is_locked` / `messages.is_redacted` |
+| **`notifications`** | **Create** | None | None (Server Action / Trigger only) | None | None | **All** (system announcements) |
+| | **Read/Update** | None | **Own** (`is_read`, `read_at` only) | **Own** (`is_read`, `read_at` only) | **Own** (`is_read`, `read_at` only) | **All** |
+| | **Delete** | None | **Own** | **Own** | **Own** | **All** |
+| **`subscription_plans`** | **Read** | **All** (`is_active = true`) | **All** (`is_active = true`) | **All** (`is_active = true`) | **All** (`is_active = true`) | **All** |
+| | **Create/Update/Delete** | None | None | None | None | **All** |
+| **`subscriptions` & `subscription_usage`** | **Read** | None | **Own** (`subscriber_id = auth.uid()`) | **Own** | **Own** | **All** |
+| | **Create/Update/Delete** | None | Server Action / Webhook only | Server Action / Webhook only | Server Action / Webhook only | **All** (manual adjustments) |
+| **`escrow_milestones`** | **Create** | None | Server Action only (on bid award / booking confirm) | Server Action only | None | None |
+| | **Read** | None | **Participant** (`payer_id` or event owner) | **Participant** (`payer_id` or `payee_id`) | **Participant** (`payee_id`) | **All** |
+| | **Update** | None | Server Action (`approved_for_release` for Host→Company track) | Server Action (`release_requested` for Host→Company; `approved_for_release` for Company→Vendor) | Server Action (`release_requested` for Company→Vendor) | **All** (override release/refund on dispute) |
+| **`payments`** | **Read** | None | **Participant** (`payer_id = auth.uid()`) | **Participant** (`payer_id` or `payee_id`) | **Participant** (`payee_id` or `payer_id`) | **All** |
+| | **Create/Update/Delete** | None | Server Action / Webhook only (immutable financial ledger) | Server Action / Webhook only | Server Action / Webhook only | Read-only (refunds logged as new rows/status updates via Server Action) |
+| **`reviews`** | **Create** | None | **Own** (after event `completed`, for awarded Company) | **Own** (after event `completed` for Host, OR booking `completed` for Vendor) | **Own** (after booking `completed`, for Company) | None |
+| | **Read** | **Public** (`is_public = true`) | **Public** + Own | **Public** + Own | **Public** + Own | **All** |
+| | **Update/Delete** | None | **Own** (within 48h of posting) | **Own** (within 48h of posting) | **Own** (within 48h of posting) | **All** (hide/moderate `is_public = false`) |
+| **`disputes`** | **Create** | None | **Participant** (for own awarded/funded event) | **Participant** (for own event or booking) | **Participant** (for own confirmed/delivered booking) | None |
+| | **Read** | None | **Participant** (`raised_by` or `against_profile_id`) | **Participant** | **Participant** | **All** |
+| | **Update** | None | **Participant** (add `counterparty_response` / evidence while `awaiting_response`) | **Participant** (add response/evidence) | **Participant** (add response/evidence) | **All** (assign, resolve, split escrow) |
+| **`audit_logs`** | **Read** | None | None | None | None | **All** (read-only) |
+| | **Create/Update/Delete** | None | None (Server/Trigger `SECURITY DEFINER` insert only) | None | None | None (immutable append-only) |
+
+---
+
+## 4. Field-Level Privacy & Anti-Circumvention Rules
+
+1. **Competitive Bid Isolation:** An Event Management Company querying `bids` can **only** see rows where `company_id = current_company_id()`. Companies can never see competitor bid prices, proposals, or bidder counts beyond a coarse badge (e.g., `"5+ proposals received"`).
+2. **Pre-Award Contact Masking:**
+   - Before a Host accepts a Company's bid (`events.status` reaches `'awarded'`), the Host's `phone`, `email`, and exact `address_line` are masked in public/company event views (companies only see `division`, `district`, `venue_name` if public, guest count, and budget range).
+   - Before a Company accepts a Vendor's quotation (`bookings` created), the Vendor's direct `phone`/`email` and the Company's direct `phone`/`email` remain masked inside RFQ/Quotation/Chat payloads; messages matching BD phone patterns (`01[3-9]\d{8}` or spaced/dashed variants) or email patterns trigger automatic redaction (`is_redacted = true`) in pre-contract threads.
+3. **Host Private Notes Isolation:** `bids.host_notes` (where a Host writes internal comparison remarks like *"Negotiate stage cost down by 20k"*) is stripped from any Company-facing Server Action/query and protected via column/DTO selection.
+4. **Verification Document Strict Privacy:** NID scans, Trade Licenses, and TIN certificates in `verification-docs` bucket are readable **exclusively** by the uploading entity owner and `admin` via short-lived (60-second) signed URLs. Never expose them in public profiles.
+5. **Financial Ledger Immutability:** `payments` and `audit_logs` cannot be inserted, updated, or deleted directly from the browser (`anon` or `authenticated` Supabase client). All payment rows are created and updated strictly by verified Server Actions and Webhook Route Handlers using the server-only admin client after cryptographic gateway validation.
+
+---
+
+## 5. Assumptions
+
+1. **Admin User Seeding:** The initial admin user is created via Supabase Auth dashboard / seed script and granted `role = 'admin'` directly in SQL; no public `/admin/register` route exists.
+2. **Verified Gate Before Marketplace Actions:** Unverified Companies/Vendors are allowed to complete profiles, upload KYC documents, and preview open events/categories, reducing signup friction, while all transactional actions (Bidding, RFQs, Quotations, Bookings) strictly require `verification_status = 'verified'`.
