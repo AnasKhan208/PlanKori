@@ -8,6 +8,7 @@ export interface AuthenticatedSessionData {
   userId: string;
   fullName: string;
   email: string;
+  avatarUrl: string | null;
   role: UserRole;
   preferredLocale: 'en' | 'bn';
   plan: {
@@ -15,6 +16,7 @@ export interface AuthenticatedSessionData {
     tier: 'free' | 'basic' | 'premium';
     nameEn: string;
     nameBn: string;
+    maxPortfolioImages: number;
   } | null;
 }
 
@@ -29,10 +31,12 @@ export async function getOptionalSessionProfile(): Promise<AuthenticatedSessionD
     return null;
   }
 
-  // Authoritative server role & profile lookup through RLS (Decision D5)
+  // Authoritative server role & profile lookup through RLS (Decision D5 / ADR-021)
   const { data: profile } = await supabase
     .from('profiles')
-    .select('id, role, full_name, email, preferred_locale, is_active, deleted_at')
+    .select(
+      'id, role, full_name, email, avatar_url, preferred_locale, is_active, deleted_at'
+    )
     .eq('id', user.id)
     .maybeSingle();
 
@@ -44,7 +48,7 @@ export async function getOptionalSessionProfile(): Promise<AuthenticatedSessionD
   const { data: subscription } = await supabase
     .from('subscriptions')
     .select(
-      'status, subscription_plans ( code, tier, name_en, name_bn )'
+      'status, subscription_plans ( code, tier, name_en, name_bn, max_portfolio_images )'
     )
     .eq('subscriber_id', user.id)
     .in('status', ['trialing', 'active', 'past_due'])
@@ -57,6 +61,7 @@ export async function getOptionalSessionProfile(): Promise<AuthenticatedSessionD
     userId: profile.id,
     fullName: profile.full_name,
     email: profile.email,
+    avatarUrl: profile.avatar_url,
     role: profile.role,
     preferredLocale: profile.preferred_locale === 'bn' ? 'bn' : 'en',
     plan: planObj
@@ -65,6 +70,7 @@ export async function getOptionalSessionProfile(): Promise<AuthenticatedSessionD
           tier: planObj.tier,
           nameEn: planObj.name_en,
           nameBn: planObj.name_bn,
+          maxPortfolioImages: planObj.max_portfolio_images,
         }
       : null,
   };

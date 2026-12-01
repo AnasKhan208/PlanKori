@@ -5,6 +5,7 @@ import {
   BarChart3Icon,
   BellIcon,
   BriefcaseIcon,
+  Building2Icon,
   CalendarDaysIcon,
   CalendarPlusIcon,
   ClipboardListIcon,
@@ -22,6 +23,7 @@ import {
   ShieldAlertIcon,
   ShieldCheckIcon,
   SparklesIcon,
+  StoreIcon,
   UsersIcon,
   type LucideIcon,
 } from 'lucide-react';
@@ -44,6 +46,8 @@ import { cn } from '@/lib/utils';
 
 type NavLabelKey =
   | 'home'
+  | 'companyProfile'
+  | 'vendorProfile'
   | 'events'
   | 'postEvent'
   | 'messages'
@@ -85,28 +89,30 @@ const SIDEBAR_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
   ],
   company: [
     { key: 'home', href: '/company/dashboard', icon: HomeIcon },
+    { key: 'companyProfile', href: '/company/profile', icon: Building2Icon },
+    { key: 'verification', href: '/company/verification', icon: ShieldCheckIcon },
     { key: 'jobs', icon: BriefcaseIcon, comingSoon: true },
     { key: 'bids', icon: GavelIcon, comingSoon: true },
     { key: 'workspace', icon: FolderKanbanIcon, comingSoon: true },
     { key: 'rfqs', icon: FileSpreadsheetIcon, comingSoon: true },
     { key: 'bookings', icon: ClipboardListIcon, comingSoon: true },
-    { key: 'verification', icon: ShieldCheckIcon, comingSoon: true },
     { key: 'messages', icon: MessageSquareIcon, comingSoon: true },
     { key: 'analytics', icon: BarChart3Icon, comingSoon: true },
   ],
   vendor: [
     { key: 'home', href: '/vendor/dashboard', icon: HomeIcon },
+    { key: 'vendorProfile', href: '/vendor/profile', icon: StoreIcon },
+    { key: 'verification', href: '/vendor/verification', icon: ShieldCheckIcon },
     { key: 'services', icon: PackageIcon, comingSoon: true },
     { key: 'calendar', icon: CalendarDaysIcon, comingSoon: true },
     { key: 'rfqs', icon: FileSpreadsheetIcon, comingSoon: true },
     { key: 'bookings', icon: ClipboardListIcon, comingSoon: true },
-    { key: 'verification', icon: ShieldCheckIcon, comingSoon: true },
     { key: 'messages', icon: MessageSquareIcon, comingSoon: true },
     { key: 'analytics', icon: BarChart3Icon, comingSoon: true },
   ],
   admin: [
     { key: 'home', href: '/admin/dashboard', icon: HomeIcon },
-    { key: 'kycQueue', icon: FileCheck2Icon, comingSoon: true },
+    { key: 'kycQueue', href: '/admin/verifications', icon: FileCheck2Icon },
     { key: 'disputes', icon: ShieldAlertIcon, comingSoon: true },
     { key: 'users', icon: UsersIcon, comingSoon: true },
     { key: 'moderation', icon: ClipboardListIcon, comingSoon: true },
@@ -124,19 +130,19 @@ const MOBILE_PRIMARY_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
   ],
   company: [
     { key: 'home', href: '/company/dashboard', icon: HomeIcon },
+    { key: 'companyProfile', href: '/company/profile', icon: Building2Icon },
+    { key: 'verification', href: '/company/verification', icon: ShieldCheckIcon },
     { key: 'jobs', icon: BriefcaseIcon, comingSoon: true },
-    { key: 'workspace', icon: FolderKanbanIcon, comingSoon: true },
-    { key: 'rfqs', icon: FileSpreadsheetIcon, comingSoon: true },
   ],
   vendor: [
     { key: 'home', href: '/vendor/dashboard', icon: HomeIcon },
-    { key: 'rfqs', icon: FileSpreadsheetIcon, comingSoon: true },
-    { key: 'calendar', icon: CalendarDaysIcon, comingSoon: true },
-    { key: 'bookings', icon: ClipboardListIcon, comingSoon: true },
+    { key: 'vendorProfile', href: '/vendor/profile', icon: StoreIcon },
+    { key: 'verification', href: '/vendor/verification', icon: ShieldCheckIcon },
+    { key: 'services', icon: PackageIcon, comingSoon: true },
   ],
   admin: [
     { key: 'home', href: '/admin/dashboard', icon: HomeIcon },
-    { key: 'kycQueue', icon: FileCheck2Icon, comingSoon: true },
+    { key: 'kycQueue', href: '/admin/verifications', icon: FileCheck2Icon },
     { key: 'disputes', icon: ShieldAlertIcon, comingSoon: true },
     { key: 'users', icon: UsersIcon, comingSoon: true },
   ],
@@ -284,10 +290,16 @@ export function DashboardShell({ session, children }: DashboardShellProps) {
             </Link>
           </div>
 
-          <div className="hidden items-center gap-2 lg:flex">
+          <div className="hidden items-center gap-3 lg:flex">
             <span className="rounded-md bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
               {tRoles(`${session.role}.label`)}
             </span>
+            <Link
+              href="/companies"
+              className="inline-flex min-h-9 items-center rounded-md px-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              {tCommon('companiesDirectory')}
+            </Link>
           </div>
 
           <div className="flex items-center gap-2">
@@ -296,6 +308,7 @@ export function DashboardShell({ session, children }: DashboardShellProps) {
               fullName={session.fullName}
               email={session.email}
               role={session.role}
+              avatarUrl={session.avatarUrl}
             />
           </div>
         </header>
@@ -364,7 +377,10 @@ export function DashboardShell({ session, children }: DashboardShellProps) {
                 <span className="max-w-full truncate">{tCommon('more')}</span>
               </SheetTrigger>
 
-              <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto rounded-t-2xl p-0">
+              <SheetContent
+                side="bottom"
+                className="max-h-[85vh] overflow-y-auto rounded-t-2xl p-0"
+              >
                 <SheetHeader className="border-b border-border p-4 text-left">
                   <SheetTitle className="flex items-center justify-between gap-2 pr-8 text-base font-bold">
                     <span className="truncate">{session.fullName}</span>

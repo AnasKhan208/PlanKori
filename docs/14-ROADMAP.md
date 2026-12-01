@@ -50,15 +50,15 @@ flowchart TD
 
 ### Slice 2 (`S2`): Role Profiles & KYC Verification Upload
 - **1. Goal:** Complete Host, Company, and Vendor profile management, WebP portfolio uploads, private KYC document submission, and a minimal Admin KYC verification helper so downstream slices have verified accounts.
-- **2. Scope:** Profile editors, `companies` & `vendors` public pages (`/companies/[slug]`, `/vendors/[slug]`), `/companies` directory stub, private `verification-docs` upload, KYC status banners, minimal `/admin/verifications` queue (full Admin suite finishes in `S13`).
-- **3. Database Changes:** `0002_s02_profiles_kyc.sql` — `verification_status`, `document_type`, `vendor_categories` (seed 7 categories), `companies`, `vendors`, `verification_documents`, `audit_logs`, `handle_new_auth_user()` updated to create 1:1 `companies`/`vendors` stub.
+- **2. Scope:** Profile editors, public `/companies` directory & `/companies/[slug]` profile page (reading strictly from `public_companies`; `/vendors` & `/vendors/[slug]` move to `S6` per `ADR-029` where vendor services & calendar are introduced, though `public_vendors` view is created in `S2`), private `verification-docs` upload + explicit `Submit for Review` transition (`ADR-026`), KYC status banners, minimal `/admin/verifications` queue (`ADR-027`; full Admin suite + suspension finish in `S13`; KYC emails defer to `S9` per `ADR-032`).
+- **3. Database Changes:** `0002_s02_profiles_kyc.sql` — `verification_status`, `document_type`, `vendor_categories` (seed 7 categories), `companies`, `vendors`, `verification_documents`, `audit_logs`, `public_companies` & `public_vendors` safe views (`ADR-025`), `submit_verification_for_review()` & `admin_review_verification()` RPCs, `handle_new_auth_user()` updated with non-ASCII/Bangla slug fallback + idempotent backfill for `S1` accounts (`ADR-029`).
 - **4. Pages / Routes:** `/companies`, `/companies/[slug]`, `/company/profile`, `/company/verification`, `/vendor/profile`, `/vendor/verification`, `/settings/profile`, `/admin/verifications`.
-- **5. Server Logic:** `updateHostProfile`, `updateCompanyProfile`, `updateVendorProfile`, `submitVerificationDocument`, `getPrivateDocumentSignedUrl`, minimal `adminReviewVerification`.
-- **6. RLS & Storage Changes:** Enable RLS on `companies`, `vendors`, `verification_documents`, `vendor_categories`, `audit_logs`; column-protection triggers on `companies` & `vendors`; create buckets `avatars`, `portfolio-media`, `verification-docs` + storage policies.
-- **7. Acceptance Criteria:** Only `verified` companies/vendors appear on public `/companies`; non-admin cannot read another user's `verification-docs` or mutate `verification_status`; client compresses images to WebP.
-- **8. Test Checklist:** RLS test verifying private `verification-docs` isolation and column trigger block; UI test upload ≤ 5 MB & rejection reason banner.
+- **5. Server Logic:** `updateHostProfile`, `updateCompanyProfile`, `updateVendorProfile`, `submitVerificationDocument`, `submitVerificationForReview`, `getPrivateDocumentSignedUrl`, minimal `adminReviewVerification`.
+- **6. RLS & Storage Changes:** Enable RLS on `companies` & `vendors` (owner/admin `SELECT` only; public reads via `public_companies` / `public_vendors`), `verification_documents`, `vendor_categories`, `audit_logs`; strict column-protection triggers on `companies` & `vendors`; create buckets `avatars`, `portfolio-media`, `verification-docs` + storage policies (`ADR-028`).
+- **7. Acceptance Criteria:** Only `verified` companies appear on public `/companies` without leaking license/TIN/address columns; non-admin cannot read another user's `verification-docs` or mutate `verification_status` directly; client compresses profile/portfolio images to WebP (`ADR-031`).
+- **8. Test Checklist:** Vitest unit tests + `docs/sql/tests/s2-verify.sql` verifying private `verification-docs` isolation, safe public views, column trigger block, and RPC checks; UI test upload ≤ 5 MB & rejection reason banner.
 - **9. Dependencies:** `S1`.
-- **10. Definition of Done:** Profiles save with BD divisions, KYC files upload privately, Admin can approve/reject and log `audit_logs`.
+- **10. Definition of Done:** Profiles save with BD divisions & districts, KYC files upload privately and submit via RPC, Admin can approve/reject via RPC and log `audit_logs`.
 
 ---
 

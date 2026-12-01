@@ -116,27 +116,28 @@ CREATE TRIGGER trg_protect_profiles_columns
 CREATE OR REPLACE FUNCTION public.protect_company_sensitive_columns()
 RETURNS trigger
 LANGUAGE plpgsql
-SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  IF auth.uid() IS NOT NULL AND NOT public.is_admin() THEN
-    IF NEW.verification_status IS DISTINCT FROM OLD.verification_status
-       AND NOT (OLD.verification_status IN ('unsubmitted', 'rejected') AND NEW.verification_status = 'pending') THEN
-      RAISE EXCEPTION 'Unauthorized verification_status transition';
-    END IF;
-    IF NEW.verified_at IS DISTINCT FROM OLD.verified_at
+  IF current_user IN ('authenticated', 'anon') AND NOT public.is_admin() THEN
+    IF NEW.owner_id IS DISTINCT FROM OLD.owner_id
+       OR NEW.verification_status IS DISTINCT FROM OLD.verification_status
+       OR NEW.verified_at IS DISTINCT FROM OLD.verified_at
        OR NEW.verified_by IS DISTINCT FROM OLD.verified_by
+       OR NEW.rejection_reason IS DISTINCT FROM OLD.rejection_reason
        OR NEW.is_featured IS DISTINCT FROM OLD.is_featured
        OR NEW.avg_rating IS DISTINCT FROM OLD.avg_rating
        OR NEW.review_count IS DISTINCT FROM OLD.review_count
-       OR NEW.completed_events_count IS DISTINCT FROM OLD.completed_events_count THEN
-      RAISE EXCEPTION 'Protected company columns cannot be modified by owner';
+       OR NEW.completed_events_count IS DISTINCT FROM OLD.completed_events_count
+       OR NEW.deleted_at IS DISTINCT FROM OLD.deleted_at THEN
+      RAISE EXCEPTION 'Protected company columns cannot be modified by non-admin';
     END IF;
   END IF;
   RETURN NEW;
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.protect_company_sensitive_columns() FROM PUBLIC, anon, authenticated;
 
 CREATE TRIGGER trg_protect_companies_columns
   BEFORE UPDATE ON public.companies
@@ -145,27 +146,28 @@ CREATE TRIGGER trg_protect_companies_columns
 CREATE OR REPLACE FUNCTION public.protect_vendor_sensitive_columns()
 RETURNS trigger
 LANGUAGE plpgsql
-SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  IF auth.uid() IS NOT NULL AND NOT public.is_admin() THEN
-    IF NEW.verification_status IS DISTINCT FROM OLD.verification_status
-       AND NOT (OLD.verification_status IN ('unsubmitted', 'rejected') AND NEW.verification_status = 'pending') THEN
-      RAISE EXCEPTION 'Unauthorized verification_status transition';
-    END IF;
-    IF NEW.verified_at IS DISTINCT FROM OLD.verified_at
+  IF current_user IN ('authenticated', 'anon') AND NOT public.is_admin() THEN
+    IF NEW.owner_id IS DISTINCT FROM OLD.owner_id
+       OR NEW.verification_status IS DISTINCT FROM OLD.verification_status
+       OR NEW.verified_at IS DISTINCT FROM OLD.verified_at
        OR NEW.verified_by IS DISTINCT FROM OLD.verified_by
+       OR NEW.rejection_reason IS DISTINCT FROM OLD.rejection_reason
        OR NEW.is_featured IS DISTINCT FROM OLD.is_featured
        OR NEW.avg_rating IS DISTINCT FROM OLD.avg_rating
        OR NEW.review_count IS DISTINCT FROM OLD.review_count
-       OR NEW.completed_bookings_count IS DISTINCT FROM OLD.completed_bookings_count THEN
-      RAISE EXCEPTION 'Protected vendor columns cannot be modified by owner';
+       OR NEW.completed_bookings_count IS DISTINCT FROM OLD.completed_bookings_count
+       OR NEW.deleted_at IS DISTINCT FROM OLD.deleted_at THEN
+      RAISE EXCEPTION 'Protected vendor columns cannot be modified by non-admin';
     END IF;
   END IF;
   RETURN NEW;
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.protect_vendor_sensitive_columns() FROM PUBLIC, anon, authenticated;
 
 CREATE TRIGGER trg_protect_vendors_columns
   BEFORE UPDATE ON public.vendors
@@ -230,22 +232,20 @@ CREATE POLICY "profiles_update_own_or_admin" ON public.profiles
   FOR UPDATE USING (id = auth.uid() OR public.is_admin())
   WITH CHECK (id = auth.uid() OR public.is_admin());
 
--- 4.3 Companies
+-- 4.3 Companies (ADR-025: base table strictly owner or admin; public reads use public_companies view)
 CREATE POLICY "companies_select" ON public.companies
   FOR SELECT USING (
-    (verification_status = 'verified' AND deleted_at IS NULL)
-    OR owner_id = auth.uid()
+    owner_id = auth.uid()
     OR public.is_admin()
   );
 CREATE POLICY "companies_update" ON public.companies
   FOR UPDATE USING (owner_id = auth.uid() OR public.is_admin())
   WITH CHECK (owner_id = auth.uid() OR public.is_admin());
 
--- 4.4 Vendors
+-- 4.4 Vendors (ADR-025: base table strictly owner or admin; public reads use public_vendors view)
 CREATE POLICY "vendors_select" ON public.vendors
   FOR SELECT USING (
-    (verification_status = 'verified' AND deleted_at IS NULL)
-    OR owner_id = auth.uid()
+    owner_id = auth.uid()
     OR public.is_admin()
   );
 CREATE POLICY "vendors_update" ON public.vendors
@@ -360,7 +360,7 @@ CREATE POLICY "vendor_services_select" ON public.vendor_services
     OR vendor_id = public.current_vendor_id()
     OR (
       is_active = true AND deleted_at IS NULL
-      AND EXISTS (SELECT 1 FROM public.vendors v WHERE v.id = vendor_services.vendor_id AND v.verification_status = 'verified' AND v.deleted_at IS NULL)
+      AND EXISTS (SELECT 1 FROM public.public_vendors pv WHERE pv.id = vendor_services.vendor_id)
     )
   );
 CREATE POLICY "vendor_services_insert" ON public.vendor_services
@@ -375,7 +375,7 @@ CREATE POLICY "vendor_availability_select" ON public.vendor_availability
   FOR SELECT USING (
     public.is_admin()
     OR vendor_id = public.current_vendor_id()
-    OR EXISTS (SELECT 1 FROM public.vendors v WHERE v.id = vendor_availability.vendor_id AND v.verification_status = 'verified' AND v.deleted_at IS NULL)
+    OR EXISTS (SELECT 1 FROM public.public_vendors pv WHERE pv.id = vendor_availability.vendor_id)
   );
 CREATE POLICY "vendor_availability_insert" ON public.vendor_availability
   FOR INSERT WITH CHECK (vendor_id = public.current_vendor_id());
@@ -584,14 +584,21 @@ VALUES
   ('dispute-evidence', 'dispute-evidence', false, 5242880, ARRAY['image/webp', 'image/jpeg', 'image/png', 'application/pdf'])
 ON CONFLICT (id) DO NOTHING;
 
--- Public Read for avatars & portfolio-media
+-- Public Read for avatars & portfolio-media (ADR-028)
 CREATE POLICY "storage_public_read_avatars_portfolio" ON storage.objects
   FOR SELECT USING (bucket_id IN ('avatars', 'portfolio-media'));
 
-CREATE POLICY "storage_owner_write_avatars_portfolio" ON storage.objects
+CREATE POLICY "storage_avatars_insert" ON storage.objects
   FOR INSERT WITH CHECK (
-    bucket_id IN ('avatars', 'portfolio-media')
+    bucket_id = 'avatars'
     AND auth.uid() IS NOT NULL
+    AND (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+CREATE POLICY "storage_portfolio_media_insert" ON storage.objects
+  FOR INSERT WITH CHECK (
+    bucket_id = 'portfolio-media'
+    AND public.current_user_role() IN ('company', 'vendor')
     AND (storage.foldername(name))[1] = auth.uid()::text
   );
 
@@ -621,18 +628,24 @@ CREATE POLICY "storage_event_attachments_delete" ON storage.objects
     AND ((storage.foldername(name))[1] = auth.uid()::text OR public.is_admin())
   );
 
--- Strictly Private: verification-docs (owner folder[1] and admin ONLY)
+-- Strictly Private: verification-docs (owner folder[1] and admin read; company/vendor insert; admin-only delete per ADR-028)
 CREATE POLICY "storage_verification_docs_read" ON storage.objects
   FOR SELECT USING (
     bucket_id = 'verification-docs'
     AND ((storage.foldername(name))[1] = auth.uid()::text OR public.is_admin())
   );
 
-CREATE POLICY "storage_verification_docs_write" ON storage.objects
+CREATE POLICY "storage_verification_docs_insert" ON storage.objects
   FOR INSERT WITH CHECK (
     bucket_id = 'verification-docs'
     AND public.current_user_role() IN ('company', 'vendor')
     AND (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+CREATE POLICY "storage_verification_docs_delete_admin" ON storage.objects
+  FOR DELETE USING (
+    bucket_id = 'verification-docs'
+    AND public.is_admin()
   );
 
 -- Strictly Private: chat-attachments (folder[1] = conversation_id, folder[2] = sender_id)

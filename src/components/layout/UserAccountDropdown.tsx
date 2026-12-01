@@ -11,7 +11,11 @@ import { logoutUser } from '@/features/auth/actions';
 import { useRouter } from '@/i18n/navigation';
 import type { UserRole } from '@/lib/supabase/database.types';
 import { getDashboardPathForRole } from '@/lib/utils/auth-routing';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import {
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+} from '@/components/ui/avatar';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,6 +30,7 @@ interface UserAccountDropdownProps {
   fullName: string;
   email: string;
   role: UserRole;
+  avatarUrl?: string | null;
 }
 
 function getInitials(name: string): string {
@@ -42,6 +47,7 @@ export function UserAccountDropdown({
   fullName,
   email,
   role,
+  avatarUrl,
 }: UserAccountDropdownProps) {
   const tCommon = useTranslations('common');
   const tRoles = useTranslations('roles');
@@ -67,6 +73,7 @@ export function UserAccountDropdown({
         className="inline-flex min-h-11 min-w-11 items-center gap-2 rounded-full border border-border bg-card p-1 pr-2.5 text-sm font-medium text-foreground transition-colors hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
       >
         <Avatar className="size-8 bg-primary/10 text-primary">
+          {avatarUrl && <AvatarImage src={avatarUrl} alt={fullName} />}
           <AvatarFallback className="bg-primary/10 text-xs font-bold text-primary">
             {getInitials(fullName)}
           </AvatarFallback>
