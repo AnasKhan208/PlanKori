@@ -52,6 +52,7 @@ export function LocaleSwitcher({
   return (
     <div
       role="group"
+      data-testid="locale-switcher"
       aria-label={t('switchLanguageLabel')}
       className={cn(
         'inline-flex min-h-11 items-center rounded-lg border border-border bg-muted/60 p-1',
