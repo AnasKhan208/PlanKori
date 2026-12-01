@@ -22,7 +22,6 @@ import {
   CardDescription,
   CardFooter,
   CardHeader,
-  CardTitle,
 } from '@/components/ui/card';
 import {
   Form,
@@ -125,9 +124,12 @@ export function LoginForm({ nextPath, initialNotice }: LoginFormProps) {
   return (
     <Card className="w-full max-w-md border-border shadow-sm">
       <CardHeader className="space-y-1.5">
-        <CardTitle className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+        <h1
+          data-slot="card-title"
+          className="font-heading text-xl leading-snug font-bold tracking-tight text-foreground sm:text-2xl"
+        >
           {t('title')}
-        </CardTitle>
+        </h1>
         <CardDescription className="text-sm text-muted-foreground">
           {t('subtitle')}
         </CardDescription>

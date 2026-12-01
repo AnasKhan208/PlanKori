@@ -1,0 +1,55 @@
+import {
+  assertCliSeedExecutionAllowed,
+  createSeedAdminClient,
+} from './env';
+import { resetAllPlankoriTestData } from './reset';
+import { s01s02AccountsProfilesSeed } from './s01-s02-accounts-profiles';
+import type { SeedContext, SeedSliceModule } from './types';
+
+/**
+ * Ordered registry of slice seed modules.
+ * Future slices append their own idempotent seed module here
+ * (e.g. `s03EventsSeed`, `s06VendorServicesSeed`, `s04BidsSeed`).
+ */
+export const SEED_MODULES: readonly SeedSliceModule[] = [
+  s01s02AccountsProfilesSeed,
+];
+
+async function main(): Promise<void> {
+  const rawArgs = process.argv.slice(2);
+  const command = rawArgs[0];
+
+  if (command !== 'seed' && command !== 'reset') {
+    console.error(
+      'Usage: tsx scripts/seed/index.ts <seed|reset> --yes (with ALLOW_DEV_SEED=true)'
+    );
+    process.exit(1);
+  }
+
+  const env = assertCliSeedExecutionAllowed(rawArgs.slice(1));
+  const admin = createSeedAdminClient(env);
+
+  if (command === 'reset') {
+    await resetAllPlankoriTestData(admin);
+    return;
+  }
+
+  const ctx: SeedContext = {
+    admin,
+    env,
+    accountsByEmail: new Map(),
+  };
+
+  for (const mod of SEED_MODULES) {
+    console.log(`Running seed module [${mod.id}]: ${mod.description}...`);
+    await mod.run(ctx);
+  }
+
+  console.log('Seed completed successfully.');
+}
+
+main().catch((err: unknown) => {
+  const message = err instanceof Error ? err.message : 'Unknown seed failure';
+  console.error(`Seed error: ${message}`);
+  process.exit(1);
+});

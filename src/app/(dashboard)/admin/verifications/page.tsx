@@ -112,7 +112,7 @@ export default async function AdminVerificationsPage({
       ) : (
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Left Column: Oldest-First Queue */}
-          <div className="space-y-2.5 lg:col-span-5">
+          <div className="min-w-0 space-y-2.5 lg:col-span-5">
             <p className="text-xs font-bold tracking-wider text-muted-foreground uppercase">
               {t('oldestFirstHeading')}
             </p>
@@ -170,7 +170,7 @@ export default async function AdminVerificationsPage({
           </div>
 
           {/* Right Column: Detail & Decision Panel */}
-          <div className="lg:col-span-7">
+          <div className="min-w-0 lg:col-span-7">
             {queueData.selectedDetail && (
               <AdminVerificationReviewPanel
                 key={`${queueData.selectedDetail.entityType}-${queueData.selectedDetail.entityId}`}

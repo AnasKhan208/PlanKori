@@ -127,7 +127,7 @@ export function AdminVerificationReviewPanel({
       : null;
 
   return (
-    <Card className="border-border bg-card shadow-xs">
+    <Card className="min-w-0 border-border bg-card shadow-xs">
       <CardHeader className="space-y-2 border-b border-border/70 pb-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -136,13 +136,13 @@ export function AdminVerificationReviewPanel({
             </Badge>
             <VerificationBadge status={detail.status} />
           </div>
-          <span className="font-mono text-xs text-muted-foreground">
+          <span className="break-all font-mono text-xs text-muted-foreground">
             /{detail.entityType === 'company' ? 'companies' : 'vendors'}/
             {detail.slug}
           </span>
         </div>
 
-        <CardTitle className="text-lg font-extrabold sm:text-xl">
+        <CardTitle className="break-words text-lg font-extrabold sm:text-xl">
           {detail.displayName}
         </CardTitle>
         {detail.tagline && (
@@ -154,8 +154,8 @@ export function AdminVerificationReviewPanel({
 
       <CardContent className="space-y-6 pt-5">
         {/* Provider & Owner Metadata */}
-        <div className="grid gap-3 rounded-xl border border-border bg-muted/30 p-4 text-sm sm:grid-cols-2">
-          <div>
+        <div className="grid min-w-0 gap-3 rounded-xl border border-border bg-muted/30 p-4 text-sm sm:grid-cols-2">
+          <div className="min-w-0">
             <p className="text-xs font-semibold text-muted-foreground">
               {t('ownerLabel')}
             </p>
@@ -163,7 +163,7 @@ export function AdminVerificationReviewPanel({
               {detail.ownerFullName ?? '—'}
             </p>
             {detail.ownerEmail && (
-              <p className="text-xs text-muted-foreground">
+              <p className="break-all text-xs text-muted-foreground">
                 {detail.ownerEmail}
               </p>
             )}
@@ -174,7 +174,7 @@ export function AdminVerificationReviewPanel({
             )}
           </div>
 
-          <div>
+          <div className="min-w-0">
             <p className="text-xs font-semibold text-muted-foreground">
               {t('locationLabel')}
             </p>
@@ -188,32 +188,32 @@ export function AdminVerificationReviewPanel({
                 : '—'}
             </p>
             {detail.address && (
-              <p className="text-xs text-muted-foreground">{detail.address}</p>
+              <p className="break-words text-xs text-muted-foreground">{detail.address}</p>
             )}
           </div>
 
-          <div>
+          <div className="min-w-0">
             <p className="text-xs font-semibold text-muted-foreground">
               {detail.entityType === 'company'
                 ? t('tradeLicenseFieldLabel')
                 : t('nidOrLicenseFieldLabel')}
             </p>
-            <p className="font-mono text-sm font-medium text-foreground">
+            <p className="break-all font-mono text-sm font-medium text-foreground">
               {detail.tradeLicenseOrNid ?? '—'}
             </p>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <p className="text-xs font-semibold text-muted-foreground">
               {t('tinFieldLabel')}
             </p>
-            <p className="font-mono text-sm font-medium text-foreground">
+            <p className="break-all font-mono text-sm font-medium text-foreground">
               {detail.tinNo ?? '—'}
             </p>
           </div>
 
           {categoryDisplay && (
-            <div>
+            <div className="min-w-0">
               <p className="text-xs font-semibold text-muted-foreground">
                 {t('vendorCategoryLabel')}
               </p>
@@ -222,7 +222,7 @@ export function AdminVerificationReviewPanel({
           )}
 
           {detail.serviceAreas.length > 0 && (
-            <div className="sm:col-span-2">
+            <div className="min-w-0 sm:col-span-2">
               <p className="mb-1 text-xs font-semibold text-muted-foreground">
                 {t('serviceAreasLabel')}
               </p>
@@ -253,7 +253,7 @@ export function AdminVerificationReviewPanel({
               {t('noDocumentsFound')}
             </p>
           ) : (
-            <div className="grid gap-4">
+            <div className="grid min-w-0 gap-4">
               {detail.documents.map((doc) => {
                 const activeSignedUrl =
                   signedUrlOverrides[doc.id] ?? doc.signedUrl;
@@ -263,14 +263,14 @@ export function AdminVerificationReviewPanel({
                 return (
                   <div
                     key={doc.id}
-                    className="space-y-3 rounded-xl border border-border bg-background/60 p-4"
+                    className="min-w-0 space-y-3 rounded-xl border border-border bg-background/60 p-4"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
+                      <div className="min-w-0">
                         <p className="text-sm font-bold text-foreground">
                           {tDocTypes(`${doc.docType}.title`)}
                         </p>
-                        <p className="font-mono text-xs text-muted-foreground">
+                        <p className="break-all font-mono text-xs text-muted-foreground">
                           {doc.fileName} · {formatBytes(doc.fileSizeBytes)} ·{' '}
                           {doc.mimeType}
                         </p>
@@ -316,13 +316,13 @@ export function AdminVerificationReviewPanel({
                     </div>
 
                     {!isPdf && activeSignedUrl && (
-                      <div className="relative h-64 w-full overflow-hidden rounded-lg border border-border bg-muted/40 sm:h-80">
+                      <div className="relative isolate h-64 w-full overflow-hidden rounded-lg border border-border bg-muted/40 sm:h-80">
                         <Image
                           src={activeSignedUrl}
                           alt={tDocTypes(`${doc.docType}.title`)}
                           fill
                           unoptimized
-                          className="object-contain"
+                          className="pointer-events-none object-contain"
                         />
                       </div>
                     )}

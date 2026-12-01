@@ -53,7 +53,8 @@
 
 1. Implement **strictly one slice** (`S1` through `S14` in `docs/14-ROADMAP.md`) per working session on a dedicated branch (`slice/sXX-...`).
 2. Do not start `S(N+1)` until every Acceptance Criterion and Test Checklist item in `S(N)` passes.
-3. Never build speculative Phase 2 features (SMS OTP, live payouts, multi-seat agency accounts) unless explicitly instructed.
+3. **Mandatory Per-Slice Playwright E2E & Negative Security Specs (`Decision D4`):** Every slice must add or update a Playwright spec under `tests/e2e/` covering its golden path and its negative security checks against the hosted dev Supabase project (using isolated `*@plankori.test` data + `afterAll` cleanup), and pass `pnpm test:e2e` on both `chromium-desktop` and `mobile-chrome`. Limit manual tests requested from the user strictly to what cannot be automated (visual quality, mobile feel, real email delivery, real payment gateway pages).
+4. Never build speculative Phase 2 features (SMS OTP, live payouts, multi-seat agency accounts) unless explicitly instructed.
 
 ---
 
@@ -65,7 +66,7 @@
    - Role + ownership + `verification_status` + state-machine checks in the Server Action
    - Row Level Security (`ENABLE ROW LEVEL SECURITY`) on **every** table in `public`
    - Atomic quota checks via `consume_monthly_quota()` RPC
-3. **Service Role Isolation:** `SUPABASE_SERVICE_ROLE_KEY` and payment gateway secrets (`SSLCOMMERZ_STORE_PASSWORD`, `BKASH_APP_SECRET`) may **only** exist in modules marked with `import 'server-only'` (`src/lib/supabase/admin.ts`, `src/lib/utils/rate-limit.ts`, `src/lib/payments/*`) and used only in verified webhooks, cron, server-side rate limiting (`check_rate_limit()`), and `isAdmin()`-verified actions.
+3. **Service Role Isolation:** `SUPABASE_SERVICE_ROLE_KEY` and payment gateway secrets (`SSLCOMMERZ_STORE_PASSWORD`, `BKASH_APP_SECRET`) inside `src/` may **only** exist in modules marked with `import 'server-only'` (`src/lib/supabase/admin.ts`, `src/lib/utils/rate-limit.ts`, `src/lib/payments/*`) and used only in verified webhooks, cron, server-side rate limiting (`check_rate_limit()`), and `isAdmin()`-verified actions. Dev seed/cleanup helpers in `scripts/seed/` may read `SUPABASE_SERVICE_ROLE_KEY` from `.env.local` behind `ALLOW_DEV_SEED=true`, and must **never** be imported by `src/`.
 4. **Payment Webhook Verification:** Never mark a payment `succeeded` from browser redirect query params alone. Always call SSLCommerz `validationserverAPI.php` or bKash `executePayment` server-to-server, verify `currency === 'BDT'` and exact `amount`, and guard idempotency with `gateway_trx_id`.
 5. **Pre-Contract Anti-Circumvention:** Never leak Host/Vendor/Company phone numbers or emails prior to bid award or booking creation; apply contact redaction sanitization in pre-award chat and bids.
 6. **Admin Protection:** Public signup must **never** accept `role = 'admin'`. All Admin routes and actions must verify `profiles.role === 'admin'`.
@@ -84,8 +85,8 @@
 ## 7. Documentation Sync & Secrets Hygiene
 
 - **Docs Sync Rule:** If a requirement, schema column, enum, state transition, or API contract must change during implementation, update the corresponding `/docs/*.md` + `/docs/sql/*.sql` files **in the same commit/PR** and append an ADR entry in `docs/15-GLOSSARY-AND-DECISIONS.md`.
-- **Secrets Rule:** Never commit `.env`, `.env.local`, sandbox merchant passwords, or real user PII. Only commit `.env.example` with placeholder keys.
-- **Testing Rule:** Every slice must include unit tests (Zod/business math/state helpers), RLS/Server Action integration checks, and passing `pnpm typecheck` + `pnpm lint`.
+- **Secrets Rule:** Never commit `.env`, `.env.local`, sandbox merchant passwords, `SEED_USER_PASSWORD`, or real user PII. Never print secrets, tokens, or passwords in terminal output or logs. Only commit `.env.example` with placeholder keys.
+- **Testing Rule:** Every slice must include Vitest unit tests (Zod/business math/state helpers), SQL/RLS verification (when DB changes), Playwright E2E golden-path + negative security specs (`pnpm test:e2e` on `chromium-desktop` and `mobile-chrome`), and passing `pnpm typecheck` + `pnpm lint`. Never weaken or disable rate limiters for tests; reuse cached `tests/e2e/.auth/` storage states (`< 30m` old).
 
 ---
 
@@ -97,14 +98,18 @@ At the end of every coding session, conclude with this exact summary structure:
 ## Slice Completion Report: S<XX> — <Slice Name>
 
 - **Status:** Complete / Partial (explain blockers)
-- **Branch / Files Changed:** List migrations, routes, Server Actions, components, and tests created/modified.
+- **Branch / Files Changed:** List migrations, routes, Server Actions, components, scripts, and tests created/modified.
+- **Product Bugs Found & Fixed (if any):** List any existing product bugs uncovered by tests and the minimal fixes applied (or "None").
 - **Database & RLS Verification:** Confirm `ENABLE ROW LEVEL SECURITY` and policies tested for new/modified tables.
 - **Free-Tier Impact Check:** Confirm image compression, Realtime unmount cleanup, Resend usage, and zero paid services added.
 - **Checks Executed:**
   - `pnpm typecheck`: PASS / FAIL
   - `pnpm lint`: PASS / FAIL
-  - `pnpm test` (Vitest unit + RLS): X passed, 0 failed
-  - Manual / Playwright Mobile (`360px`) & Desktop QA: PASS / FAIL
-- **Docs Updated:** List any `/docs` files updated (or "None — matched baseline spec").
+  - `pnpm test` (Vitest unit): X passed, 0 failed
+  - `pnpm seed:dev -- --yes`: PASS / FAIL
+  - `pnpm test:e2e` (Playwright `chromium-desktop` + `mobile-chrome`): X passed, 0 failed
+- **How to Run:** Commands to run the slice, seed, and automated tests.
+- **Manual Tests Remaining (Non-Automatable Only):** List strictly what cannot be automated (visual quality, mobile feel, real email delivery, real payment gateway pages).
+- **Docs Updated & Assumptions:** List `/docs` files updated and any explicit assumptions.
 - **Next Slice & Open Notes:** State `S<XX+1>` readiness and any follow-ups.
 ```
