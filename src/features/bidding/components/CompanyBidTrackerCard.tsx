@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import {
   ArrowRightIcon,
+  AwardIcon,
   BanIcon,
   CalendarDaysIcon,
   ClockIcon,
@@ -24,6 +25,8 @@ import {
 } from '@/lib/constants/state-transitions';
 import { formatDhakaDate, formatDhakaDateTime } from '@/lib/utils/date';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
+import { EscrowMilestoneStepper } from '@/components/shared/EscrowMilestoneStepper';
+import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
   Card,
@@ -70,7 +73,25 @@ export function CompanyBidTrackerCard({ bid }: CompanyBidTrackerCardProps) {
             <span className="text-xs font-semibold text-primary">
               {categoryLabel}
             </span>
-            <BidStatusBadge status={bid.status} validUntil={bid.validUntil} />
+            {bid.status === 'accepted' ? (
+              <Badge
+                variant="success"
+                data-testid="bid-awarded-badge"
+                className="gap-1"
+              >
+                <AwardIcon className="size-3" />
+                <span>{t('awardedBadgeLabel')}</span>
+              </Badge>
+            ) : bid.status === 'rejected' ? (
+              <Badge
+                variant="destructive"
+                data-testid="bid-not-selected-badge"
+              >
+                {t('notSelectedBadgeLabel')}
+              </Badge>
+            ) : (
+              <BidStatusBadge status={bid.status} validUntil={bid.validUntil} />
+            )}
           </div>
           <CardTitle className="line-clamp-2 text-lg font-bold text-foreground">
             {eventTitle}
@@ -80,10 +101,13 @@ export function CompanyBidTrackerCard({ bid }: CompanyBidTrackerCardProps) {
         <CardContent className="space-y-3 pt-0 text-xs sm:text-sm">
           <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg bg-primary/5 px-3 py-2.5">
             <span className="text-xs text-muted-foreground">
-              {t('proposedAmountLabel')}
+              {bid.status === 'accepted'
+                ? t('agreedAmountLabel')
+                : t('proposedAmountLabel')}
             </span>
             <CurrencyDisplay
               amount={bid.proposedAmount}
+              showDecimals={bid.status === 'accepted'}
               className="text-base font-extrabold text-primary"
             />
           </div>
@@ -116,6 +140,20 @@ export function CompanyBidTrackerCard({ bid }: CompanyBidTrackerCardProps) {
           <p className="line-clamp-2 text-xs text-muted-foreground">
             {bid.coverLetter}
           </p>
+
+          {bid.status === 'accepted' && bid.milestones.length > 0 && (
+            <div className="space-y-2 border-t border-border pt-3">
+              <p className="text-xs font-bold text-foreground">
+                {t('milestonesHeading')}
+              </p>
+              <EscrowMilestoneStepper
+                milestones={bid.milestones}
+                perspective="company"
+                showDecimals={true}
+                showPaymentsNote={false}
+              />
+            </div>
+          )}
         </CardContent>
 
         <CardFooter className="flex flex-wrap gap-2 border-t border-border bg-muted/20 p-3">

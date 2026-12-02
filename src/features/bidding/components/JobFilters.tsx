@@ -59,6 +59,7 @@ export function JobFilters({ initialFilters, categories }: JobFiltersProps) {
 
   function pushFilters(overrides?: { sort?: JobBoardSort }) {
     const sp = new URLSearchParams();
+    if (initialFilters.tab === 'invited') sp.set('tab', 'invited');
     if (q.trim()) sp.set('q', q.trim());
     if (category) sp.set('category', category);
     if (division) sp.set('division', division);
@@ -93,7 +94,9 @@ export function JobFilters({ initialFilters, categories }: JobFiltersProps) {
     setDateFrom('');
     setDateTo('');
     setSort('newest');
-    router.push('/company/jobs');
+    router.push(
+      initialFilters.tab === 'invited' ? '/company/jobs?tab=invited' : '/company/jobs'
+    );
   }
 
   const hasActiveFilters = Boolean(

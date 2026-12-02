@@ -43,6 +43,7 @@ export interface EventValidationMessages {
   biddingDeadlineBeforeEvent: string;
   cancelReasonMin: string;
   cancelReasonMax: string;
+  inviteMessageMax?: string;
 }
 
 export const DEFAULT_EVENT_VALIDATION_MESSAGES: EventValidationMessages = {
@@ -73,7 +74,11 @@ export const DEFAULT_EVENT_VALIDATION_MESSAGES: EventValidationMessages = {
     'Bidding deadline must be before 00:00 (Asia/Dhaka) on the event date',
   cancelReasonMin: 'Cancellation reason must be at least 10 characters',
   cancelReasonMax: 'Cancellation reason must be at most 1,000 characters',
+  inviteMessageMax: 'Invitation message must be at most 500 characters',
 };
+
+export const INVITE_MESSAGE_MAX_LEN = 500;
+export const INVITABLE_COMPANIES_PAGE_SIZE = 10;
 
 const TIME_24H_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -372,3 +377,77 @@ export type RemoveEventAttachmentInput = z.infer<
   typeof removeEventAttachmentSchema
 >;
 export type SetEventInviteOnlyInput = z.infer<typeof setEventInviteOnlySchema>;
+
+export function createInviteCompanySchema(
+  msgs: Pick<EventValidationMessages, 'inviteMessageMax'> = DEFAULT_EVENT_VALIDATION_MESSAGES
+) {
+  const maxMsg =
+    msgs.inviteMessageMax ??
+    DEFAULT_EVENT_VALIDATION_MESSAGES.inviteMessageMax!;
+  return z.object({
+    eventId: z.string().uuid(),
+    companyId: z.string().uuid(),
+    message: z
+      .string()
+      .trim()
+      .max(INVITE_MESSAGE_MAX_LEN, maxMsg)
+      .optional()
+      .nullable()
+      .transform((val) => (val && val.length > 0 ? val : null)),
+  });
+}
+
+export const inviteCompanySchema = createInviteCompanySchema();
+
+export const searchInvitableCompaniesSchema = z.object({
+  eventId: z.string().uuid(),
+  q: z
+    .string()
+    .trim()
+    .max(100)
+    .optional()
+    .default(''),
+  division: z
+    .string()
+    .trim()
+    .max(60)
+    .optional()
+    .default(''),
+  serviceAreaOnly: z.boolean().optional().default(false),
+  page: z.number().int().min(1).max(100).optional().default(1),
+});
+
+export type InviteCompanyInput = z.input<typeof inviteCompanySchema>;
+export type SearchInvitableCompaniesInput = z.input<
+  typeof searchInvitableCompaniesSchema
+>;
+
+export interface InviteQuotaState {
+  sent: number;
+  limit: number | null;
+  remaining: number | null;
+  isReached: boolean;
+}
+
+export function getInviteQuotaState(
+  sentCount: number,
+  maxInvitesPerEvent: number | null
+): InviteQuotaState {
+  const safeSent = Math.max(0, Math.floor(sentCount));
+  if (maxInvitesPerEvent === null) {
+    return {
+      sent: safeSent,
+      limit: null,
+      remaining: null,
+      isReached: false,
+    };
+  }
+  const safeLimit = Math.max(0, Math.floor(maxInvitesPerEvent));
+  const remaining = Math.max(0, safeLimit - safeSent);
+  return {
+    sent: safeSent,
+    limit: safeLimit,
+    remaining,
+    isReached: safeSent >= safeLimit,
+  };
+}

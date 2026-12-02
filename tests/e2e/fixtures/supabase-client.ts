@@ -86,3 +86,52 @@ export async function createUserSupabaseTestClient(
     userId: data.user.id,
   };
 }
+
+export async function submitBidViaCompanyClient(
+  client: SupabaseClient<Database>,
+  params: {
+    eventId: string;
+    proposedAmount: number;
+    coverLetter?: string;
+    validUntilIso: string;
+  }
+) {
+  return client.rpc('submit_bid', {
+    p_event_id: params.eventId,
+    p_proposed_amount: params.proposedAmount,
+    p_cover_letter:
+      params.coverLetter ??
+      'Verified E2E company bid proposal covering full event planning, vendor staging, decor, and on-site hospitality logistics.',
+    p_package_details: [
+      {
+        title: 'Core Event Production',
+        description: 'Stage, decor, sound, lighting, and coordination',
+        quantity: 1,
+        unit_price: params.proposedAmount,
+      },
+    ],
+    p_proposed_timeline: [
+      {
+        title: 'Pre-event Walkthrough',
+        due_date: null,
+        notes: 'On-site inspection with host',
+      },
+    ],
+    p_valid_until: params.validUntilIso,
+  });
+}
+
+export async function inviteCompanyViaHostClient(
+  client: SupabaseClient<Database>,
+  params: {
+    eventId: string;
+    companyId: string;
+    message?: string | null;
+  }
+) {
+  return client.rpc('invite_company_to_event', {
+    p_event_id: params.eventId,
+    p_company_id: params.companyId,
+    p_message: params.message ?? null,
+  });
+}

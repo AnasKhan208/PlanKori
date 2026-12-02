@@ -34,6 +34,7 @@ export type ActionResult<T = void> =
         code: ErrorCode;
         message: string;
         fieldErrors?: Record<string, string[]>;
+        subCode?: string;
       };
     };
 ```
@@ -73,7 +74,7 @@ export type ActionResult<T = void> =
 | `closeEventBidding` | `{ eventId }` | `{ status: 'bidding_closed' }` | `role = 'host'`; rate limit `20/hr`; invokes `close_event_bidding(p_event_id)` RPC (`published` → `bidding_closed`). | `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INVALID_STATE_TRANSITION`, `RATE_LIMITED` |
 | `cancelEvent` | `{ eventId, reason }` | `{ status: 'cancelled' }` | `role = 'host'`; rate limit `20/hr`; reason `10..1000` chars; invokes `cancel_event(p_event_id, p_reason)` RPC (`draft`/`published`/`bidding_closed` → `cancelled`; post-award cancellation arrives with payments in `S11`; no quota refund). | `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `VALIDATION_ERROR`, `INVALID_STATE_TRANSITION`, `RATE_LIMITED` |
 | `setEventInviteOnly` | `{ eventId, isInviteOnly }` | `{ eventId, isInviteOnly }` | `role = 'host'`; rate limit `20/hr`; invokes `set_event_invite_only(p_event_id, p_value)` RPC (`draft`/`published` only; `host_basic` or `host_premium` required when `true`). | `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INVALID_STATE_TRANSITION`, `RATE_LIMITED` |
-| `inviteCompanyToEvent` *(S5)* | `{ eventId, companyId, message? }` | `{ invitationId }` | Host owns `'published'` event; target company is `'verified'`; count < plan invite cap (`3` Free / `10` Basic / unlimited); notifies company + Resend email. | `INVITE_LIMIT_REACHED`, `VERIFICATION_REQUIRED` |
+| `inviteCompanyToEvent` *(S5)* | `{ eventId, companyId, message? }` | `{ invitationId }` | `role = 'host'`; rate limit `event-invite:<user_id>` (`30/hr`); invokes `invite_company_to_event` RPC (event `published` & deadline future, target company `verified`, cap `3`/`10`/Unlimited per `max_invites_per_event`, `redact_contact_info()` on message <= 500 chars; notifications/email deferred to S10). | `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `VALIDATION_ERROR`, `INVALID_STATE_TRANSITION`, `VERIFICATION_REQUIRED`, `INVITE_LIMIT_REACHED`, `RATE_LIMITED` |
 
 ### 2.4 Bidding & Company Award (`src/features/bidding/actions.ts`)
 | Action | Input | Output | Auth Guard & Validations | Errors |
@@ -81,9 +82,11 @@ export type ActionResult<T = void> =
 | `submitBid` | `{ eventId, proposedAmount, coverLetter, packageDetails[], proposedTimeline[], validUntil }` | `{ bidId }` | `role = 'company'` & `verification_status = 'verified'`; rate limit `10/hr`; calls `submit_bid()` RPC (`published`, before deadline, non-invite-only in `S4`, D5 bounds, inserts first then calls `consume_monthly_quota(auth.uid(), 'bid')`, DB contact redaction). | `VERIFICATION_REQUIRED`, `QUOTA_EXCEEDED`, `DUPLICATE_BID`, `INVALID_STATE_TRANSITION`, `VALIDATION_ERROR`, `FORBIDDEN`, `RATE_LIMITED` |
 | `updateBid` | `{ bidId, proposedAmount, coverLetter, packageDetails[], proposedTimeline[], validUntil }` | `{ bidId }` | Owning verified company; rate limit `20/hr`; calls `update_bid()` RPC (`status = 'submitted'`, parent event `published` & before deadline, DB contact redaction, no quota consumed). | `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `VERIFICATION_REQUIRED`, `INVALID_STATE_TRANSITION`, `VALIDATION_ERROR`, `RATE_LIMITED` |
 | `withdrawBid` | `{ bidId }` | `{ bidId, status: 'withdrawn' }` | Owning company; rate limit `20/hr`; calls `withdraw_bid()` RPC (`status IN ('submitted', 'shortlisted')`, sets `withdrawn_at`, no quota refund, withdrawal is final). | `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INVALID_STATE_TRANSITION`, `VALIDATION_ERROR`, `RATE_LIMITED` |
-| `shortlistOrRejectBid` | `{ bidId, decision: 'shortlisted' \| 'rejected', hostNotes? }` | `{ bidId, status }` | Host owns parent event; if `shortlisted`, creates/opens `host_company` conversation. | `FORBIDDEN`, `INVALID_STATE_TRANSITION` |
-| `saveBidHostNotes` | `{ bidId, hostNotes }` | `{ bidId }` | Host owns parent event. | `FORBIDDEN` |
-| `awardEventToBid` | `{ eventId, bidId }` | `{ eventId, winningBidId, milestones[] }` | Host owns event (`published`/`bidding_closed`) & has phone set; bid `submitted`/`shortlisted`; atomically accepts winner, rejects competitors, generates 3 `host_to_company` milestones (30/40/30) with company's plan commission rate, opens/updates `host_company` conversation, sends notifications + email. | `VALIDATION_ERROR`, `INVALID_STATE_TRANSITION` |
+| `shortlistOrRejectBid` | `{ bidId, decision: 'shortlisted' \| 'rejected' }` | `{ bidId, status }` | Host owns parent event (`published`/`bidding_closed`); shortlist from `submitted`; reject from `submitted`/`shortlisted`; rate limit `60/hr`. Chat creation deferred to S9. | `FORBIDDEN`, `INVALID_STATE_TRANSITION`, `RATE_LIMITED` |
+| `saveBidHostNotes` | `{ bidId, hostNotes }` | `{ bidId }` | Host owns parent event; bid not `withdrawn`; max 2,000 chars; rate limit `60/hr`; notes unreadable by companies. | `FORBIDDEN`, `VALIDATION_ERROR`, `INVALID_STATE_TRANSITION`, `RATE_LIMITED` |
+| `awardEventToBid` | `{ eventId, bidId }` | `{ eventId, winningBidId, awardedCompanyId, agreedTotalAmount, milestones[] }` | Host owns event (`published`/`bidding_closed`), within 7d award window, `event_date > today`, `profiles.phone` set (else `subCode: 'PHONE_REQUIRED'`); bid active & valid; company verified; rate limit `10/hr`; atomically accepts winner, rejects other active bids, sets event `awarded`, generates 3 Track 1 milestones (`30/40/30`). Chat/notifications deferred to S9; funding in S11. | `VALIDATION_ERROR` (`PHONE_REQUIRED`), `VERIFICATION_REQUIRED`, `INVALID_STATE_TRANSITION`, `FORBIDDEN`, `RATE_LIMITED` |
+| `declineInvitation` | `{ eventId, reason? }` | `{ eventId, status: 'declined' }` | Active company with `pending`/`viewed` invitation and no bid; reason <= 300 redacted; rate limit `20/hr`. | `FORBIDDEN`, `NOT_FOUND`, `INVALID_STATE_TRANSITION`, `VALIDATION_ERROR`, `RATE_LIMITED` |
+| `markInvitationViewed` *(internal)* | `eventId: string` | `{ status }` | Invoked server-side on `/company/jobs/[eventId]` load; idempotently transitions `pending` → `viewed`. | `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND` |
 
 ### 2.5 Vendor Services & Availability (`src/features/vendors/actions.ts`)
 | Action | Input | Output | Auth Guard & Validations | Errors |

@@ -20,6 +20,7 @@ export type ActionResult<T = void> =
       success: false;
       error: {
         code: ErrorCode;
+        subCode?: string;
         message: string;
         fieldErrors?: Record<string, string[]>;
       };
@@ -32,10 +33,16 @@ export function actionSuccess<T>(data: T): ActionResult<T> {
 export function actionError<T = never>(
   code: ErrorCode,
   message: string,
-  fieldErrors?: Record<string, string[]>
+  fieldErrors?: Record<string, string[]>,
+  subCode?: string
 ): ActionResult<T> {
   return {
     success: false,
-    error: fieldErrors ? { code, message, fieldErrors } : { code, message },
+    error: {
+      code,
+      message,
+      ...(fieldErrors ? { fieldErrors } : {}),
+      ...(subCode ? { subCode } : {}),
+    },
   };
 }

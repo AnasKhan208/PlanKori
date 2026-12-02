@@ -290,3 +290,28 @@ export function getDeadlineCountdown(
   const minutes = totalMinutes % 60;
   return { isExpired: false, days, hours, minutes };
 }
+
+/**
+ * Returns the 7-day post-deadline award window cutoff ISO instant (`bidding_deadline + 7 days`).
+ */
+export function getAwardWindowDeadlineIso(biddingDeadlineIso: string): string {
+  const deadlineMs = Date.parse(biddingDeadlineIso);
+  if (Number.isNaN(deadlineMs)) {
+    return biddingDeadlineIso;
+  }
+  return new Date(deadlineMs + SEVEN_DAYS_MS).toISOString();
+}
+
+/**
+ * Returns true if `now <= bidding_deadline + 7 days` (docs/05 §2.5 & D8).
+ */
+export function isWithinAwardWindow(
+  biddingDeadlineIso: string,
+  now: Date = new Date()
+): boolean {
+  const deadlineMs = Date.parse(biddingDeadlineIso);
+  if (Number.isNaN(deadlineMs)) {
+    return false;
+  }
+  return now.getTime() <= deadlineMs + SEVEN_DAYS_MS;
+}

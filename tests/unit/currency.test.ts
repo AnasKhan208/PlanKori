@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  calculateMilestoneSchedule,
   formatBdt,
   formatBdtRange,
   groupSouthAsianDigits,
 } from '@/lib/utils/currency';
+import milestoneVectors from '../fixtures/milestone-schedule-vectors.json';
 
 describe('BDT currency formatting with South Asian grouping (en & bn)', () => {
   it('groups integer digits in South Asian lakh/crore style', () => {
@@ -42,5 +44,61 @@ describe('BDT currency formatting with South Asian grouping (en & bn)', () => {
       '৳ ৬,০০,০০০ – ৳ ৯,০০,০০০'
     );
     expect(formatBdtRange(500000, 500000, { locale: 'en' })).toBe('৳ 5,00,000');
+  });
+});
+
+describe('calculateMilestoneSchedule against shared D3 JSON vectors', () => {
+  it.each(milestoneVectors)(
+    'matches SQL/TS shared vector: $name',
+    (vector) => {
+      const actual = calculateMilestoneSchedule({
+        totalAmount: vector.totalAmount,
+        commissionRatePct: vector.commissionRatePct,
+        awardDate: vector.awardDate,
+        eventDate: vector.eventDate,
+        eventEndDate: vector.eventEndDate,
+      });
+
+      expect(actual).toEqual(vector.expected);
+
+      const grossSumCents = actual.reduce(
+        (sum, m) => sum + Math.round(m.grossAmount * 100),
+        0
+      );
+      expect(grossSumCents).toBe(Math.round(vector.totalAmount * 100));
+
+      for (const m of actual) {
+        expect(Math.round((m.commissionAmount + m.netPayoutAmount) * 100)).toBe(
+          Math.round(m.grossAmount * 100)
+        );
+      }
+    }
+  );
+
+  it('rejects non-positive totals, invalid commission rates, and invalid ISO dates', () => {
+    expect(() =>
+      calculateMilestoneSchedule({
+        totalAmount: 0,
+        commissionRatePct: 5,
+        eventDate: '2027-02-15',
+        awardDate: '2027-01-01',
+      })
+    ).toThrow();
+    expect(() =>
+      calculateMilestoneSchedule({
+        totalAmount: 100000,
+        commissionRatePct: -0.1,
+        eventDate: '2027-02-15',
+        awardDate: '2027-01-01',
+      })
+    ).toThrow();
+    expect(() =>
+      calculateMilestoneSchedule({
+        totalAmount: 100000,
+        commissionRatePct: 3,
+        eventDate: 'invalid-date',
+        awardDate: '2027-01-01',
+      })
+    ).toThrow();
   });
 });

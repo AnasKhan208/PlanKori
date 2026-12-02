@@ -404,8 +404,9 @@ CREATE TABLE public.event_invitations (
   event_id uuid NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
   company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
   invited_by uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-  message text,
+  message text CHECK (message IS NULL OR char_length(message) <= 500),
   status public.invitation_status NOT NULL DEFAULT 'pending',
+  decline_reason text CHECK (decline_reason IS NULL OR char_length(decline_reason) <= 300),
   responded_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -572,6 +573,7 @@ CREATE TABLE public.subscription_plans (
   price_monthly_bdt numeric(12, 2) NOT NULL CHECK (price_monthly_bdt >= 0),
   price_annual_bdt numeric(12, 2) NOT NULL CHECK (price_annual_bdt >= 0),
   max_events_per_month int CHECK (max_events_per_month IS NULL OR max_events_per_month >= 0),
+  max_invites_per_event int CHECK (max_invites_per_event IS NULL OR max_invites_per_event >= 0),
   max_bids_per_month int CHECK (max_bids_per_month IS NULL OR max_bids_per_month >= 0),
   max_rfqs_per_month int CHECK (max_rfqs_per_month IS NULL OR max_rfqs_per_month >= 0),
   max_quotations_per_month int CHECK (max_quotations_per_month IS NULL OR max_quotations_per_month >= 0),
@@ -824,6 +826,9 @@ CREATE INDEX idx_events_job_board ON public.events (status, division, category_i
 CREATE INDEX idx_events_host ON public.events (host_id, created_at DESC) WHERE deleted_at IS NULL;
 CREATE INDEX idx_events_title_trgm ON public.events USING gin (title gin_trgm_ops);
 
+CREATE INDEX idx_event_invitations_event ON public.event_invitations (event_id, created_at DESC);
+CREATE INDEX idx_event_invitations_company ON public.event_invitations (company_id, status, created_at DESC);
+
 CREATE INDEX idx_bids_event ON public.bids (event_id, status);
 CREATE INDEX idx_bids_company_status ON public.bids (company_id, status);
 CREATE INDEX idx_bids_company ON public.bids (company_id, created_at DESC);
@@ -839,7 +844,13 @@ CREATE INDEX idx_event_tasks_event ON public.event_tasks (event_id, display_orde
 
 CREATE INDEX idx_messages_convo_time ON public.messages (conversation_id, created_at DESC);
 CREATE INDEX idx_notifications_unread ON public.notifications (recipient_id, is_read, created_at DESC);
+CREATE UNIQUE INDEX idx_escrow_milestones_host_to_company_unique
+  ON public.escrow_milestones (bid_id, sequence_order)
+  WHERE track = 'host_to_company';
 CREATE INDEX idx_escrow_event_booking ON public.escrow_milestones (event_id, booking_id, status);
+CREATE INDEX idx_escrow_event_seq ON public.escrow_milestones (event_id, sequence_order);
+CREATE INDEX idx_escrow_payer ON public.escrow_milestones (payer_id, status);
+CREATE INDEX idx_escrow_payee ON public.escrow_milestones (payee_id, status);
 CREATE INDEX idx_payments_payer ON public.payments (payer_id, status, created_at DESC);
 CREATE INDEX idx_disputes_status ON public.disputes (status, created_at DESC);
 CREATE INDEX idx_audit_logs_entity ON public.audit_logs (entity_type, entity_id, created_at DESC);
@@ -1196,13 +1207,25 @@ GRANT SELECT ON public.public_vendors TO anon, authenticated, service_role;
 --   public.enforce_events_rules() / public.enforce_event_attachments_rules()
 
 -- 6.8 Company Bidding RPCs, Authoritative Sanitization & Masked Views (ADR-039..ADR-042)
--- Full definitions maintained in supabase/migrations/0004_s04_bids.sql:
+-- Full definitions maintained in supabase/migrations/0004_s04_bids.sql (updated in 0005_s05_invitations_award.sql):
 --   public.redact_contact_info(p_input text) RETURNS text
 --   public.redact_jsonb_strings(p_input jsonb) RETURNS jsonb
 --   public.submit_bid(...) RETURNS uuid
 --   public.update_bid(...) RETURNS uuid
 --   public.withdraw_bid(p_bid_id uuid) RETURNS public.bid_status
 --   Views: public.company_open_events, public.company_bidded_events
+
+-- 6.9 Direct Invitations, Bid Comparison Notes, Shortlist/Reject & Atomic Award (S5)
+-- Full definitions maintained in supabase/migrations/0005_s05_invitations_award.sql:
+--   public.is_company_invited_to_event(p_event_id uuid) RETURNS boolean
+--   public.calculate_milestone_schedule(p_total numeric, p_commission_rate_pct numeric, p_event_date date, p_event_end_date date, p_award_date date)
+--   public.invite_company_to_event(p_event_id uuid, p_company_id uuid, p_message text) RETURNS uuid
+--   public.mark_invitation_viewed(p_event_id uuid) RETURNS public.invitation_status
+--   public.decline_invitation(p_event_id uuid, p_reason text) RETURNS public.invitation_status
+--   public.save_bid_host_notes(p_bid_id uuid, p_notes text) RETURNS uuid
+--   public.get_event_bid_notes(p_event_id uuid) RETURNS TABLE (bid_id uuid, host_notes text)
+--   public.shortlist_or_reject_bid(p_bid_id uuid, p_decision text) RETURNS public.bid_status
+--   public.award_event_to_bid(p_event_id uuid, p_bid_id uuid) RETURNS jsonb
 
 -- ============================================================================
 -- 7. IDEMPOTENT CATALOG SEED DATA (Plans + Bangladeshi Event & Vendor Categories)
@@ -1211,21 +1234,21 @@ GRANT SELECT ON public.public_vendors TO anon, authenticated, service_role;
 INSERT INTO public.subscription_plans (
   code, target_role, tier, name_en, name_bn,
   price_monthly_bdt, price_annual_bdt,
-  max_events_per_month, max_bids_per_month, max_rfqs_per_month, max_quotations_per_month,
+  max_events_per_month, max_invites_per_event, max_bids_per_month, max_rfqs_per_month, max_quotations_per_month,
   max_active_services, max_portfolio_images, commission_rate_pct,
   is_featured_eligible, has_analytics_access, has_priority_badge
 ) VALUES
-  ('host_free', 'host', 'free', 'Host Free', 'হোস্ট ফ্রি', 0.00, 0.00, 2, NULL, NULL, NULL, NULL, 0, 0.00, false, false, false),
-  ('host_basic', 'host', 'basic', 'Host Basic', 'হোস্ট বেসিক', 499.00, 4990.00, 8, NULL, NULL, NULL, NULL, 0, 0.00, false, false, true),
-  ('host_premium', 'host', 'premium', 'Host Premium', 'হোস্ট প্রিমিয়াম', 1499.00, 14990.00, NULL, NULL, NULL, NULL, NULL, 0, 0.00, false, true, true),
+  ('host_free', 'host', 'free', 'Host Free', 'হোস্ট ফ্রি', 0.00, 0.00, 2, 3, NULL, NULL, NULL, NULL, 0, 0.00, false, false, false),
+  ('host_basic', 'host', 'basic', 'Host Basic', 'হোস্ট বেসিক', 499.00, 4990.00, 8, 10, NULL, NULL, NULL, NULL, 0, 0.00, false, false, true),
+  ('host_premium', 'host', 'premium', 'Host Premium', 'হোস্ট প্রিমিয়াম', 1499.00, 14990.00, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0.00, false, true, true),
 
-  ('company_free', 'company', 'free', 'Company Free', 'কোম্পানি ফ্রি', 0.00, 0.00, NULL, 3, 10, NULL, NULL, 6, 5.00, false, false, false),
-  ('company_basic', 'company', 'basic', 'Company Basic', 'কোম্পানি বেসিক', 1499.00, 14990.00, NULL, 20, 60, NULL, NULL, 20, 3.00, false, true, true),
-  ('company_premium', 'company', 'premium', 'Company Premium', 'কোম্পানি প্রিমিয়াম', 3999.00, 39990.00, NULL, NULL, NULL, NULL, NULL, 50, 1.50, true, true, true),
+  ('company_free', 'company', 'free', 'Company Free', 'কোম্পানি ফ্রি', 0.00, 0.00, NULL, NULL, 3, 10, NULL, NULL, 6, 5.00, false, false, false),
+  ('company_basic', 'company', 'basic', 'Company Basic', 'কোম্পানি বেসিক', 1499.00, 14990.00, NULL, NULL, 20, 60, NULL, NULL, 20, 3.00, false, true, true),
+  ('company_premium', 'company', 'premium', 'Company Premium', 'কোম্পানি প্রিমিয়াম', 3999.00, 39990.00, NULL, NULL, NULL, NULL, NULL, NULL, 50, 1.50, true, true, true),
 
-  ('vendor_free', 'vendor', 'free', 'Vendor Free', 'ভেন্ডর ফ্রি', 0.00, 0.00, NULL, NULL, NULL, 5, 2, 4, 5.00, false, false, false),
-  ('vendor_basic', 'vendor', 'basic', 'Vendor Basic', 'ভেন্ডর বেসিক', 999.00, 9990.00, NULL, NULL, NULL, 30, 10, 6, 3.00, false, true, true),
-  ('vendor_premium', 'vendor', 'premium', 'Vendor Premium', 'ভেন্ডর প্রিমিয়াম', 2499.00, 24990.00, NULL, NULL, NULL, NULL, NULL, 10, 1.50, true, true, true)
+  ('vendor_free', 'vendor', 'free', 'Vendor Free', 'ভেন্ডর ফ্রি', 0.00, 0.00, NULL, NULL, NULL, NULL, 5, 2, 4, 5.00, false, false, false),
+  ('vendor_basic', 'vendor', 'basic', 'Vendor Basic', 'ভেন্ডর বেসিক', 999.00, 9990.00, NULL, NULL, NULL, NULL, 30, 10, 6, 3.00, false, true, true),
+  ('vendor_premium', 'vendor', 'premium', 'Vendor Premium', 'ভেন্ডর প্রিমিয়াম', 2499.00, 24990.00, NULL, NULL, NULL, NULL, NULL, NULL, 10, 1.50, true, true, true)
 ON CONFLICT (code) DO NOTHING;
 
 INSERT INTO public.event_categories (slug, name_en, name_bn, icon_name, display_order) VALUES

@@ -1,4 +1,5 @@
 import 'server-only';
+import { markInvitationViewed } from '@/features/bidding/actions';
 import {
   JOB_BOARD_PAGE_SIZE,
   parseJobBoardFilters,
@@ -6,7 +7,10 @@ import {
   type ParsedJobBoardFilters,
   type TimelineItem,
 } from '@/features/bidding/schemas';
-import type { EventAttachmentWithSignedUrl } from '@/features/events/queries';
+import type {
+  EscrowMilestoneItem,
+  EventAttachmentWithSignedUrl,
+} from '@/features/events/queries';
 import {
   isActiveBidStatus,
   isBidDerivedExpired,
@@ -15,11 +19,17 @@ import type {
   BidStatus,
   Database,
   EventStatus,
+  InvitationStatus,
   PlanTier,
   VerificationStatus,
 } from '@/lib/supabase/database.types';
 import { createServerSupabase } from '@/lib/supabase/server';
-import { getCurrentMonthStartInDhaka } from '@/lib/utils/date';
+import {
+  getAwardWindowDeadlineIso,
+  getCurrentMonthStartInDhaka,
+  getTodayInDhaka,
+  isWithinAwardWindow,
+} from '@/lib/utils/date';
 
 /**
  * Explicit column list for `public.bids` (NEVER `select('*')` and NEVER
@@ -81,6 +91,10 @@ export interface CompanyJobListItem {
   budgetMax: number;
   biddingDeadline: string;
   createdAt: string;
+  isInviteOnly: boolean;
+  isInvited: boolean;
+  invitationStatus: InvitationStatus | null;
+  invitationMessage: string | null;
   category: EventCategoryOption | null;
   existingBid: {
     id: string;
@@ -115,6 +129,7 @@ export interface CompanyJobDetail {
 export interface CompanyJobsSearchResult {
   items: CompanyJobListItem[];
   totalCount: number;
+  invitedCount: number;
   page: number;
   pageSize: number;
   totalPages: number;
@@ -123,6 +138,7 @@ export interface CompanyJobsSearchResult {
 }
 
 export interface CompanyBidTrackerItem extends CompanyBidItem {
+  milestones: EscrowMilestoneItem[];
   event: {
     id: string;
     title: string;
@@ -152,8 +168,55 @@ export interface CompanyDashboardData {
   context: CompanyBiddingContext | null;
   quota: CompanyQuotaSummary;
   activeBidsCount: number;
+  awardedBidsCount: number;
+  openInvitationsCount: number;
   totalBidsCount: number;
   newestMatchingJobs: CompanyJobListItem[];
+}
+
+export interface HostComparisonCompanyInfo {
+  id: string;
+  companyName: string;
+  slug: string;
+  logoUrl: string | null;
+  division: string | null;
+  district: string | null;
+  avgRating: number;
+  reviewCount: number;
+  completedEventsCount: number;
+  isFeatured: boolean;
+  isVerified: boolean;
+}
+
+export interface HostBidComparisonItem extends CompanyBidItem {
+  hostNotes: string;
+  company: HostComparisonCompanyInfo;
+}
+
+export interface HostEventBidsComparisonData {
+  event: {
+    id: string;
+    title: string;
+    status: EventStatus;
+    eventDate: string;
+    eventEndDate: string | null;
+    biddingDeadline: string;
+    awardByIso: string;
+    isWithinAwardWindow: boolean;
+    isEventDateFuture: boolean;
+    budgetMin: number;
+    budgetMax: number;
+    division: string;
+    district: string;
+    winningBidId: string | null;
+    agreedTotalAmount: number | null;
+    category: EventCategoryOption | null;
+  };
+  hostHasPhone: boolean;
+  activeBids: HostBidComparisonItem[];
+  otherBids: HostBidComparisonItem[];
+  totalBidsCount: number;
+  milestones: EscrowMilestoneItem[];
 }
 
 const FALLBACK_COMPANY_FREE_PLAN: CompanyPlanSummary = {
@@ -380,6 +443,7 @@ async function getActiveEventCategoriesMap(): Promise<{
 export async function searchCompanyOpenJobs(
   companyId: string,
   rawParams: {
+    tab?: string;
     q?: string;
     category?: string;
     division?: string;
@@ -402,9 +466,13 @@ export async function searchCompanyOpenJobs(
   let query = supabase
     .from('company_open_events')
     .select(
-      'id, category_id, title, description, event_date, event_end_date, start_time, division, district, venue_name, guest_count, budget_min, budget_max, bidding_deadline, created_at',
+      'id, category_id, title, description, event_date, event_end_date, start_time, division, district, venue_name, guest_count, budget_min, budget_max, bidding_deadline, created_at, is_invite_only, is_invited, invitation_status, invitation_message',
       { count: 'exact' }
     );
+
+  if (filters.tab === 'invited') {
+    query = query.eq('is_invited', true);
+  }
 
   if (filters.category) {
     const resolvedCategoryId = UUID_REGEX.test(filters.category)
@@ -457,7 +525,14 @@ export async function searchCompanyOpenJobs(
   const from = (filters.page - 1) * JOB_BOARD_PAGE_SIZE;
   const to = from + JOB_BOARD_PAGE_SIZE - 1;
 
-  const { data: openRows, count } = await query.range(from, to);
+  const [{ data: openRows, count }, { count: invitedCountRaw }] =
+    await Promise.all([
+      query.range(from, to),
+      supabase
+        .from('company_open_events')
+        .select('id', { count: 'exact', head: true })
+        .eq('is_invited', true),
+    ]);
   const rows = openRows ?? [];
 
   const eventIds = rows.map((r) => r.id);
@@ -501,10 +576,15 @@ export async function searchCompanyOpenJobs(
       budgetMax: Number(row.budget_max),
       biddingDeadline: row.bidding_deadline,
       createdAt: row.created_at,
+      isInviteOnly: row.is_invite_only,
+      isInvited: row.is_invited,
+      invitationStatus: row.invitation_status,
+      invitationMessage: row.invitation_message,
       category: catById.get(row.category_id) ?? null,
       existingBid: existingBidByEventId.get(row.id) ?? null,
     })),
     totalCount,
+    invitedCount: invitedCountRaw ?? 0,
     page: Math.min(filters.page, totalPages),
     pageSize: JOB_BOARD_PAGE_SIZE,
     totalPages,
@@ -533,7 +613,7 @@ export async function getCompanyJobDetail(
     supabase
       .from('company_open_events')
       .select(
-        'id, category_id, title, description, event_date, event_end_date, start_time, division, district, venue_name, guest_count, budget_min, budget_max, bidding_deadline, created_at'
+        'id, category_id, title, description, event_date, event_end_date, start_time, division, district, venue_name, guest_count, budget_min, budget_max, bidding_deadline, created_at, is_invite_only, is_invited, invitation_status, invitation_message'
       )
       .eq('id', eventId)
       .maybeSingle(),
@@ -548,6 +628,10 @@ export async function getCompanyJobDetail(
 
   let eventStatus: EventStatus = 'published';
   let isOpenForBidding = false;
+  let isInviteOnly = false;
+  let isInvited = false;
+  let invitationStatus: InvitationStatus | null = null;
+  let invitationMessage: string | null = null;
   let maskedEvent: {
     id: string;
     category_id: string;
@@ -569,18 +653,42 @@ export async function getCompanyJobDetail(
   if (openRes.data) {
     maskedEvent = openRes.data;
     isOpenForBidding = true;
+    isInviteOnly = openRes.data.is_invite_only;
+    isInvited = openRes.data.is_invited;
+    invitationStatus = openRes.data.invitation_status;
+    invitationMessage = openRes.data.invitation_message;
+
+    if (isInvited && invitationStatus === 'pending') {
+      const viewedRes = await markInvitationViewed(eventId);
+      if (viewedRes.success) {
+        invitationStatus = viewedRes.data.status;
+      }
+    }
   } else if (myBidRes.data) {
-    const { data: biddedEvent } = await supabase
-      .from('company_bidded_events')
-      .select(
-        'id, category_id, title, description, event_date, event_end_date, start_time, division, district, venue_name, guest_count, budget_min, budget_max, bidding_deadline, status, created_at'
-      )
-      .eq('id', eventId)
-      .maybeSingle();
+    const [{ data: biddedEvent }, { data: invRow }] = await Promise.all([
+      supabase
+        .from('company_bidded_events')
+        .select(
+          'id, category_id, title, description, event_date, event_end_date, start_time, division, district, venue_name, guest_count, budget_min, budget_max, bidding_deadline, status, created_at'
+        )
+        .eq('id', eventId)
+        .maybeSingle(),
+      supabase
+        .from('event_invitations')
+        .select('status, message')
+        .eq('event_id', eventId)
+        .eq('company_id', companyId)
+        .maybeSingle(),
+    ]);
 
     if (biddedEvent) {
       maskedEvent = biddedEvent;
       eventStatus = biddedEvent.status;
+      if (invRow) {
+        isInvited = true;
+        invitationStatus = invRow.status;
+        invitationMessage = invRow.message;
+      }
     }
   }
 
@@ -634,6 +742,10 @@ export async function getCompanyJobDetail(
       budgetMax: Number(maskedEvent.budget_max),
       biddingDeadline: maskedEvent.bidding_deadline,
       createdAt: maskedEvent.created_at,
+      isInviteOnly,
+      isInvited,
+      invitationStatus,
+      invitationMessage,
       category: categoriesMap.byId.get(maskedEvent.category_id) ?? null,
       existingBid: mappedBid
         ? {
@@ -709,20 +821,38 @@ export async function getCompanyBidsList(
   const pageItems = filtered.slice(from, from + JOB_BOARD_PAGE_SIZE);
 
   const eventIds = Array.from(new Set(pageItems.map((b) => b.eventId)));
+  const acceptedBidIds = pageItems
+    .filter((b) => b.status === 'accepted')
+    .map((b) => b.id);
   const biddedEventById = new Map<
     string,
     CompanyBidTrackerItem['event']
   >();
+  const milestonesByBidId = new Map<string, EscrowMilestoneItem[]>();
 
-  if (eventIds.length > 0) {
-    const { data: biddedEvents } = await supabase
-      .from('company_bidded_events')
-      .select(
-        'id, category_id, title, event_date, division, district, venue_name, budget_min, budget_max, bidding_deadline, status'
-      )
-      .in('id', eventIds);
+  if (eventIds.length > 0 || acceptedBidIds.length > 0) {
+    const [biddedRes, milestonesRes] = await Promise.all([
+      eventIds.length > 0
+        ? supabase
+            .from('company_bidded_events')
+            .select(
+              'id, category_id, title, event_date, division, district, venue_name, budget_min, budget_max, bidding_deadline, status'
+            )
+            .in('id', eventIds)
+        : Promise.resolve({ data: [] }),
+      acceptedBidIds.length > 0
+        ? supabase
+            .from('escrow_milestones')
+            .select(
+              'id, track, event_id, bid_id, booking_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status'
+            )
+            .eq('track', 'host_to_company')
+            .in('bid_id', acceptedBidIds)
+            .order('sequence_order', { ascending: true })
+        : Promise.resolve({ data: [] }),
+    ]);
 
-    for (const evt of biddedEvents ?? []) {
+    for (const evt of biddedRes.data ?? []) {
       biddedEventById.set(evt.id, {
         id: evt.id,
         title: evt.title,
@@ -737,11 +867,35 @@ export async function getCompanyBidsList(
         category: categoriesMap.byId.get(evt.category_id) ?? null,
       });
     }
+
+    for (const m of milestonesRes.data ?? []) {
+      if (!m.bid_id) continue;
+      const list = milestonesByBidId.get(m.bid_id) ?? [];
+      list.push({
+        id: m.id,
+        track: m.track,
+        eventId: m.event_id,
+        bidId: m.bid_id,
+        bookingId: m.booking_id,
+        milestoneType: m.milestone_type,
+        title: m.title,
+        sequenceOrder: m.sequence_order,
+        percentage: Number(m.percentage),
+        grossAmount: Number(m.gross_amount),
+        commissionRatePct: Number(m.commission_rate_pct),
+        commissionAmount: Number(m.commission_amount),
+        netPayoutAmount: Number(m.net_payout_amount),
+        dueDate: m.due_date,
+        status: m.status,
+      });
+      milestonesByBidId.set(m.bid_id, list);
+    }
   }
 
   return {
     items: pageItems.map((bid) => ({
       ...bid,
+      milestones: milestonesByBidId.get(bid.id) ?? [],
       event: biddedEventById.get(bid.eventId) ?? null,
     })),
     totalCount,
@@ -766,6 +920,8 @@ export async function getCompanyDashboardData(
       context: null,
       quota,
       activeBidsCount: 0,
+      awardedBidsCount: 0,
+      openInvitationsCount: 0,
       totalBidsCount: 0,
       newestMatchingJobs: [],
     };
@@ -773,7 +929,7 @@ export async function getCompanyDashboardData(
 
   const supabase = await createServerSupabase();
 
-  const [bidsRes, jobsRes] = await Promise.all([
+  const [bidsRes, jobsRes, openInvitesRes] = await Promise.all([
     supabase
       .from('bids')
       .select('id, status, valid_until')
@@ -781,11 +937,22 @@ export async function getCompanyDashboardData(
     context.verificationStatus === 'verified'
       ? searchCompanyOpenJobs(context.companyId, { sort: 'newest', page: '1' })
       : Promise.resolve(null),
+    context.verificationStatus === 'verified'
+      ? supabase
+          .from('company_open_events')
+          .select('id', { count: 'exact', head: true })
+          .eq('is_invited', true)
+          .in('invitation_status', ['pending', 'viewed'])
+      : Promise.resolve({ count: 0 }),
   ]);
 
   const bidRows = bidsRes.data ?? [];
   let activeBidsCount = 0;
+  let awardedBidsCount = 0;
   for (const row of bidRows) {
+    if (row.status === 'accepted') {
+      awardedBidsCount += 1;
+    }
     if (
       isActiveBidStatus(row.status) &&
       !isBidDerivedExpired(row.status, row.valid_until)
@@ -798,7 +965,179 @@ export async function getCompanyDashboardData(
     context,
     quota,
     activeBidsCount,
+    awardedBidsCount,
+    openInvitationsCount: openInvitesRes.count ?? 0,
     totalBidsCount: bidRows.length,
     newestMatchingJobs: (jobsRes?.items ?? []).slice(0, 5),
+  };
+}
+
+/**
+ * Fetches all bids for a host-owned event for `/host/events/[id]/bids`.
+ * Explicitly uses `BID_SELECT_COLUMNS` (omitting `host_notes` from direct
+ * table SELECT) and loads private `host_notes` strictly via `get_event_bid_notes`.
+ */
+export async function getHostEventBidsForComparison(
+  userId: string,
+  eventId: string
+): Promise<HostEventBidsComparisonData | null> {
+  if (!UUID_REGEX.test(eventId)) {
+    return null;
+  }
+
+  const supabase = await createServerSupabase();
+  const [eventRes, profileRes, categoriesMap] = await Promise.all([
+    supabase
+      .from('events')
+      .select(
+        'id, host_id, category_id, title, status, event_date, event_end_date, bidding_deadline, budget_min, budget_max, division, district, winning_bid_id, agreed_total_amount'
+      )
+      .eq('id', eventId)
+      .eq('host_id', userId)
+      .is('deleted_at', null)
+      .maybeSingle(),
+    supabase.from('profiles').select('phone').eq('id', userId).maybeSingle(),
+    getActiveEventCategoriesMap(),
+  ]);
+
+  if (!eventRes.data) {
+    return null;
+  }
+
+  const [bidsRes, notesRes, milestonesRes] = await Promise.all([
+    supabase
+      .from('bids')
+      .select(BID_SELECT_COLUMNS)
+      .eq('event_id', eventId)
+      .order('created_at', { ascending: true }),
+    supabase.rpc('get_event_bid_notes', { p_event_id: eventId }),
+    supabase
+      .from('escrow_milestones')
+      .select(
+        'id, track, event_id, bid_id, booking_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status'
+      )
+      .eq('event_id', eventId)
+      .eq('track', 'host_to_company')
+      .order('sequence_order', { ascending: true }),
+  ]);
+
+  const rawBids = (bidsRes.data ?? []).map(mapBidRow);
+  const companyIds = Array.from(new Set(rawBids.map((b) => b.companyId)));
+
+  const companyById = new Map<string, HostComparisonCompanyInfo>();
+  if (companyIds.length > 0) {
+    const { data: companies } = await supabase
+      .from('public_companies')
+      .select(
+        'id, company_name, slug, logo_url, division, district, avg_rating, review_count, completed_events_count, is_featured'
+      )
+      .in('id', companyIds);
+
+    for (const c of companies ?? []) {
+      companyById.set(c.id, {
+        id: c.id,
+        companyName: c.company_name,
+        slug: c.slug,
+        logoUrl: c.logo_url,
+        division: c.division,
+        district: c.district,
+        avgRating: Number(c.avg_rating ?? 0),
+        reviewCount: c.review_count ?? 0,
+        completedEventsCount: c.completed_events_count ?? 0,
+        isFeatured: c.is_featured,
+        isVerified: true,
+      });
+    }
+  }
+
+  const notesByBidId = new Map<string, string>();
+  for (const row of notesRes.data ?? []) {
+    if (row.host_notes) {
+      notesByBidId.set(row.bid_id, row.host_notes);
+    }
+  }
+
+  const activeBids: HostBidComparisonItem[] = [];
+  const otherBids: HostBidComparisonItem[] = [];
+
+  for (const bid of rawBids) {
+    const comp = companyById.get(bid.companyId) ?? {
+      id: bid.companyId,
+      companyName: 'Company',
+      slug: '',
+      logoUrl: null,
+      division: null,
+      district: null,
+      avgRating: 0,
+      reviewCount: 0,
+      completedEventsCount: 0,
+      isFeatured: false,
+      isVerified: false,
+    };
+    const item: HostBidComparisonItem = {
+      ...bid,
+      hostNotes: notesByBidId.get(bid.id) ?? '',
+      company: comp,
+    };
+
+    const derivedExpired = isBidDerivedExpired(bid.status, bid.validUntil);
+    if (
+      (bid.status === 'submitted' || bid.status === 'shortlisted') &&
+      !derivedExpired
+    ) {
+      activeBids.push(item);
+    } else {
+      otherBids.push(item);
+    }
+  }
+
+  const todayDhaka = getTodayInDhaka();
+  const milestones: EscrowMilestoneItem[] = (milestonesRes.data ?? []).map(
+    (m) => ({
+      id: m.id,
+      track: m.track,
+      eventId: m.event_id,
+      bidId: m.bid_id,
+      bookingId: m.booking_id,
+      milestoneType: m.milestone_type,
+      title: m.title,
+      sequenceOrder: m.sequence_order,
+      percentage: Number(m.percentage),
+      grossAmount: Number(m.gross_amount),
+      commissionRatePct: Number(m.commission_rate_pct),
+      commissionAmount: Number(m.commission_amount),
+      netPayoutAmount: Number(m.net_payout_amount),
+      dueDate: m.due_date,
+      status: m.status,
+    })
+  );
+
+  return {
+    event: {
+      id: eventRes.data.id,
+      title: eventRes.data.title,
+      status: eventRes.data.status,
+      eventDate: eventRes.data.event_date,
+      eventEndDate: eventRes.data.event_end_date,
+      biddingDeadline: eventRes.data.bidding_deadline,
+      awardByIso: getAwardWindowDeadlineIso(eventRes.data.bidding_deadline),
+      isWithinAwardWindow: isWithinAwardWindow(eventRes.data.bidding_deadline),
+      isEventDateFuture: eventRes.data.event_date > todayDhaka,
+      budgetMin: Number(eventRes.data.budget_min),
+      budgetMax: Number(eventRes.data.budget_max),
+      division: eventRes.data.division,
+      district: eventRes.data.district,
+      winningBidId: eventRes.data.winning_bid_id,
+      agreedTotalAmount:
+        eventRes.data.agreed_total_amount !== null
+          ? Number(eventRes.data.agreed_total_amount)
+          : null,
+      category: categoriesMap.byId.get(eventRes.data.category_id) ?? null,
+    },
+    hostHasPhone: Boolean(profileRes.data?.phone?.trim()),
+    activeBids,
+    otherBids,
+    totalBidsCount: rawBids.length,
+    milestones,
   };
 }

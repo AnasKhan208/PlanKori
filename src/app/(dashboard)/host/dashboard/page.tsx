@@ -19,7 +19,7 @@ import {
   getDivisionLabel,
 } from '@/lib/constants/bd-locations';
 import { toBengaliDigits } from '@/lib/utils/currency';
-import { formatDhakaDate } from '@/lib/utils/date';
+import { formatDhakaDate, formatDhakaDateTime } from '@/lib/utils/date';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
 import { buttonVariants } from '@/components/ui/button';
 import {
@@ -144,6 +144,62 @@ export default async function HostDashboardPage() {
 
       {/* Monthly Quota Meter */}
       <HostDashboardQuotaSection quota={data.quota} />
+
+      {/* Events Waiting for Host Decision */}
+      <Card
+        data-testid="host-decision-queue"
+        className="border-border bg-card shadow-xs"
+      >
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base font-bold sm:text-lg">
+            <GavelIcon className="size-4 text-primary" />
+            <span>{t('decisionQueueTitle')}</span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {data.eventsWaitingDecision.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-border bg-muted/20 p-5 text-center text-xs text-muted-foreground sm:text-sm">
+              {t('decisionQueueEmpty')}
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {data.eventsWaitingDecision.map((evt) => (
+                <div
+                  key={evt.id}
+                  className="flex flex-col gap-3 rounded-xl border border-border bg-background/60 p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <p className="truncate text-sm font-bold text-foreground sm:text-base">
+                      {evt.title}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {t('decisionAwardBy', {
+                        datetime: formatDhakaDateTime(evt.awardByIso, locale),
+                      })}{' '}
+                      · {getDivisionLabel(evt.division, locale)}
+                    </p>
+                  </div>
+
+                  <Link
+                    href={`/host/events/${evt.id}/bids`}
+                    className={cn(
+                      buttonVariants({ variant: 'default', size: 'sm' }),
+                      'min-h-11 w-full shrink-0 gap-1.5 px-4 text-xs font-semibold sm:w-auto sm:text-sm'
+                    )}
+                  >
+                    <GavelIcon className="size-4" />
+                    <span>
+                      {t('decisionCompareCta', {
+                        count: fmtNum(evt.activeBidsCount),
+                      })}
+                    </span>
+                  </Link>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Recent Events */}
       <Card className="border-border bg-card shadow-xs">

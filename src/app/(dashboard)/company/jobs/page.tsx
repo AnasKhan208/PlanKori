@@ -27,6 +27,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 interface CompanyJobsPageProps {
   searchParams: Promise<{
+    tab?: string;
     q?: string;
     category?: string;
     division?: string;
@@ -44,6 +45,7 @@ interface CompanyJobsPageProps {
 
 function buildJobsPageHref(filters: ParsedJobBoardFilters, page: number): string {
   const sp = new URLSearchParams();
+  if (filters.tab === 'invited') sp.set('tab', 'invited');
   if (filters.q) sp.set('q', filters.q);
   if (filters.category) sp.set('category', filters.category);
   if (filters.division) sp.set('division', filters.division);
@@ -104,6 +106,43 @@ export default async function CompanyJobsPage({
         <p className="text-sm text-muted-foreground">{t('subtitle')}</p>
       </div>
 
+      {/* All vs Invited Tabs */}
+      <div
+        role="tablist"
+        aria-label={t('title')}
+        className="flex gap-2 overflow-x-auto pb-1"
+      >
+        <Link
+          role="tab"
+          aria-selected={results.filters.tab === 'all'}
+          href="/company/jobs"
+          data-testid="jobs-tab-all"
+          className={cn(
+            'inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-4 text-xs font-semibold transition-colors sm:text-sm',
+            results.filters.tab === 'all'
+              ? 'border-primary bg-primary text-primary-foreground'
+              : 'border-border bg-card text-foreground hover:bg-muted'
+          )}
+        >
+          <span>{t('tabs.all')}</span>
+        </Link>
+
+        <Link
+          role="tab"
+          aria-selected={results.filters.tab === 'invited'}
+          href="/company/jobs?tab=invited"
+          data-testid="jobs-tab-invited"
+          className={cn(
+            'inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-4 text-xs font-semibold transition-colors sm:text-sm',
+            results.filters.tab === 'invited'
+              ? 'border-primary bg-primary text-primary-foreground'
+              : 'border-border bg-card text-foreground hover:bg-muted'
+          )}
+        >
+          <span>{t('tabs.invited', { count: fmtNum(results.invitedCount) })}</span>
+        </Link>
+      </div>
+
       <JobFilters
         initialFilters={results.filters}
         categories={results.categories}
@@ -121,10 +160,14 @@ export default async function CompanyJobsPage({
             </div>
             <div className="space-y-1">
               <h2 className="text-base font-bold text-foreground sm:text-lg">
-                {t('emptyTitle')}
+                {results.filters.tab === 'invited'
+                  ? t('emptyInvitedTitle')
+                  : t('emptyTitle')}
               </h2>
               <p className="max-w-md text-xs text-muted-foreground sm:text-sm">
-                {t('emptyBody')}
+                {results.filters.tab === 'invited'
+                  ? t('emptyInvitedBody')
+                  : t('emptyBody')}
               </p>
             </div>
             <Link
