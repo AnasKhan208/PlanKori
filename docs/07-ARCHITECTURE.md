@@ -167,9 +167,9 @@ sequenceDiagram
 
 ## 5. Defense-in-Depth Server Enforcement
 
-1. **Layer 1 — Client Form UX:** React Hook Form + shared Zod schemas display instant inline errors (`৳` formatters, required fields).
-2. **Layer 2 — Next.js Server Actions / Route Handlers:** Re-validates payload with Zod, authenticates `getUser()`, checks rate limits (`check_rate_limit()`), checks entity ownership, verification status, state machine guards, and subscription quotas (`consume_monthly_quota()`).
-3. **Layer 3 — PostgreSQL RLS & Triggers:** Even if someone invokes Supabase REST/PostgREST directly with the public `anon` key and a stolen JWT, Postgres RLS blocks unauthorized rows, `BEFORE UPDATE` triggers prevent privilege/rating/verification tampering, and `CHECK` / `UNIQUE` constraints uphold financial and double-booking invariants.
+1. **Layer 1 — Client Form UX:** React Hook Form / controlled inputs + shared Zod schemas display instant inline errors (`৳` formatters, `Asia/Dhaka` date/time rules, required fields).
+2. **Layer 2 — Next.js Server Actions / Route Handlers:** Re-validates payload with Zod, authenticates `getUser()`, checks rate limits (`check_rate_limit()`), and delegates state-changing/quota-consuming operations to **one** `SECURITY DEFINER` RPC (e.g., `publish_event`, `close_event_bidding`, `cancel_event`, `set_event_invite_only`) that validates ownership, state, business rules, and `consume_monthly_quota()` in a single `FOR UPDATE` transaction (`ADR-035`).
+3. **Layer 3 — PostgreSQL Privileges, RLS & Triggers:** Native column-level `INSERT`/`UPDATE` grants (`ADR-034`), RLS policies, `BEFORE INSERT/UPDATE` triggers (`enforce_events_rules`, `enforce_event_attachments_rules`), and `CHECK`/`UNIQUE` constraints block unauthorized mutations even via direct PostgREST calls.
 
 ---
 

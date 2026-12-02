@@ -64,35 +64,35 @@ flowchart TD
 
 ### Slice 3 (`S3`): Host Event Creation, Attachments & Host Dashboard
 - **1. Goal:** Enable Hosts to create event drafts, upload private inspiration attachments, publish events, and manage them from `/host/dashboard`.
-- **2. Scope:** Event categories lookup, multi-step event brief form, WebP/PDF attachments (`event-attachments`), draft→published→cancelled transitions, Host dashboard KPIs. Excludes direct invites (`S5`) and bids (`S4`).
-- **3. Database Changes:** `0003_s03_events.sql` — `event_status`, `event_categories` (seed 7 Bangladeshi categories), `events`, `event_attachments`, `subscription_usage`, `consume_monthly_quota()`.
+- **2. Scope:** Event categories lookup, 5-step event brief wizard (`/host/events/new`), WebP/PDF attachments (`event-attachments`), draft→published→bidding_closed/cancelled transitions (`ADR-035`), limited published-event editing (`ADR-037`), invite-only plan gate (invitations UI arrives in `S5`), Host dashboard KPIs & monthly quota meter (`QuotaUsageMeter` + upgrade comparison dialog). Excludes direct invites (`S5`) and bids (`S4`).
+- **3. Database Changes:** `0003_s03_events.sql` — `event_status`, `event_categories` (seed 7 Bangladeshi categories), `events` (`winning_bid_id` FK deferred to `S4`), `event_attachments`, `subscription_usage`, hardened `consume_monthly_quota()` (`service_role` + internal RPC only), `SECURITY DEFINER` RPCs (`publish_event`, `close_event_bidding`, `cancel_event`, `set_event_invite_only`), `BEFORE INSERT/UPDATE` triggers (`enforce_events_rules`, `enforce_event_attachments_rules`), and native column-level grants (`ADR-034`).
 - **4. Pages / Routes:** `/host/dashboard`, `/host/events`, `/host/events/new`, `/host/events/[id]`.
-- **5. Server Logic:** `createOrUpdateEventDraft`, `publishEvent`, `addEventAttachment`, `closeEventBidding`, `cancelEvent` (pre-escrow path).
-- **6. RLS & Storage Changes:** RLS on `event_categories`, `events`, `event_attachments`, `subscription_usage`; `event-attachments` private storage bucket & policies.
-- **7. Acceptance Criteria:** Host Free can publish up to 2 events/month (`QUOTA_EXCEEDED` on 3rd); `budget_max >= budget_min` and `bidding_deadline < event_date` enforced server-side.
-- **8. Test Checklist:** Unit test event Zod schema; RLS test ensuring Host B cannot edit Host A's event; verify `৳` BDT formatting on mobile.
+- **5. Server Logic:** `createOrUpdateEventDraft`, `publishEvent`, `addEventAttachment`, `removeEventAttachment`, `closeEventBidding`, `cancelEvent`, `setEventInviteOnly`, plus `getPrivateDocumentSignedUrl` extended for `event-attachments`.
+- **6. RLS & Storage Changes:** Strict owner/admin RLS on `events`, `event_attachments`, `event_categories`, `subscription_usage` (`ADR-036`); `event-attachments` private storage bucket & folder-scoped policies.
+- **7. Acceptance Criteria:** Host Free can publish up to 2 events/month (`QUOTA_EXCEEDED` on 3rd, concurrency-safe); `budget_max >= budget_min` and `bidding_deadline < 00:00 Asia/Dhaka of event_date` enforced server-side; direct PostgREST column tampering blocked.
+- **8. Test Checklist:** Vitest unit tests (event Zod schemas, `Asia/Dhaka` midnight boundaries, BDT formatting, state transitions, attachment rules, quota meter); `docs/sql/tests/s3-verify.sql`; `tests/e2e/events.spec.ts`, `tests/e2e/events-security.spec.ts` (including parallel `publish_event` concurrency test), and `tests/e2e/layout.spec.ts` on desktop & mobile.
 - **9. Dependencies:** `S2`.
-- **10. Definition of Done:** Host creates, attaches files, publishes, and views live event summary on `/host/dashboard`.
+- **10. Definition of Done:** Host creates, attaches files, publishes, closes bidding, cancels, and views live event summary on `/host/dashboard`.
 
 ---
 
 ### Slice 4 (`S4`): Company Job Board, Search/Filter & Bid Submission
 - **1. Goal:** Let verified Event Management Companies discover open Host events and submit structured competitive bids.
-- **2. Scope:** `/company/jobs` filterable by BD division, category, budget, guest count; `/company/jobs/[eventId]` brief viewer (with masked Host contact info); structured bid builder; `/company/bids` tracker (submit, edit, withdraw).
-- **3. Database Changes:** `0004_s04_bids.sql` — `bid_status`, `bids` (unique `(event_id, company_id)`), deferred FK `events.winning_bid_id`.
+- **2. Scope:** `/company/jobs` filterable by BD division/district, category, budget overlap, guest count, date window, and keyword (`pg_trgm`); `/company/jobs/[eventId]` masked brief viewer (no host PII or `address_line`); structured bid builder (`package_details`, `proposed_timeline`, `valid_until`); `/company/bids` tracker (`submitBid`, `updateBid`, `withdrawBid`); `/company/dashboard` widgets & `CompanyUpgradeDialog`; Host `"N bids received"` counts, real dashboard `"Bids awaiting review"` KPI, and published-event edit lock when active bids exist.
+- **3. Database Changes:** `0004_s04_bids.sql` — `bid_status`, `bids` (unique `(event_id, company_id)` + D5 JSONB `CHECK`s), deferred FK `events.winning_bid_id`, `redact_contact_info()` / `redact_jsonb_strings()`, `submit_bid` / `update_bid` / `withdraw_bid` RPCs, `company_open_events` & `company_bidded_events` masked views, updated `enforce_events_rules()` & `cancel_event()`.
 - **4. Pages / Routes:** `/company/dashboard`, `/company/jobs`, `/company/jobs/[eventId]`, `/company/bids`.
-- **5. Server Logic:** `submitBid`, `updateOrWithdrawBid`, Company job board queries (with `pg_trgm` & masked Host phone/email).
-- **6. RLS & Storage Changes:** Enable RLS on `bids` (strict competitive isolation: Company sees ONLY own bids); update `events_select` policy for verified companies.
-- **7. Acceptance Criteria:** Unverified companies see `VERIFICATION_REQUIRED`; verified `company_free` capped at 3 bids/month; Company B querying `bids` receives 0 rows for Company A; phone/email stripped from pre-award cover letters.
-- **8. Test Checklist:** RLS isolation test between 2 companies; unit test contact redaction regex; E2E/manual bid submission flow.
+- **5. Server Logic:** `submitBid`, `updateBid`, `withdrawBid`, Company job board & bid tracker queries (explicit column lists, never `select('*')` on `bids`).
+- **6. RLS & Storage Changes:** Enable RLS on `bids` (`SELECT` only for admin, owning company, parent host; native column `SELECT` omits `host_notes`; zero direct `INSERT`/`UPDATE`/`DELETE` for clients per `ADR-039`); `events` remains host/admin only (`company_open_events` serves verified companies); `event_attachments` & `storage.objects` policies grant verified companies read access via `company_open_events` (`ADR-041`).
+- **7. Acceptance Criteria:** Unverified companies see `VERIFICATION_REQUIRED`; verified `company_free` capped at 3 bids/month (concurrency-safe); Company B querying `bids` receives 0 rows for Company A; BD phones (incl. Bengali digits), emails, and `wa.me`/`t.me` links stripped authoritatively in DB without redacting BDT prices/dates.
+- **8. Test Checklist:** Vitest unit tests (bid schemas, JSON size/bounds, contact redaction fixture parity, filters, quota meter, derived expiry); `docs/sql/tests/s4-verify.sql`; `tests/e2e/bidding.spec.ts`, `tests/e2e/bidding-security.spec.ts` (including parallel quota & duplicate concurrency), and `tests/e2e/layout.spec.ts` on desktop & mobile.
 - **9. Dependencies:** `S3`.
-- **10. Definition of Done:** Verified company browses Dhaka/Chattogram events, submits structured JSONB package bid, and tracks status.
+- **10. Definition of Done:** Verified company browses open events, submits structured JSONB package bid, edits/withdraws, and tracks status with full RLS & redaction guarantees.
 
 ---
 
 ### Slice 5 (`S5`): Host Bid Comparison, Direct Invites & Event Award
 - **1. Goal:** Enable Hosts to invite verified companies directly, compare bids side-by-side, shortlist candidates, and award 1 winning company.
-- **2. Scope:** Direct invitation picker (plan limit `3`/`10`/Unlimited), `is_invite_only` enforcement, side-by-side comparison drawer, private `host_notes`, atomic award workflow (creating placeholder `host_to_company` schedule structure finalized in `S11`).
+- **2. Scope:** Direct invitation picker (plan limit `3`/`10`/Unlimited), `is_invite_only` enforcement (S5 must extend `public.company_open_events` and `public.submit_bid` to allow invited verified companies on `is_invite_only = true` events), side-by-side comparison drawer, private `host_notes` (`SECURITY DEFINER` RPCs per `ADR-039`), atomic award workflow (creating placeholder `host_to_company` schedule structure finalized in `S11`).
 - **3. Database Changes:** `0005_s05_invitations_award.sql` — `invitation_status`, `event_invitations`, helper `is_company_invited_to_event()`.
 - **4. Pages / Routes:** `/host/events/[id]/bids`, update `/host/events/[id]` & `/company/jobs` (Invited tab).
 - **5. Server Logic:** `inviteCompanyToEvent`, `shortlistOrRejectBid`, `saveBidHostNotes`, `awardEventToBid` (atomic bid accept + reject others + event `awarded`).

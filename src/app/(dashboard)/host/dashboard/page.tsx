@@ -1,7 +1,251 @@
+import type { Metadata } from 'next';
+import {
+  CalendarClockIcon,
+  CalendarDaysIcon,
+  CalendarPlusIcon,
+  GavelIcon,
+  MapPinIcon,
+  ShieldCheckIcon,
+  UsersIcon,
+} from 'lucide-react';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { requireRoleProfile } from '@/features/auth/queries';
-import { RoleDashboardPlaceholder } from '@/components/layout/RoleDashboardPlaceholder';
+import { EventStatusBadge } from '@/features/events/components/EventStatusBadge';
+import { HostDashboardQuotaSection } from '@/features/events/components/HostDashboardQuotaSection';
+import { getHostDashboardData } from '@/features/events/queries';
+import { Link } from '@/i18n/navigation';
+import {
+  getDistrictLabel,
+  getDivisionLabel,
+} from '@/lib/constants/bd-locations';
+import { toBengaliDigits } from '@/lib/utils/currency';
+import { formatDhakaDate } from '@/lib/utils/date';
+import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
+import { buttonVariants } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { cn } from '@/lib/utils';
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('events.dashboard');
+  return { title: t('metaTitle') };
+}
 
 export default async function HostDashboardPage() {
   const session = await requireRoleProfile('host');
-  return <RoleDashboardPlaceholder session={session} />;
+  const [locale, t, data] = await Promise.all([
+    getLocale(),
+    getTranslations('events.dashboard'),
+    getHostDashboardData(session.userId),
+  ]);
+
+  const fmtNum = (n: number) =>
+    locale === 'bn' ? toBengaliDigits(String(n)) : String(n);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
+            {t('welcomeTitle', { name: session.fullName })}
+          </h1>
+          <p className="text-sm text-muted-foreground">{t('subtitle')}</p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/host/events/new"
+            className={cn(
+              buttonVariants({ variant: 'default' }),
+              'min-h-11 w-full gap-2 px-4 text-sm font-semibold sm:w-auto'
+            )}
+          >
+            <CalendarPlusIcon className="size-4" />
+            <span>{t('postNewCta')}</span>
+          </Link>
+        </div>
+      </div>
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Card className="border-border bg-card shadow-xs">
+          <CardHeader className="pb-2">
+            <CardDescription className="flex items-center justify-between text-xs font-semibold">
+              <span>{t('kpiActiveLabel')}</span>
+              <CalendarDaysIcon className="size-4 text-primary" />
+            </CardDescription>
+            <CardTitle className="font-mono text-2xl font-extrabold text-foreground">
+              {fmtNum(data.activeEventsCount)}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0 text-xs text-muted-foreground">
+            {t('kpiActiveHint')}
+          </CardContent>
+        </Card>
+
+        <Card className="border-border bg-card shadow-xs">
+          <CardHeader className="pb-2">
+            <CardDescription className="flex items-center justify-between text-xs font-semibold">
+              <span>{t('kpiBidsLabel')}</span>
+              <GavelIcon className="size-4 text-primary" />
+            </CardDescription>
+            <CardTitle className="font-mono text-2xl font-extrabold text-foreground">
+              {fmtNum(data.bidsAwaitingReviewCount)}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0 text-xs text-muted-foreground">
+            {t('kpiBidsHint')}
+          </CardContent>
+        </Card>
+
+        <Card className="border-border bg-card shadow-xs">
+          <CardHeader className="pb-2">
+            <CardDescription className="flex items-center justify-between text-xs font-semibold">
+              <span>{t('kpiCountdownLabel')}</span>
+              <CalendarClockIcon className="size-4 text-marigold" />
+            </CardDescription>
+            <CardTitle className="text-xl font-extrabold text-foreground">
+              {data.upcomingEvent
+                ? data.upcomingEvent.daysUntil === 0
+                  ? t('kpiCountdownToday')
+                  : t('kpiCountdownDays', {
+                      days: fmtNum(data.upcomingEvent.daysUntil),
+                    })
+                : t('kpiCountdownNone')}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="truncate pt-0 text-xs text-muted-foreground">
+            {data.upcomingEvent
+              ? `${data.upcomingEvent.title} · ${formatDhakaDate(data.upcomingEvent.eventDate, locale)}`
+              : t('kpiCountdownNoneHint')}
+          </CardContent>
+        </Card>
+
+        <Card className="border-border bg-card shadow-xs">
+          <CardHeader className="pb-2">
+            <CardDescription className="flex items-center justify-between text-xs font-semibold">
+              <span>{t('kpiEscrowLabel')}</span>
+              <ShieldCheckIcon className="size-4 text-emerald-600" />
+            </CardDescription>
+            <CardTitle className="text-2xl font-extrabold text-foreground">
+              <CurrencyDisplay amount={data.escrowProtectedBdt} />
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0 text-xs text-muted-foreground">
+            {t('kpiEscrowHint')}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Monthly Quota Meter */}
+      <HostDashboardQuotaSection quota={data.quota} />
+
+      {/* Recent Events */}
+      <Card className="border-border bg-card shadow-xs">
+        <CardHeader className="flex flex-row items-center justify-between gap-2">
+          <CardTitle className="text-base font-bold sm:text-lg">
+            {t('recentTitle')}
+          </CardTitle>
+          <Link
+            href="/host/events"
+            className={cn(
+              buttonVariants({ variant: 'ghost', size: 'sm' }),
+              'min-h-11 px-3 text-xs font-semibold text-primary sm:text-sm'
+            )}
+          >
+            {t('viewAllEventsCta')}
+          </Link>
+        </CardHeader>
+
+        <CardContent>
+          {data.recentEvents.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-muted/20 p-8 text-center">
+              <div className="flex size-11 items-center justify-center rounded-full bg-primary/10 text-primary">
+                <CalendarDaysIcon className="size-5" />
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-base font-bold text-foreground">
+                  {t('recentEmptyTitle')}
+                </h2>
+                <p className="max-w-md text-xs text-muted-foreground sm:text-sm">
+                  {t('recentEmptyBody')}
+                </p>
+              </div>
+              <Link
+                href="/host/events/new"
+                className={cn(
+                  buttonVariants({ variant: 'outline' }),
+                  'mt-1 min-h-11 px-4 text-sm font-semibold'
+                )}
+              >
+                {t('postNewCta')}
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {data.recentEvents.map((evt) => (
+                <Link
+                  key={evt.id}
+                  href={`/host/events/${evt.id}`}
+                  className="block rounded-xl border border-border bg-background/60 p-4 transition-colors hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                >
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-semibold text-primary">
+                          {evt.category
+                            ? locale === 'bn'
+                              ? evt.category.nameBn
+                              : evt.category.nameEn
+                            : ''}
+                        </span>
+                        <EventStatusBadge
+                          status={evt.status}
+                          biddingDeadline={evt.biddingDeadline}
+                          isInviteOnly={evt.isInviteOnly}
+                        />
+                      </div>
+
+                      <p className="truncate text-base font-bold text-foreground">
+                        {evt.title}
+                      </p>
+
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                        <span className="inline-flex items-center gap-1">
+                          <CalendarDaysIcon className="size-3.5 text-primary" />
+                          {formatDhakaDate(evt.eventDate, locale)}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <MapPinIcon className="size-3.5 text-primary" />
+                          {getDivisionLabel(evt.division, locale)},{' '}
+                          {getDistrictLabel(evt.district, locale)}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <UsersIcon className="size-3.5 text-primary" />
+                          {fmtNum(evt.guestCount)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 text-left sm:text-right">
+                      <CurrencyDisplay
+                        minAmount={evt.budgetMin}
+                        maxAmount={evt.budgetMax}
+                        className="text-sm font-bold text-foreground"
+                      />
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
 }

@@ -32,8 +32,27 @@ export type DocumentType =
   | 'portfolio_proof'
   | 'other';
 
+export type EventStatus =
+  | 'draft'
+  | 'published'
+  | 'bidding_closed'
+  | 'awarded'
+  | 'in_progress'
+  | 'completed'
+  | 'cancelled'
+  | 'expired'
+  | 'disputed';
+
+export type BidStatus =
+  | 'submitted'
+  | 'shortlisted'
+  | 'accepted'
+  | 'rejected'
+  | 'withdrawn'
+  | 'expired';
+
 /**
- * Hand-maintained Supabase Database type covering Slices S1 + S2 objects (Decision D10).
+ * Hand-maintained Supabase Database type covering Slices S1–S4 objects.
  * Can be regenerated via `supabase gen types typescript --project-id <ref>` against hosted DB.
  */
 export type Database = {
@@ -617,8 +636,371 @@ export type Database = {
         };
         Relationships: [];
       };
+      event_categories: {
+        Row: {
+          id: string;
+          slug: string;
+          name_en: string;
+          name_bn: string;
+          description_en: string | null;
+          icon_name: string | null;
+          display_order: number;
+          is_active: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          slug: string;
+          name_en: string;
+          name_bn: string;
+          description_en?: string | null;
+          icon_name?: string | null;
+          display_order?: number;
+          is_active?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          slug?: string;
+          name_en?: string;
+          name_bn?: string;
+          description_en?: string | null;
+          icon_name?: string | null;
+          display_order?: number;
+          is_active?: boolean;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      events: {
+        Row: {
+          id: string;
+          host_id: string;
+          category_id: string;
+          title: string;
+          description: string;
+          event_date: string;
+          event_end_date: string | null;
+          start_time: string | null;
+          division: string;
+          district: string;
+          venue_name: string | null;
+          address_line: string | null;
+          guest_count: number;
+          budget_min: number;
+          budget_max: number;
+          bidding_deadline: string;
+          is_invite_only: boolean;
+          status: EventStatus;
+          winning_bid_id: string | null;
+          awarded_company_id: string | null;
+          agreed_total_amount: number | null;
+          cancellation_reason: string | null;
+          cancelled_by: string | null;
+          cancelled_at: string | null;
+          completed_at: string | null;
+          deleted_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          host_id: string;
+          category_id: string;
+          title: string;
+          description: string;
+          event_date: string;
+          event_end_date?: string | null;
+          start_time?: string | null;
+          division: string;
+          district: string;
+          venue_name?: string | null;
+          address_line?: string | null;
+          guest_count: number;
+          budget_min: number;
+          budget_max: number;
+          bidding_deadline: string;
+          is_invite_only?: boolean;
+          status?: EventStatus;
+          winning_bid_id?: string | null;
+          awarded_company_id?: string | null;
+          agreed_total_amount?: number | null;
+          cancellation_reason?: string | null;
+          cancelled_by?: string | null;
+          cancelled_at?: string | null;
+          completed_at?: string | null;
+          deleted_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          host_id?: string;
+          category_id?: string;
+          title?: string;
+          description?: string;
+          event_date?: string;
+          event_end_date?: string | null;
+          start_time?: string | null;
+          division?: string;
+          district?: string;
+          venue_name?: string | null;
+          address_line?: string | null;
+          guest_count?: number;
+          budget_min?: number;
+          budget_max?: number;
+          bidding_deadline?: string;
+          is_invite_only?: boolean;
+          status?: EventStatus;
+          winning_bid_id?: string | null;
+          awarded_company_id?: string | null;
+          agreed_total_amount?: number | null;
+          cancellation_reason?: string | null;
+          cancelled_by?: string | null;
+          cancelled_at?: string | null;
+          completed_at?: string | null;
+          deleted_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'events_host_id_fkey';
+            columns: ['host_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'events_category_id_fkey';
+            columns: ['category_id'];
+            isOneToOne: false;
+            referencedRelation: 'event_categories';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'events_awarded_company_id_fkey';
+            columns: ['awarded_company_id'];
+            isOneToOne: false;
+            referencedRelation: 'companies';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      event_attachments: {
+        Row: {
+          id: string;
+          event_id: string;
+          uploaded_by: string;
+          file_path: string;
+          file_name: string;
+          mime_type: string;
+          file_size_bytes: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          event_id: string;
+          uploaded_by: string;
+          file_path: string;
+          file_name: string;
+          mime_type: string;
+          file_size_bytes: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          event_id?: string;
+          uploaded_by?: string;
+          file_path?: string;
+          file_name?: string;
+          mime_type?: string;
+          file_size_bytes?: number;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'event_attachments_event_id_fkey';
+            columns: ['event_id'];
+            isOneToOne: false;
+            referencedRelation: 'events';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'event_attachments_uploaded_by_fkey';
+            columns: ['uploaded_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      subscription_usage: {
+        Row: {
+          id: string;
+          subscriber_id: string;
+          period_month: string;
+          events_posted_count: number;
+          bids_submitted_count: number;
+          rfqs_sent_count: number;
+          quotations_submitted_count: number;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          subscriber_id: string;
+          period_month: string;
+          events_posted_count?: number;
+          bids_submitted_count?: number;
+          rfqs_sent_count?: number;
+          quotations_submitted_count?: number;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          subscriber_id?: string;
+          period_month?: string;
+          events_posted_count?: number;
+          bids_submitted_count?: number;
+          rfqs_sent_count?: number;
+          quotations_submitted_count?: number;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'subscription_usage_subscriber_id_fkey';
+            columns: ['subscriber_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      bids: {
+        Row: {
+          id: string;
+          event_id: string;
+          company_id: string;
+          proposed_amount: number;
+          cover_letter: string;
+          package_details: Json;
+          proposed_timeline: Json;
+          valid_until: string;
+          status: BidStatus;
+          host_notes: string | null;
+          withdrawn_at: string | null;
+          accepted_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          event_id: string;
+          company_id: string;
+          proposed_amount: number;
+          cover_letter: string;
+          package_details?: Json;
+          proposed_timeline?: Json;
+          valid_until: string;
+          status?: BidStatus;
+          host_notes?: string | null;
+          withdrawn_at?: string | null;
+          accepted_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          event_id?: string;
+          company_id?: string;
+          proposed_amount?: number;
+          cover_letter?: string;
+          package_details?: Json;
+          proposed_timeline?: Json;
+          valid_until?: string;
+          status?: BidStatus;
+          host_notes?: string | null;
+          withdrawn_at?: string | null;
+          accepted_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'bids_event_id_fkey';
+            columns: ['event_id'];
+            isOneToOne: false;
+            referencedRelation: 'events';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'bids_company_id_fkey';
+            columns: ['company_id'];
+            isOneToOne: false;
+            referencedRelation: 'companies';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
     };
     Views: {
+      company_open_events: {
+        Row: {
+          id: string;
+          category_id: string;
+          title: string;
+          description: string;
+          event_date: string;
+          event_end_date: string | null;
+          start_time: string | null;
+          division: string;
+          district: string;
+          venue_name: string | null;
+          guest_count: number;
+          budget_min: number;
+          budget_max: number;
+          bidding_deadline: string;
+          created_at: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'events_category_id_fkey';
+            columns: ['category_id'];
+            isOneToOne: false;
+            referencedRelation: 'event_categories';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      company_bidded_events: {
+        Row: {
+          id: string;
+          category_id: string;
+          title: string;
+          description: string;
+          event_date: string;
+          event_end_date: string | null;
+          start_time: string | null;
+          division: string;
+          district: string;
+          venue_name: string | null;
+          guest_count: number;
+          budget_min: number;
+          budget_max: number;
+          bidding_deadline: string;
+          status: EventStatus;
+          created_at: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'events_category_id_fkey';
+            columns: ['category_id'];
+            isOneToOne: false;
+            referencedRelation: 'event_categories';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       public_companies: {
         Row: {
           id: string;
@@ -710,6 +1092,79 @@ export type Database = {
         };
         Returns: VerificationStatus;
       };
+      consume_monthly_quota: {
+        Args: {
+          p_user_id: string;
+          p_quota_type: string;
+        };
+        Returns: boolean;
+      };
+      publish_event: {
+        Args: {
+          p_event_id: string;
+        };
+        Returns: EventStatus;
+      };
+      close_event_bidding: {
+        Args: {
+          p_event_id: string;
+        };
+        Returns: EventStatus;
+      };
+      cancel_event: {
+        Args: {
+          p_event_id: string;
+          p_reason: string;
+        };
+        Returns: EventStatus;
+      };
+      set_event_invite_only: {
+        Args: {
+          p_event_id: string;
+          p_value: boolean;
+        };
+        Returns: boolean;
+      };
+      redact_contact_info: {
+        Args: {
+          p_input: string;
+        };
+        Returns: string;
+      };
+      redact_jsonb_strings: {
+        Args: {
+          p_input: Json;
+        };
+        Returns: Json;
+      };
+      submit_bid: {
+        Args: {
+          p_event_id: string;
+          p_proposed_amount: number;
+          p_cover_letter: string;
+          p_package_details: Json;
+          p_proposed_timeline: Json;
+          p_valid_until: string;
+        };
+        Returns: string;
+      };
+      update_bid: {
+        Args: {
+          p_bid_id: string;
+          p_proposed_amount: number;
+          p_cover_letter: string;
+          p_package_details: Json;
+          p_proposed_timeline: Json;
+          p_valid_until: string;
+        };
+        Returns: string;
+      };
+      withdraw_bid: {
+        Args: {
+          p_bid_id: string;
+        };
+        Returns: BidStatus;
+      };
     };
     Enums: {
       user_role: UserRole;
@@ -718,6 +1173,8 @@ export type Database = {
       subscription_status: SubscriptionStatus;
       verification_status: VerificationStatus;
       document_type: DocumentType;
+      event_status: EventStatus;
+      bid_status: BidStatus;
     };
     CompositeTypes: {
       [_ in never]: never;

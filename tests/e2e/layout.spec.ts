@@ -1,5 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { UserRole } from '../../src/lib/supabase/database.types';
+import {
+  listEventsForHostWithAdmin,
+  readProfileByEmailWithAdmin,
+} from './fixtures/test-users';
 import { AUTH_STORAGE_PATHS } from './helpers/auth-paths';
 
 interface LayoutRouteCheck {
@@ -41,7 +45,21 @@ const LAYOUT_ROUTES: readonly LayoutRouteCheck[] = [
     path: '/host/dashboard',
     role: 'host',
     getPrimaryControl: (page) =>
-      page.getByRole('link', { name: 'Open Profile & Language Settings' }),
+      page.locator('main').getByRole('link', { name: 'Post New Event' }).first(),
+  },
+  {
+    name: 'Host /host/events',
+    path: '/host/events',
+    role: 'host',
+    getPrimaryControl: (page) =>
+      page.locator('main').getByRole('link', { name: 'Post New Event' }).first(),
+  },
+  {
+    name: 'Host /host/events/new',
+    path: '/host/events/new',
+    role: 'host',
+    getPrimaryControl: (page) =>
+      page.getByRole('button', { name: 'Save & Continue' }),
   },
   {
     name: 'Host /settings/profile',
@@ -55,7 +73,21 @@ const LAYOUT_ROUTES: readonly LayoutRouteCheck[] = [
     path: '/company/dashboard',
     role: 'company',
     getPrimaryControl: (page) =>
-      page.locator('main').getByRole('link', { name: 'Agency Profile' }),
+      page.locator('main').getByRole('link', { name: 'Browse Open Jobs' }),
+  },
+  {
+    name: 'Company /company/jobs',
+    path: '/company/jobs',
+    role: 'company',
+    getPrimaryControl: (page) =>
+      page.getByRole('button', { name: 'Apply Filters' }),
+  },
+  {
+    name: 'Company /company/bids',
+    path: '/company/bids',
+    role: 'company',
+    getPrimaryControl: (page) =>
+      page.locator('main').getByRole('link', { name: 'Browse Open Jobs' }),
   },
   {
     name: 'Company /company/profile',
@@ -148,4 +180,107 @@ test.describe('Responsive Layout & Mobile Touch Target Checks', () => {
       }
     });
   }
+
+  test('Host /host/events/[id] has zero horizontal overflow and >= 44px mobile primary button', async ({
+    browser,
+  }, testInfo) => {
+    const hostProfile = await readProfileByEmailWithAdmin(
+      'host.dhaka@plankori.test'
+    );
+    expect(hostProfile).not.toBeNull();
+    const hostEvents = await listEventsForHostWithAdmin(hostProfile!.id);
+    expect(hostEvents.length).toBeGreaterThan(0);
+    const targetEvent =
+      hostEvents.find((e) => e.status === 'published') ?? hostEvents[0]!;
+
+    const context = await browser.newContext({
+      storageState: AUTH_STORAGE_PATHS.host,
+    });
+    const page = await context.newPage();
+
+    try {
+      await page.goto(`/host/events/${targetEvent.id}`);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+
+      const dimensions = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(dimensions.scrollWidth).toBeLessThanOrEqual(
+        dimensions.clientWidth
+      );
+
+      const primaryControl = page
+        .locator('main')
+        .getByRole('button', { name: 'Close Bidding' })
+        .or(
+          page
+            .locator('main')
+            .getByRole('link', { name: /Edit Details|Edit Draft/i })
+        )
+        .first();
+      await primaryControl.scrollIntoViewIfNeeded();
+      await expect(primaryControl).toBeVisible();
+
+      if (testInfo.project.name === 'mobile-chrome') {
+        const box = await primaryControl.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.height).toBeGreaterThanOrEqual(43.8);
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('Company /company/jobs/[eventId] has zero horizontal overflow and >= 44px mobile primary button', async ({
+    browser,
+  }, testInfo) => {
+    const hostProfile = await readProfileByEmailWithAdmin(
+      'host.dhaka@plankori.test'
+    );
+    expect(hostProfile).not.toBeNull();
+    const hostEvents = await listEventsForHostWithAdmin(hostProfile!.id);
+    const targetEvent = hostEvents.find(
+      (e) => e.status === 'published' && !e.is_invite_only
+    );
+    expect(targetEvent).toBeDefined();
+
+    const context = await browser.newContext({
+      storageState: AUTH_STORAGE_PATHS.company,
+    });
+    const page = await context.newPage();
+
+    try {
+      await page.goto(`/company/jobs/${targetEvent!.id}`);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+
+      const dimensions = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(dimensions.scrollWidth).toBeLessThanOrEqual(
+        dimensions.clientWidth
+      );
+
+      const primaryControl = page
+        .locator('main')
+        .getByRole('button', { name: /Edit Bid|Submit Bid|Compare Plans/i })
+        .or(
+          page
+            .locator('main')
+            .getByRole('link', { name: 'Back to Job Board' })
+        )
+        .first();
+      await primaryControl.scrollIntoViewIfNeeded();
+      await expect(primaryControl).toBeVisible();
+
+      if (testInfo.project.name === 'mobile-chrome') {
+        const box = await primaryControl.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.height).toBeGreaterThanOrEqual(43.8);
+      }
+    } finally {
+      await context.close();
+    }
+  });
 });

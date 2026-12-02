@@ -53,20 +53,20 @@
 | | **Delete** | None | None | **Own** (DB row only while `pending`; Storage `verification-docs` object delete is Admin only) | **Own** (DB row only while `pending`; Storage `verification-docs` object delete is Admin only) | **All** |
 | **`event_categories` & `vendor_categories`** | **Create/Update/Delete** | None | None | None | None | **All** |
 | | **Read** | **All** (`is_active = true`) | **All** (`is_active = true`) | **All** (`is_active = true`) | **All** (`is_active = true`) | **All** |
-| **`events`** | **Create** | None | **Own** (subject to monthly plan quota) | None | None | None |
-| | **Read** | None | **Own** | **Scoped** (`published` & non-invite-only; OR invited; OR own awarded/bidded events) | **Scoped** (only events linked to a `booking` with this vendor) | **All** |
-| | **Update** | None | **Own** (full edit in `draft`; limited edit in `published` before bids; status transitions) | None (Server Action updates on award/completion) | None | **All** |
-| | **Delete** | None | **Own** (hard delete only in `draft`; soft-delete/cancel otherwise) | None | None | **All** (soft-delete) |
-| **`event_attachments`** | **Create/Delete** | None | **Own** (if event editable) | None | None | **All** |
-| | **Read** | None | **Own** | **Scoped** (same visibility as parent `events`) | None | **All** |
+| **`events`** | **Create** | None | **Own** (draft content columns only via D1 privilege grants; max 20 drafts; publish consumes monthly quota) | None | None | None |
+| | **Read** | None | **Own** | **Scoped** (`S3`: none; `S4`: `company_open_events` & `company_bidded_events` masked views — never `host_id` or `address_line`, non-invite-only in `S4`; `S5` adds invited events) | **Scoped** (`S8+`: only events linked to a `booking` with this vendor) | **All** |
+| | **Update** | None | **Own** (full content in `draft`; limited edit `title`/`description`/`venue_name`/`address_line`/`start_time` in `published` while 0 active bids exist; status/invite-only strictly via `SECURITY DEFINER` RPCs) | None (Server Action updates on award/completion) | None | **All** |
+| | **Delete** | None | None (no hard delete; use `cancel_event()` RPC instead) | None | None | **All** (soft-delete) |
+| **`event_attachments`** | **Create/Delete** | None | **Own** (if event `draft`/`published`; max 5/event; `{host_id}/{event_id}/` path) | None | None | **All** |
+| | **Read** | None | **Own** | **Scoped** (`S3`: none; `S4+`: `EXISTS` against `company_open_events` + 60s user-client signed URLs) | None | **All** |
 | **`event_invitations`** | **Create** | None | **Own** (for own event, verified companies only, plan limit) | None | None | None |
 | | **Read** | None | **Own** (event host) | **Own** (`company_id = current_company_id()`) | None | **All** |
 | | **Update** | None | **Own** (cancel/resend) | **Own** (`viewed`, `declined`, `responded`) | None | **All** |
 | | **Delete** | None | **Own** (while `pending`) | None | None | **All** |
-| **`bids`** | **Create** | None | None | **Verified-Own** (event `published`, not past deadline, monthly quota check, 1 bid/event) | None | None |
-| | **Read** | None | **Participant** (all bids on Own events, excluding private company drafts) | **Own** only (NEVER sees competitors' bids!) | None | **All** |
-| | **Update** | None | **Participant** (`shortlisted`, `accepted`, `rejected`, `host_notes` via Server Action) | **Own** (edit amount/letter before shortlisted/deadline; `withdrawn`) | None | **All** |
-| | **Delete** | None | None | None (must withdraw instead of deleting) | None | None |
+| **`bids`** | **Create** | None | None | **Verified-Own** (strictly via `submit_bid()` `SECURITY DEFINER` RPC; event `published`, before deadline, non-invite-only in `S4`, atomic monthly quota, DB redaction) | None | None |
+| | **Read** | None | **Participant** (all bids on Own events; column-level `SELECT` excludes `host_notes`) | **Own** only (`company_id = current_company_id()`; column-level `SELECT` excludes `host_notes`; NEVER sees competitors' bids!) | None | **All** |
+| | **Update** | None | **Participant** (`shortlisted`, `accepted`, `rejected`, `host_notes` strictly via `S5` `SECURITY DEFINER` RPCs; direct `UPDATE` revoked) | **Own** (strictly via `update_bid()` while `submitted` & before deadline, or `withdraw_bid()` while `submitted`/`shortlisted`; direct `UPDATE` revoked) | None | **All** |
+| | **Delete** | None | None | None (revoked; must withdraw via `withdraw_bid()` instead) | None | None |
 | **`vendor_services`** | **Create** | None | None | None | **Own** (capped by `max_active_services`) | None |
 | | **Read** | **Public** (`is_active = true`, vendor `verified`, within active service cap) | **Public** | **Public** | **Own** (all) + **Public** | **All** |
 | | **Update/Delete** | None | None | None | **Own** (soft delete if used in historical RFQs/bookings) | **All** |

@@ -80,8 +80,8 @@ interface NavItemConfig {
 const SIDEBAR_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
   host: [
     { key: 'home', href: '/host/dashboard', icon: HomeIcon },
-    { key: 'events', icon: CalendarDaysIcon, comingSoon: true },
-    { key: 'postEvent', icon: CalendarPlusIcon, comingSoon: true },
+    { key: 'events', href: '/host/events', icon: CalendarDaysIcon },
+    { key: 'postEvent', href: '/host/events/new', icon: CalendarPlusIcon },
     { key: 'messages', icon: MessageSquareIcon, comingSoon: true },
     { key: 'notifications', icon: BellIcon, comingSoon: true },
     { key: 'payments', icon: CreditCardIcon, comingSoon: true },
@@ -91,8 +91,8 @@ const SIDEBAR_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
     { key: 'home', href: '/company/dashboard', icon: HomeIcon },
     { key: 'companyProfile', href: '/company/profile', icon: Building2Icon },
     { key: 'verification', href: '/company/verification', icon: ShieldCheckIcon },
-    { key: 'jobs', icon: BriefcaseIcon, comingSoon: true },
-    { key: 'bids', icon: GavelIcon, comingSoon: true },
+    { key: 'jobs', href: '/company/jobs', icon: BriefcaseIcon },
+    { key: 'bids', href: '/company/bids', icon: GavelIcon },
     { key: 'workspace', icon: FolderKanbanIcon, comingSoon: true },
     { key: 'rfqs', icon: FileSpreadsheetIcon, comingSoon: true },
     { key: 'bookings', icon: ClipboardListIcon, comingSoon: true },
@@ -124,15 +124,15 @@ const SIDEBAR_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
 const MOBILE_PRIMARY_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
   host: [
     { key: 'home', href: '/host/dashboard', icon: HomeIcon },
-    { key: 'events', icon: CalendarDaysIcon, comingSoon: true },
-    { key: 'postEvent', icon: CalendarPlusIcon, comingSoon: true },
+    { key: 'events', href: '/host/events', icon: CalendarDaysIcon },
+    { key: 'postEvent', href: '/host/events/new', icon: CalendarPlusIcon },
     { key: 'messages', icon: MessageSquareIcon, comingSoon: true },
   ],
   company: [
     { key: 'home', href: '/company/dashboard', icon: HomeIcon },
-    { key: 'companyProfile', href: '/company/profile', icon: Building2Icon },
+    { key: 'jobs', href: '/company/jobs', icon: BriefcaseIcon },
+    { key: 'bids', href: '/company/bids', icon: GavelIcon },
     { key: 'verification', href: '/company/verification', icon: ShieldCheckIcon },
-    { key: 'jobs', icon: BriefcaseIcon, comingSoon: true },
   ],
   vendor: [
     { key: 'home', href: '/vendor/dashboard', icon: HomeIcon },
@@ -177,12 +177,31 @@ export function DashboardShell({ session, children }: DashboardShellProps) {
       ? tCommon('adminPlanLabel')
       : tCommon('freePlanFallback');
 
+  function isNavItemActive(item: NavItemConfig): boolean {
+    if (!item.href) return false;
+    if (pathname === item.href) return true;
+    if (
+      item.href === '/host/events' &&
+      pathname.startsWith('/host/events/') &&
+      pathname !== '/host/events/new'
+    ) {
+      return true;
+    }
+    if (
+      item.href === '/company/jobs' &&
+      pathname.startsWith('/company/jobs/')
+    ) {
+      return true;
+    }
+    return false;
+  }
+
   function renderSidebarNavItem(
     item: NavItemConfig,
     onNavigate?: () => void
   ) {
     const Icon = item.icon;
-    const isActive = Boolean(item.href && pathname === item.href);
+    const isActive = isNavItemActive(item);
 
     if (item.comingSoon || !item.href) {
       return (
@@ -326,7 +345,7 @@ export function DashboardShell({ session, children }: DashboardShellProps) {
           <div className="mx-auto grid max-w-lg grid-cols-5 gap-0.5">
             {mobilePrimaryItems.map((item) => {
               const Icon = item.icon;
-              const isActive = Boolean(item.href && pathname === item.href);
+              const isActive = isNavItemActive(item);
 
               if (item.comingSoon || !item.href) {
                 return (

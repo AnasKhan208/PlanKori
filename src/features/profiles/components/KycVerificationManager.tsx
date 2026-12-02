@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState, useSyncExternalStore, useTransition } from 'react';
 import {
   ExternalLinkIcon,
   FileTextIcon,
@@ -65,6 +65,8 @@ function getExtensionFromMime(mimeType: string): string {
   }
 }
 
+const emptySubscribe = () => () => {};
+
 export function KycVerificationManager({
   userId,
   provider,
@@ -81,6 +83,11 @@ export function KycVerificationManager({
   >({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmittingReview, startSubmitTransition] = useTransition();
+  const isHydrated = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
 
   const role = provider.entityType;
   const slots = getAllowedDocumentTypesForRole(role);
@@ -311,7 +318,9 @@ export function KycVerificationManager({
                         type="file"
                         accept="image/jpeg,image/png,image/webp,application/pdf"
                         disabled={
-                          Boolean(uploadingSlot) || isSubmittingReview
+                          !isHydrated ||
+                          Boolean(uploadingSlot) ||
+                          isSubmittingReview
                         }
                         onChange={(e) => handleSlotFileSelected(docType, e)}
                         className="sr-only"

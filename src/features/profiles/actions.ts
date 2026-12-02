@@ -24,6 +24,7 @@ import {
 import { enforceUserRateLimit } from '@/lib/utils/rate-limit';
 import {
   extractOwnedPublicStorageObject,
+  parseEventAttachmentPath,
   parseSafeStorageObjectPath,
   validateVerificationFileMetadata,
   type S2PublicImageBucket,
@@ -852,8 +853,9 @@ export async function submitVerificationForReview(): Promise<
 }
 
 /**
- * Generates a 60-second signed URL for `verification-docs` strictly for the
- * uploading owner or an active `admin` (Decision D7). Never logs the URL or path.
+ * Generates a 60-second signed URL for `verification-docs` or `event-attachments`
+ * strictly for the owning user or an active `admin` (S2 D7 / S3 D7).
+ * Never logs the URL or file path.
  */
 export async function getPrivateDocumentSignedUrl(
   rawInput: unknown
@@ -875,17 +877,32 @@ export async function getPrivateDocumentSignedUrl(
     return actionError('VALIDATION_ERROR', tErr('validationError'));
   }
 
-  const parsedPath = parseSafeStorageObjectPath(parsed.data.filePath);
-  if (!parsedPath) {
-    return actionError('FORBIDDEN', tErr('invalidStoragePath'));
-  }
-
   const isAdminCaller = caller.role === 'admin';
-  if (
-    !isAdminCaller &&
-    parsedPath.ownerId !== caller.userId.toLowerCase()
-  ) {
-    return actionError('FORBIDDEN', tErr('forbidden'));
+  let normalizedPath = '';
+  let eventIdFromPath: string | null = null;
+
+  if (parsed.data.bucket === 'verification-docs') {
+    const parsedPath = parseSafeStorageObjectPath(parsed.data.filePath);
+    if (!parsedPath) {
+      return actionError('FORBIDDEN', tErr('invalidStoragePath'));
+    }
+    if (!isAdminCaller && parsedPath.ownerId !== caller.userId.toLowerCase()) {
+      return actionError('FORBIDDEN', tErr('forbidden'));
+    }
+    normalizedPath = parsedPath.normalizedPath;
+  } else {
+    const parsedEventPath = parseEventAttachmentPath(parsed.data.filePath);
+    if (!parsedEventPath) {
+      return actionError('FORBIDDEN', tErr('invalidStoragePath'));
+    }
+    if (
+      !isAdminCaller &&
+      parsedEventPath.hostId !== caller.userId.toLowerCase()
+    ) {
+      return actionError('FORBIDDEN', tErr('forbidden'));
+    }
+    normalizedPath = parsedEventPath.normalizedPath;
+    eventIdFromPath = parsedEventPath.eventId;
   }
 
   const withinLimit = await enforceUserRateLimit({
@@ -903,21 +920,35 @@ export async function getPrivateDocumentSignedUrl(
 
   try {
     if (!isAdminCaller) {
-      const { data: docRow } = await caller.supabase
-        .from('verification_documents')
-        .select('id')
-        .eq('owner_id', caller.userId)
-        .eq('file_path', parsedPath.normalizedPath)
-        .maybeSingle();
+      if (parsed.data.bucket === 'verification-docs') {
+        const { data: docRow } = await caller.supabase
+          .from('verification_documents')
+          .select('id')
+          .eq('owner_id', caller.userId)
+          .eq('file_path', normalizedPath)
+          .maybeSingle();
 
-      if (!docRow) {
-        return actionError('NOT_FOUND', tErr('documentNotFound'));
+        if (!docRow) {
+          return actionError('NOT_FOUND', tErr('documentNotFound'));
+        }
+      } else if (eventIdFromPath) {
+        const { data: attRow } = await caller.supabase
+          .from('event_attachments')
+          .select('id')
+          .eq('event_id', eventIdFromPath)
+          .eq('uploaded_by', caller.userId)
+          .eq('file_path', normalizedPath)
+          .maybeSingle();
+
+        if (!attRow) {
+          return actionError('NOT_FOUND', tErr('documentNotFound'));
+        }
       }
     }
 
     const { data, error } = await caller.supabase.storage
       .from(parsed.data.bucket)
-      .createSignedUrl(parsedPath.normalizedPath, 60);
+      .createSignedUrl(normalizedPath, 60);
 
     if (error || !data?.signedUrl) {
       return actionError('NOT_FOUND', tErr('documentNotFound'));

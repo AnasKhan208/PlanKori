@@ -130,6 +130,7 @@ c:\PlanKori\
 ## 4. Data Fetching & State Management Approach
 
 - **Server Components First:** All initial page loads and directory searches run inside React Server Components (`page.tsx`) calling `src/features/<module>/queries.ts` using `createServerSupabase()`.
+- **Explicit Column Selection on Column-Restricted Tables:** Because `public.bids` restricts `SELECT` via column-level privileges (omitting `host_notes`), application queries on `bids` **must always list columns explicitly** (never `.select('*')`).
 - **No Global Client State Store:** Avoid Redux/Zustand bloat. Filter/sort/pagination state lives in URL `searchParams`; form state lives in `react-hook-form`; mutations execute via Server Actions + `revalidatePath()` / `redirect()`.
 - **Client Components (`'use client'`) Only When Needed:** Keep `'use client'` pushed down to leaf interactive controls (forms, calendar pickers, image compressor, active Realtime chat window).
 

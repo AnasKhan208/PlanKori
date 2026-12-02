@@ -6,8 +6,10 @@ import type {
   VendorRow,
 } from '../../src/features/profiles/queries';
 import type {
+  BidStatus,
   Database,
   DocumentType,
+  EventStatus,
   UserRole,
 } from '../../src/lib/supabase/database.types';
 import { createSeedAdminClient, loadSeedEnv } from './env';
@@ -15,6 +17,7 @@ import { createSeedAdminClient, loadSeedEnv } from './env';
 export const PLANKORI_TEST_EMAIL_SUFFIX = '@plankori.test';
 
 const S2_BUCKETS = ['avatars', 'portfolio-media', 'verification-docs'] as const;
+const EVENT_ATTACHMENTS_BUCKET = 'event-attachments';
 
 export function assertPlankoriTestEmail(rawEmail: string): string {
   const normalized = rawEmail.trim().toLowerCase();
@@ -99,6 +102,39 @@ export async function cleanupUserStorageObjects(
     }
   }
 
+  // Cleanup nested {userId}/{eventId}/{file} objects in event-attachments
+  const { data: eventFolders } = await admin.storage
+    .from(EVENT_ATTACHMENTS_BUCKET)
+    .list(folder, { limit: 200 });
+
+  if (eventFolders && eventFolders.length > 0) {
+    const nestedPaths: string[] = [];
+    for (const entry of eventFolders) {
+      if (!entry.name || entry.name === '.emptyFolderPlaceholder') continue;
+      if (entry.id === null) {
+        const subFolder = `${folder}/${entry.name}`;
+        const { data: subItems } = await admin.storage
+          .from(EVENT_ATTACHMENTS_BUCKET)
+          .list(subFolder, { limit: 200 });
+        for (const sub of subItems ?? []) {
+          if (sub.name && sub.name !== '.emptyFolderPlaceholder') {
+            nestedPaths.push(`${subFolder}/${sub.name}`);
+          }
+        }
+      } else {
+        nestedPaths.push(`${folder}/${entry.name}`);
+      }
+    }
+    if (nestedPaths.length > 0) {
+      const { error: removeErr } = await admin.storage
+        .from(EVENT_ATTACHMENTS_BUCKET)
+        .remove(nestedPaths);
+      if (!removeErr) {
+        removedCount += nestedPaths.length;
+      }
+    }
+  }
+
   return removedCount;
 }
 
@@ -154,6 +190,10 @@ export async function deletePlankoriTestUsers(
   for (const u of toDelete) {
     rateLimitKeys.push(`upload:${u.id.toLowerCase()}`);
     rateLimitKeys.push(`upload:admin:${u.id.toLowerCase()}`);
+    rateLimitKeys.push(`event-draft:${u.id.toLowerCase()}`);
+    rateLimitKeys.push(`event-action:${u.id.toLowerCase()}`);
+    rateLimitKeys.push(`bid-submit:${u.id.toLowerCase()}`);
+    rateLimitKeys.push(`bid-manage:${u.id.toLowerCase()}`);
     if (u.email) {
       const h = hashEmailForRateLimit(u.email);
       rateLimitKeys.push(`auth:register:email:${h}`);
@@ -370,4 +410,308 @@ export async function seedCompanyVerificationDocWithAdmin(params: {
   }
 
   return { docId: inserted.id, filePath };
+}
+
+export type EventRowAdmin = Database['public']['Tables']['events']['Row'];
+
+export async function getFirstActiveEventCategoryIdWithAdmin(): Promise<string> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin
+    .from('event_categories')
+    .select('id')
+    .eq('is_active', true)
+    .order('display_order', { ascending: true })
+    .limit(1)
+    .single();
+
+  if (error || !data) {
+    throw new Error(
+      `Failed to load active event category: ${error?.message ?? 'none'}`
+    );
+  }
+  return data.id;
+}
+
+export async function seedEventForTestUserWithAdmin(params: {
+  hostId: string;
+  categoryId?: string;
+  title: string;
+  description?: string;
+  eventDate: string;
+  biddingDeadline: string;
+  division?: string;
+  district?: string;
+  guestCount?: number;
+  budgetMin?: number;
+  budgetMax?: number;
+  status?: EventStatus;
+  isInviteOnly?: boolean;
+}): Promise<EventRowAdmin> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const categoryId =
+    params.categoryId ?? (await getFirstActiveEventCategoryIdWithAdmin());
+
+  const { data, error } = await admin
+    .from('events')
+    .insert({
+      host_id: params.hostId,
+      category_id: categoryId,
+      title: params.title,
+      description:
+        params.description ??
+        'Automated E2E event brief with full stage, lighting, and catering requirements.',
+      event_date: params.eventDate,
+      division: params.division ?? 'Dhaka',
+      district: params.district ?? 'Dhaka',
+      guest_count: params.guestCount ?? 200,
+      budget_min: params.budgetMin ?? 150000,
+      budget_max: params.budgetMax ?? 300000,
+      bidding_deadline: params.biddingDeadline,
+      status: params.status ?? 'draft',
+      is_invite_only: params.isInviteOnly ?? false,
+    })
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    throw new Error(
+      `Failed to seed event for test user: ${error?.message ?? 'unknown'}`
+    );
+  }
+
+  return data;
+}
+
+export async function seedEventAttachmentForTestUserWithAdmin(params: {
+  hostId: string;
+  eventId: string;
+  fileName: string;
+  content: Buffer;
+  mimeType: 'image/webp' | 'image/png' | 'application/pdf';
+}): Promise<{ attachmentId: string; filePath: string }> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const filePath = `${params.hostId.toLowerCase()}/${params.eventId.toLowerCase()}/${params.fileName}`;
+
+  const { error: uploadErr } = await admin.storage
+    .from(EVENT_ATTACHMENTS_BUCKET)
+    .upload(filePath, params.content, {
+      contentType: params.mimeType,
+      upsert: false,
+    });
+
+  if (uploadErr) {
+    throw new Error(
+      `Failed to upload test event attachment: ${uploadErr.message}`
+    );
+  }
+
+  const { data: inserted, error: insertErr } = await admin
+    .from('event_attachments')
+    .insert({
+      event_id: params.eventId,
+      uploaded_by: params.hostId,
+      file_path: filePath,
+      file_name: params.fileName,
+      mime_type: params.mimeType,
+      file_size_bytes: params.content.byteLength,
+    })
+    .select('id')
+    .single();
+
+  if (insertErr || !inserted) {
+    throw new Error(
+      `Failed to insert event_attachments row: ${insertErr?.message ?? 'unknown'}`
+    );
+  }
+
+  return { attachmentId: inserted.id, filePath };
+}
+
+export async function readEventByIdWithAdmin(
+  eventId: string
+): Promise<EventRowAdmin | null> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('events')
+    .select('*')
+    .eq('id', eventId)
+    .maybeSingle();
+  return data;
+}
+
+export async function readSubscriptionUsageWithAdmin(
+  subscriberId: string,
+  periodMonth: string
+): Promise<Database['public']['Tables']['subscription_usage']['Row'] | null> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('subscription_usage')
+    .select('*')
+    .eq('subscriber_id', subscriberId)
+    .eq('period_month', periodMonth)
+    .maybeSingle();
+  return data;
+}
+
+export async function listEventsForHostWithAdmin(
+  hostId: string
+): Promise<EventRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('events')
+    .select('*')
+    .eq('host_id', hostId)
+    .order('created_at', { ascending: false });
+  return data ?? [];
+}
+
+export interface ThrowawayVerifiedCompany extends ThrowawayTestUser {
+  companyId: string;
+}
+
+/**
+ * Creates a throwaway verified company user via Admin API and sets
+ * `verification_status = 'verified'` with the service role (scripts/tests only).
+ */
+export async function createThrowawayVerifiedCompany(
+  input: Omit<CreateThrowawayTestUserInput, 'role'>
+): Promise<ThrowawayVerifiedCompany> {
+  const user = await createThrowawayTestUser({
+    ...input,
+    role: 'company',
+  });
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+
+  const { data: comp, error } = await admin
+    .from('companies')
+    .update({
+      verification_status: 'verified',
+      verified_at: new Date().toISOString(),
+    })
+    .eq('owner_id', user.userId)
+    .select('id')
+    .single();
+
+  if (error || !comp) {
+    throw new Error(
+      `Failed to verify throwaway company ${user.email}: ${error?.message ?? 'unknown'}`
+    );
+  }
+
+  return {
+    ...user,
+    companyId: comp.id,
+  };
+}
+
+/**
+ * Publishes an event for a throwaway host directly with the service role
+ * (without touching monthly event quota) so E2E tests can create many events cheaply.
+ */
+export async function publishEventForTestHostWithAdmin(params: {
+  hostId: string;
+  categoryId?: string;
+  title: string;
+  description?: string;
+  eventDate: string;
+  biddingDeadline: string;
+  division?: string;
+  district?: string;
+  venueName?: string;
+  addressLine?: string;
+  guestCount?: number;
+  budgetMin?: number;
+  budgetMax?: number;
+  isInviteOnly?: boolean;
+}): Promise<EventRowAdmin> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const categoryId =
+    params.categoryId ?? (await getFirstActiveEventCategoryIdWithAdmin());
+
+  const { data, error } = await admin
+    .from('events')
+    .insert({
+      host_id: params.hostId,
+      category_id: categoryId,
+      title: params.title,
+      description:
+        params.description ??
+        'Published E2E event brief for company job board and bidding tests.',
+      event_date: params.eventDate,
+      division: params.division ?? 'Dhaka',
+      district: params.district ?? 'Dhaka',
+      venue_name: params.venueName ?? 'Sena Malancha Hall',
+      address_line: params.addressLine ?? null,
+      guest_count: params.guestCount ?? 300,
+      budget_min: params.budgetMin ?? 300000,
+      budget_max: params.budgetMax ?? 700000,
+      bidding_deadline: params.biddingDeadline,
+      status: 'published',
+      is_invite_only: params.isInviteOnly ?? false,
+    })
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    throw new Error(
+      `Failed to publish test event with admin: ${error?.message ?? 'unknown'}`
+    );
+  }
+
+  return data;
+}
+
+export type BidRowAdmin = Database['public']['Tables']['bids']['Row'];
+
+export async function readBidByIdWithAdmin(
+  bidId: string
+): Promise<BidRowAdmin | null> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('bids')
+    .select('*')
+    .eq('id', bidId)
+    .maybeSingle();
+  return data;
+}
+
+export async function updateBidStatusWithAdmin(
+  bidId: string,
+  status: BidStatus
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { error } = await admin
+    .from('bids')
+    .update({ status })
+    .eq('id', bidId);
+
+  if (error) {
+    throw new Error(`Failed updating bid status: ${error.message}`);
+  }
+}
+
+export async function setEventBiddingDeadlineWithAdmin(
+  eventId: string,
+  biddingDeadlineIso: string
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { error } = await admin
+    .from('events')
+    .update({ bidding_deadline: biddingDeadlineIso })
+    .eq('id', eventId);
+
+  if (error) {
+    throw new Error(`Failed updating event bidding_deadline: ${error.message}`);
+  }
 }

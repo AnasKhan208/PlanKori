@@ -268,39 +268,40 @@ CREATE POLICY "verification_docs_update_admin" ON public.verification_documents
 CREATE POLICY "verification_docs_delete" ON public.verification_documents
   FOR DELETE USING ((owner_id = auth.uid() AND status = 'pending') OR public.is_admin());
 
--- 4.6 Events
+-- 4.6 Events (ADR-034, ADR-036: S3 owner/admin SELECT; S4 adds masked company view)
 CREATE POLICY "events_select" ON public.events
   FOR SELECT USING (
     public.is_admin()
     OR host_id = auth.uid()
-    OR (
-      deleted_at IS NULL
-      AND public.current_user_role() = 'company'
-      AND (
-        (status = 'published' AND is_invite_only = false)
-        OR public.is_company_invited_to_event(id)
-        OR awarded_company_id = public.current_company_id()
-        OR EXISTS (SELECT 1 FROM public.bids b WHERE b.event_id = events.id AND b.company_id = public.current_company_id())
-      )
-    )
-    OR (
-      public.current_user_role() = 'vendor'
-      AND EXISTS (SELECT 1 FROM public.bookings bk WHERE bk.event_id = events.id AND bk.vendor_id = public.current_vendor_id())
-    )
   );
 CREATE POLICY "events_insert_host" ON public.events
   FOR INSERT WITH CHECK (host_id = auth.uid() AND public.current_user_role() = 'host');
 CREATE POLICY "events_update" ON public.events
   FOR UPDATE USING (host_id = auth.uid() OR public.is_admin())
   WITH CHECK (host_id = auth.uid() OR public.is_admin());
-CREATE POLICY "events_delete" ON public.events
-  FOR DELETE USING ((host_id = auth.uid() AND status = 'draft') OR public.is_admin());
 
--- 4.7 Event Attachments
+-- Native column-level privileges (ADR-034): authenticated can never write status,
+-- is_invite_only, award/settlement, cancellation, or deleted_at directly, and has no DELETE.
+REVOKE ALL ON TABLE public.events FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.events TO authenticated;
+GRANT INSERT (
+  host_id, category_id, title, description, event_date, event_end_date, start_time,
+  division, district, venue_name, address_line, guest_count, budget_min, budget_max, bidding_deadline
+) ON TABLE public.events TO authenticated;
+GRANT UPDATE (
+  category_id, title, description, event_date, event_end_date, start_time,
+  division, district, venue_name, address_line, guest_count, budget_min, budget_max, bidding_deadline
+) ON TABLE public.events TO authenticated;
+
+-- 4.7 Event Attachments (ADR-034, ADR-036, ADR-041)
 CREATE POLICY "event_attachments_select" ON public.event_attachments
   FOR SELECT USING (
     public.is_admin()
-    OR EXISTS (SELECT 1 FROM public.events e WHERE e.id = event_attachments.event_id)
+    OR EXISTS (SELECT 1 FROM public.events e WHERE e.id = event_attachments.event_id AND e.host_id = auth.uid())
+  );
+CREATE POLICY "event_attachments_select_company" ON public.event_attachments
+  FOR SELECT USING (
+    EXISTS (SELECT 1 FROM public.company_open_events coe WHERE coe.id = event_attachments.event_id)
   );
 CREATE POLICY "event_attachments_insert" ON public.event_attachments
   FOR INSERT WITH CHECK (
@@ -308,7 +309,26 @@ CREATE POLICY "event_attachments_insert" ON public.event_attachments
     AND EXISTS (SELECT 1 FROM public.events e WHERE e.id = event_id AND e.host_id = auth.uid())
   );
 CREATE POLICY "event_attachments_delete" ON public.event_attachments
-  FOR DELETE USING (uploaded_by = auth.uid() OR public.is_admin());
+  FOR DELETE USING (
+    public.is_admin()
+    OR (
+      uploaded_by = auth.uid()
+      AND EXISTS (
+        SELECT 1 FROM public.events e
+        WHERE e.id = event_attachments.event_id AND e.host_id = auth.uid() AND e.status IN ('draft', 'published')
+      )
+    )
+  );
+
+REVOKE ALL ON TABLE public.event_attachments FROM PUBLIC, anon, authenticated;
+GRANT SELECT, DELETE ON TABLE public.event_attachments TO authenticated;
+GRANT INSERT (event_id, uploaded_by, file_path, file_name, mime_type, file_size_bytes) ON TABLE public.event_attachments TO authenticated;
+
+REVOKE ALL ON TABLE public.event_categories FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.event_categories TO anon, authenticated;
+
+REVOKE ALL ON TABLE public.subscription_usage FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.subscription_usage TO authenticated;
 
 -- 4.8 Event Invitations
 CREATE POLICY "event_invitations_select" ON public.event_invitations
@@ -329,29 +349,19 @@ CREATE POLICY "event_invitations_update" ON public.event_invitations
 CREATE POLICY "event_invitations_delete" ON public.event_invitations
   FOR DELETE USING ((invited_by = auth.uid() AND status = 'pending') OR public.is_admin());
 
--- 4.9 Bids (Strict Competitive Isolation)
+-- 4.9 Bids (Strict Competitive Isolation + Column-Scoped SELECT + RPC-Only Writes, ADR-039)
 CREATE POLICY "bids_select" ON public.bids
   FOR SELECT USING (
     public.is_admin()
     OR company_id = public.current_company_id()
     OR EXISTS (SELECT 1 FROM public.events e WHERE e.id = bids.event_id AND e.host_id = auth.uid())
   );
-CREATE POLICY "bids_insert_verified_company" ON public.bids
-  FOR INSERT WITH CHECK (
-    company_id = public.current_company_id()
-    AND EXISTS (SELECT 1 FROM public.companies c WHERE c.id = company_id AND c.verification_status = 'verified')
-    AND EXISTS (
-      SELECT 1 FROM public.events e
-      WHERE e.id = event_id AND e.status = 'published' AND e.bidding_deadline > now()
-        AND (e.is_invite_only = false OR public.is_company_invited_to_event(e.id))
-    )
-  );
-CREATE POLICY "bids_update" ON public.bids
-  FOR UPDATE USING (
-    public.is_admin()
-    OR company_id = public.current_company_id()
-    OR EXISTS (SELECT 1 FROM public.events e WHERE e.id = bids.event_id AND e.host_id = auth.uid())
-  );
+
+REVOKE ALL ON TABLE public.bids FROM PUBLIC, anon, authenticated;
+GRANT SELECT (
+  id, event_id, company_id, proposed_amount, cover_letter, package_details,
+  proposed_timeline, valid_until, status, withdrawn_at, accepted_at, created_at, updated_at
+) ON TABLE public.bids TO authenticated;
 
 -- 4.10 Vendor Services
 CREATE POLICY "vendor_services_select" ON public.vendor_services
@@ -608,11 +618,21 @@ CREATE POLICY "storage_owner_delete_avatars_portfolio" ON storage.objects
     AND ((storage.foldername(name))[1] = auth.uid()::text OR public.is_admin())
   );
 
--- Private: event-attachments (owner folder[1] + admin; companies access via server signed URLs)
+-- Private: event-attachments (owner folder[1] + admin + verified company via company_open_events)
 CREATE POLICY "storage_event_attachments_read" ON storage.objects
   FOR SELECT USING (
     bucket_id = 'event-attachments'
     AND ((storage.foldername(name))[1] = auth.uid()::text OR public.is_admin())
+  );
+
+CREATE POLICY "storage_event_attachments_read_company" ON storage.objects
+  FOR SELECT USING (
+    bucket_id = 'event-attachments'
+    AND (storage.foldername(name))[2] IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM public.company_open_events coe
+      WHERE coe.id::text = lower((storage.foldername(name))[2])
+    )
   );
 
 CREATE POLICY "storage_event_attachments_write" ON storage.objects
