@@ -4,15 +4,19 @@ import {
 } from './env';
 import { resetAllPlankoriTestData } from './reset';
 import { s01s02AccountsProfilesSeed } from './s01-s02-accounts-profiles';
+import { s03EventsSeed } from './s03-events';
+import { s04BidsSeed } from './s04-bids';
 import type { SeedContext, SeedSliceModule } from './types';
 
 /**
  * Ordered registry of slice seed modules.
  * Future slices append their own idempotent seed module here
- * (e.g. `s03EventsSeed`, `s06VendorServicesSeed`, `s04BidsSeed`).
+ * (e.g. `s06VendorServicesSeed`).
  */
 export const SEED_MODULES: readonly SeedSliceModule[] = [
   s01s02AccountsProfilesSeed,
+  s03EventsSeed,
+  s04BidsSeed,
 ];
 
 async function main(): Promise<void> {

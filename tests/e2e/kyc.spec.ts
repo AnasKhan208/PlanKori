@@ -163,6 +163,7 @@ test.describe('S2 KYC Golden Path & Rejection Resubmission', () => {
 
     try {
       await companyPage.goto('/company/verification');
+      await expect(companyPage.locator('#kyc-slot-nid_front')).toBeEnabled();
 
       await companyPage
         .locator('#kyc-slot-nid_front')
@@ -237,6 +238,9 @@ test.describe('S2 KYC Golden Path & Rejection Resubmission', () => {
           .locator('[role="alert"]:not(#__next-route-announcer__)')
           .first()
       ).toContainText(rejectionReason);
+      await expect(
+        companyPage.locator('#kyc-slot-trade_license')
+      ).toBeEnabled();
 
       // Re-upload trade_license and resubmit
       await companyPage

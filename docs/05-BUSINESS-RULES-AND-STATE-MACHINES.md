@@ -67,8 +67,16 @@ stateDiagram-v2
     expired --> [*]
 ```
 
-- **Guard:** Only companies with `companies.verification_status = 'verified'` and available `max_bids_per_month` quota can create a bid on a `published` event before `bidding_deadline`.
-- **Quota Rule:** Withdrawing a bid does **not** restore the monthly bid quota slot (prevents spam-bid-and-withdraw gaming).
+- **Guard:** Only companies with `companies.verification_status = 'verified'` and available `max_bids_per_month` quota can create a bid via `submit_bid()` on a `published` event before `bidding_deadline` (`is_invite_only = false` in `S4`; `S5` extends to invited companies).
+- **Quota & Finality Rules:**
+  - Withdrawing a bid does **not** restore the monthly bid quota slot (prevents spam-bid-and-withdraw gaming).
+  - A withdrawn bid is **final** for that `(event_id, company_id)` pair; the row stays and the company cannot re-bid on the same event.
+  - Cancelling an event via `cancel_event()` atomically transitions active (`submitted` / `shortlisted`) bids to `expired`.
+  - A `submitted` bid whose `valid_until` has passed displays a derived `"Expired"` label in the UI until the `S14` daily cron updates its DB status.
+- **Bid Payload Rules:**
+  - `proposed_amount > 0` (`NUMERIC(12,2)`, max 2 decimals; separate required field — UI auto-fills line-item subtotal until edited).
+  - `cover_letter`: 50–3,000 chars; `package_details`: JSON array of 1–30 items (`{title, description, quantity, unit_price}`, `<= 20,000` chars); `proposed_timeline`: JSON array of 0–15 items (`{title, due_date?, notes}`, `<= 20,000` chars).
+  - `valid_until`: strictly later than `bidding_deadline` and not later than `00:00 Asia/Dhaka` of `event_date` (UI defaults to `min(bidding_deadline + 7 days, 00:00 Asia/Dhaka of event_date)`).
 
 ---
 
@@ -235,7 +243,8 @@ stateDiagram-v2
 - Monthly counters reset automatically at **00:00:00 `Asia/Dhaka` (UTC+6)** on the 1st of every month (naturally handled because `period_month` keys a fresh row for the new month).
 - Unused monthly quotas **do not roll over** to the next month.
 - **What counts toward monthly quota:**
-  - Host: Transitioning an event from `draft` → `published` (`events_posted_count`). Drafts are unlimited.
+  - Host: Transitioning an event from `draft` → `published` (`events_posted_count`). Drafts are capped at 20 concurrent `draft` rows per host (`enforce_events_rules()` trigger); cancelling a `published` event does **not** refund the monthly event quota slot (`ADR-037`).
+  - Published Event Edits (`FR-EVT-006`): While `published`, only `title`, `description`, `venue_name`, `address_line`, and `start_time` may change (`S3`: unconditionally locked on other fields; `S4`: locked on ALL content columns once at least one active `submitted` or `shortlisted` bid exists).
   - Company Bids: Creating a bid (`bids_submitted_count`). Editing or withdrawing does not refund or double-count.
   - Company RFQs: Transitioning an RFQ to `sent` (`rfqs_sent_count`). Draft RFQs do not consume quota.
   - Vendor Quotations: Creating the initial quotation for an RFQ (`quotations_submitted_count`). Revising an existing quotation during negotiation (`rev 2..5`) does **not** consume extra quotation quota.
@@ -246,7 +255,7 @@ stateDiagram-v2
 - **Pre-Contract Contact Masking:**
   - Before `events.status = 'awarded'`, Host email, phone, and exact street address are withheld from Company views.
   - Before `bookings` exists, Vendor/Company phone and email are withheld in RFQ views.
-  - Chat messages and bid/quotation text fields run through a server-side sanitizer before contract award that replaces Bangladeshi mobile regexes (`(?:\+?88)?01[3-9][\s\-]?\d{4}[\s\-]?\d{4}`) and email addresses with `[Contact shared automatically after booking/award]`, setting `messages.is_redacted = true`.
+  - Bid text fields (`cover_letter`, nested strings inside `package_details` and `proposed_timeline`) and pre-award chat messages run through **authoritative database sanitization** (`redact_contact_info(text)` and `redact_jsonb_strings(jsonb)`, mirrored in `src/lib/utils/sanitize.ts`) that normalizes Bengali digits (`০-৯`) and replaces BD mobile regexes (`+88`/`88`, spaces/dashes), email addresses, and `wa.me`/`t.me` links with `[Contact shared automatically after booking/award]`, without redacting BDT prices, dates, or guest counts.
 
 ### 2.3 Two-Track Escrow & Commission Calculation Rules
 PlanKori operates **two independent escrow tracks** (`escrow_track`):

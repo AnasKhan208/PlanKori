@@ -1,0 +1,116 @@
+[
+  {
+    "name": "plain_bd_mobile_017",
+    "input": "Call me at 01711223344 anytime.",
+    "expected": "Call me at [Contact shared automatically after booking/award] anytime.",
+    "expectRedacted": true
+  },
+  {
+    "name": "plain_bd_mobile_018_013_019",
+    "input": "Primary 01819334455, backup 01312345678, office 01999887766",
+    "expected": "Primary [Contact shared automatically after booking/award], backup [Contact shared automatically after booking/award], office [Contact shared automatically after booking/award]",
+    "expectRedacted": true
+  },
+  {
+    "name": "plus_880_compact",
+    "input": "Direct line +8801711223344 for urgent quote.",
+    "expected": "Direct line [Contact shared automatically after booking/award] for urgent quote.",
+    "expectRedacted": true
+  },
+  {
+    "name": "plus_88_spaced",
+    "input": "WhatsApp +88 01711 223344",
+    "expected": "WhatsApp [Contact shared automatically after booking/award]",
+    "expectRedacted": true
+  },
+  {
+    "name": "plus_880_dashed",
+    "input": "Reach +880 1711-223344 or +880-1711-223344",
+    "expected": "Reach [Contact shared automatically after booking/award] or [Contact shared automatically after booking/award]",
+    "expectRedacted": true
+  },
+  {
+    "name": "880_without_plus_dashed",
+    "input": "Hot line:8801912-345678",
+    "expected": "Hot line:[Contact shared automatically after booking/award]",
+    "expectRedacted": true
+  },
+  {
+    "name": "spaced_and_multi_dashed_local",
+    "input": "Numbers 017 1122 3344 and 01711-22-33-44",
+    "expected": "Numbers [Contact shared automatically after booking/award] and [Contact shared automatically after booking/award]",
+    "expectRedacted": true
+  },
+  {
+    "name": "adjacent_comma_separated",
+    "input": "01711223344,01811223344",
+    "expected": "[Contact shared automatically after booking/award],[Contact shared automatically after booking/award]",
+    "expectRedacted": true
+  },
+  {
+    "name": "bengali_digits_plain",
+    "input": "যোগাযোগ করুন ০১৭১১২২৩৩৪৪ নম্বরে।",
+    "expected": "যোগাযোগ করুন [Contact shared automatically after booking/award] নম্বরে।",
+    "expectRedacted": true
+  },
+  {
+    "name": "bengali_digits_prefixed_with_bdt_preserved",
+    "input": "মোট বাজেট ৳ ১২,৫০,০০০ টাকা। যোগাযোগ: +৮৮০ ১৭১১-২২৩৩৪৪ অথবা ০১৮১৯ ৩৩৪৪৫৫",
+    "expected": "মোট বাজেট ৳ ১২,৫০,০০০ টাকা। যোগাযোগ: [Contact shared automatically after booking/award] অথবা [Contact shared automatically after booking/award]",
+    "expectRedacted": true
+  },
+  {
+    "name": "email_standard_and_plus",
+    "input": "Email sales@utsab-events.com.bd or info+bid@gmail.com for details.",
+    "expected": "Email [Contact shared automatically after booking/award] or [Contact shared automatically after booking/award] for details.",
+    "expectRedacted": true
+  },
+  {
+    "name": "whatsapp_wa_me_links",
+    "input": "Chat on https://wa.me/8801711223344 or wa.me/01711223344?text=hello",
+    "expected": "Chat on [Contact shared automatically after booking/award] or [Contact shared automatically after booking/award]",
+    "expectRedacted": true
+  },
+  {
+    "name": "telegram_t_me_links_with_trailing_period",
+    "input": "Reach us at https://t.me/utsab_bd. Also t.me/+8801711223344",
+    "expected": "Reach us at [Contact shared automatically after booking/award]. Also [Contact shared automatically after booking/award]",
+    "expectRedacted": true
+  },
+  {
+    "name": "mixed_phone_email_bengali_cover_letter",
+    "input": "Full Dhaka wedding decor package. Call +88 01711-223344, write planner@dhaka.bd, or call ০১৯১২৩৪৫৬৭৮.",
+    "expected": "Full Dhaka wedding decor package. Call [Contact shared automatically after booking/award], write [Contact shared automatically after booking/award], or call [Contact shared automatically after booking/award].",
+    "expectRedacted": true
+  },
+  {
+    "name": "false_positive_bdt_formatted",
+    "input": "Total package price is ৳ 12,50,000 including VAT and stage setup.",
+    "expected": "Total package price is ৳ 12,50,000 including VAT and stage setup.",
+    "expectRedacted": false
+  },
+  {
+    "name": "false_positive_bdt_plain_digits",
+    "input": "Estimated cost 750000 to 1250000 BDT.",
+    "expected": "Estimated cost 750000 to 1250000 BDT.",
+    "expectRedacted": false
+  },
+  {
+    "name": "false_positive_bdt_bengali_digits",
+    "input": "মোট প্রস্তাবিত মূল্য ৳ ১২,৫০,০০০ টাকা মাত্র।",
+    "expected": "মোট প্রস্তাবিত মূল্য ৳ ১২,৫০,০০০ টাকা মাত্র।",
+    "expectRedacted": false
+  },
+  {
+    "name": "false_positive_dates_and_guests",
+    "input": "Event date: 2027-01-15 for 450 guests. Setup 01-05-2027, 12 tables, 30 days.",
+    "expected": "Event date: 2027-01-15 for 450 guests. Setup 01-05-2027, 12 tables, 30 days.",
+    "expectRedacted": false
+  },
+  {
+    "name": "false_positive_invalid_prefix_and_long_numbers",
+    "input": "Ref #20270171, code 01211223344, serial 1017112233445, অতিথি ৪৫০ জন, তারিখ ২০২৭-০১-১৫",
+    "expected": "Ref #20270171, code 01211223344, serial 1017112233445, অতিথি ৪৫০ জন, তারিখ ২০২৭-০১-১৫",
+    "expectRedacted": false
+  }
+]

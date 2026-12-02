@@ -1,40 +1,211 @@
-import { getTranslations } from 'next-intl/server';
+import type { Metadata } from 'next';
+import {
+  BriefcaseIcon,
+  FolderKanbanIcon,
+  GaugeIcon,
+  GavelIcon,
+  ShieldCheckIcon,
+} from 'lucide-react';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { requireRoleProfile } from '@/features/auth/queries';
+import { CompanyDashboardQuotaSection } from '@/features/bidding/components/CompanyDashboardQuotaSection';
+import { JobCard } from '@/features/bidding/components/JobCard';
+import { VerificationRequiredCard } from '@/features/bidding/components/VerificationRequiredCard';
+import { getCompanyDashboardData } from '@/features/bidding/queries';
 import { getCompanyVerificationSummary } from '@/features/profiles/queries';
-import { RoleDashboardPlaceholder } from '@/components/layout/RoleDashboardPlaceholder';
+import { Link } from '@/i18n/navigation';
+import { toBengaliDigits } from '@/lib/utils/currency';
+import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
 import { VerificationStatusBanner } from '@/components/shared/VerificationStatusBanner';
+import { buttonVariants } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { cn } from '@/lib/utils';
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('bidding.dashboard');
+  return { title: t('metaTitle') };
+}
 
 export default async function CompanyDashboardPage() {
   const session = await requireRoleProfile('company');
-  const [summary, tNav] = await Promise.all([
+  const [locale, t, summary, data] = await Promise.all([
+    getLocale(),
+    getTranslations('bidding.dashboard'),
     getCompanyVerificationSummary(session.userId),
-    getTranslations('dashboard.nav'),
+    getCompanyDashboardData(session.userId),
   ]);
 
+  const fmtNum = (n: number) =>
+    locale === 'bn' ? toBengaliDigits(String(n)) : String(n);
+
+  const isVerified = data.context?.verificationStatus === 'verified';
+  const bidsLimit = data.quota.activePlan.maxBidsPerMonth;
+  const bidsUsedText =
+    bidsLimit === null
+      ? `${fmtNum(data.quota.bidsSubmittedCount)} / ${t('unlimitedShort')}`
+      : `${fmtNum(data.quota.bidsSubmittedCount)} / ${fmtNum(bidsLimit)}`;
+
   return (
-    <RoleDashboardPlaceholder
-      session={session}
-      banner={
-        summary ? (
-          <VerificationStatusBanner
-            role="company"
-            status={summary.verificationStatus}
-            rejectionReason={summary.rejectionReason}
-          />
-        ) : undefined
-      }
-      quickLinks={[
-        {
-          href: '/company/profile',
-          label: tNav('companyProfile'),
-          variant: 'default',
-        },
-        {
-          href: '/company/verification',
-          label: tNav('verification'),
-          variant: 'outline',
-        },
-      ]}
-    />
+    <div className="space-y-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
+            {t('welcomeTitle', { name: session.fullName })}
+          </h1>
+          <p className="text-sm text-muted-foreground">{t('subtitle')}</p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/company/jobs"
+            className={cn(
+              buttonVariants({ variant: 'default' }),
+              'min-h-11 w-full gap-2 px-4 text-sm font-semibold sm:w-auto'
+            )}
+          >
+            <BriefcaseIcon className="size-4" />
+            <span>{t('browseJobsCta')}</span>
+          </Link>
+          <Link
+            href="/company/bids"
+            className={cn(
+              buttonVariants({ variant: 'outline' }),
+              'min-h-11 w-full gap-2 px-4 text-sm font-semibold sm:w-auto'
+            )}
+          >
+            <GavelIcon className="size-4" />
+            <span>{t('myBidsCta')}</span>
+          </Link>
+        </div>
+      </div>
+
+      {summary && (
+        <VerificationStatusBanner
+          role="company"
+          status={summary.verificationStatus}
+          rejectionReason={summary.rejectionReason}
+        />
+      )}
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Card className="border-border bg-card shadow-xs">
+          <CardHeader className="pb-2">
+            <CardDescription className="flex items-center justify-between text-xs font-semibold">
+              <span>{t('kpiBidsUsedLabel')}</span>
+              <GaugeIcon className="size-4 text-primary" />
+            </CardDescription>
+            <CardTitle className="font-mono text-2xl font-extrabold text-foreground">
+              {bidsUsedText}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0 text-xs text-muted-foreground">
+            {t('kpiBidsUsedHint')}
+          </CardContent>
+        </Card>
+
+        <Card className="border-border bg-card shadow-xs">
+          <CardHeader className="pb-2">
+            <CardDescription className="flex items-center justify-between text-xs font-semibold">
+              <span>{t('kpiActiveBidsLabel')}</span>
+              <GavelIcon className="size-4 text-primary" />
+            </CardDescription>
+            <CardTitle className="font-mono text-2xl font-extrabold text-foreground">
+              {fmtNum(data.activeBidsCount)}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0 text-xs text-muted-foreground">
+            {t('kpiActiveBidsHint')}
+          </CardContent>
+        </Card>
+
+        <Card className="border-border bg-card shadow-xs">
+          <CardHeader className="pb-2">
+            <CardDescription className="flex items-center justify-between text-xs font-semibold">
+              <span>{t('kpiAwardedLabel')}</span>
+              <FolderKanbanIcon className="size-4 text-marigold" />
+            </CardDescription>
+            <CardTitle className="font-mono text-2xl font-extrabold text-foreground">
+              {fmtNum(0)}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0 text-xs text-muted-foreground">
+            {t('kpiAwardedHint')}
+          </CardContent>
+        </Card>
+
+        <Card className="border-border bg-card shadow-xs">
+          <CardHeader className="pb-2">
+            <CardDescription className="flex items-center justify-between text-xs font-semibold">
+              <span>{t('kpiPayoutsLabel')}</span>
+              <ShieldCheckIcon className="size-4 text-emerald-600" />
+            </CardDescription>
+            <CardTitle className="text-2xl font-extrabold text-foreground">
+              <CurrencyDisplay amount={0} />
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0 text-xs text-muted-foreground">
+            {t('kpiPayoutsHint')}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Monthly Bid Quota Meter */}
+      <CompanyDashboardQuotaSection quota={data.quota} />
+
+      {/* Newest Matching Open Jobs */}
+      {!isVerified && data.context ? (
+        <VerificationRequiredCard
+          status={data.context.verificationStatus}
+          rejectionReason={data.context.rejectionReason}
+        />
+      ) : (
+        <Card className="border-border bg-card shadow-xs">
+          <CardHeader className="flex flex-row items-center justify-between gap-2">
+            <CardTitle className="text-base font-bold sm:text-lg">
+              {t('recentJobsTitle')}
+            </CardTitle>
+            <Link
+              href="/company/jobs"
+              className={cn(
+                buttonVariants({ variant: 'ghost', size: 'sm' }),
+                'min-h-11 px-3 text-xs font-semibold text-primary sm:text-sm'
+              )}
+            >
+              {t('viewAllJobsCta')}
+            </Link>
+          </CardHeader>
+          <CardContent>
+            {data.newestMatchingJobs.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-muted/20 p-8 text-center">
+                <div className="flex size-11 items-center justify-center rounded-full bg-primary/10 text-primary">
+                  <BriefcaseIcon className="size-5" />
+                </div>
+                <div className="space-y-1">
+                  <h2 className="text-base font-bold text-foreground">
+                    {t('recentJobsEmptyTitle')}
+                  </h2>
+                  <p className="max-w-md text-xs text-muted-foreground sm:text-sm">
+                    {t('recentJobsEmptyBody')}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2">
+                {data.newestMatchingJobs.map((job) => (
+                  <JobCard key={job.id} job={job} />
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+    </div>
   );
 }

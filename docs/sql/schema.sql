@@ -418,9 +418,17 @@ CREATE TABLE public.bids (
   event_id uuid NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
   company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
   proposed_amount numeric(12, 2) NOT NULL CHECK (proposed_amount > 0),
-  cover_letter text NOT NULL,
-  package_details jsonb NOT NULL DEFAULT '[]'::jsonb,
-  proposed_timeline jsonb NOT NULL DEFAULT '[]'::jsonb,
+  cover_letter text NOT NULL CHECK (char_length(cover_letter) BETWEEN 50 AND 3000),
+  package_details jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (
+    jsonb_typeof(package_details) = 'array'
+    AND jsonb_array_length(package_details) BETWEEN 1 AND 30
+    AND char_length(package_details::text) <= 20000
+  ),
+  proposed_timeline jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (
+    jsonb_typeof(proposed_timeline) = 'array'
+    AND jsonb_array_length(proposed_timeline) BETWEEN 0 AND 15
+    AND char_length(proposed_timeline::text) <= 20000
+  ),
   valid_until timestamptz NOT NULL,
   status public.bid_status NOT NULL DEFAULT 'submitted',
   host_notes text,
@@ -817,6 +825,7 @@ CREATE INDEX idx_events_host ON public.events (host_id, created_at DESC) WHERE d
 CREATE INDEX idx_events_title_trgm ON public.events USING gin (title gin_trgm_ops);
 
 CREATE INDEX idx_bids_event ON public.bids (event_id, status);
+CREATE INDEX idx_bids_company_status ON public.bids (company_id, status);
 CREATE INDEX idx_bids_company ON public.bids (company_id, created_at DESC);
 
 CREATE INDEX idx_vendor_services_active ON public.vendor_services (vendor_id, category_id, base_price) WHERE is_active = true AND deleted_at IS NULL;
@@ -994,7 +1003,9 @@ CREATE TRIGGER trg_reviews_refresh_ratings
   AFTER INSERT OR UPDATE OR DELETE ON public.reviews
   FOR EACH ROW EXECUTE FUNCTION public.refresh_entity_ratings();
 
--- 6.3 Atomic Monthly Quota Consumption RPC (Asia/Dhaka month anchor)
+-- 6.3 Atomic Monthly Quota Consumption RPC (Asia/Dhaka month anchor, ADR-035)
+-- Revoked from PUBLIC, anon, and authenticated; executed strictly by service_role
+-- or internally by SECURITY DEFINER lifecycle RPCs (e.g. publish_event).
 CREATE OR REPLACE FUNCTION public.consume_monthly_quota(
   p_user_id uuid,
   p_quota_type text
@@ -1009,13 +1020,28 @@ DECLARE
   v_limit int;
   v_updated_id uuid;
 BEGIN
+  IF p_user_id IS NULL THEN
+    RAISE EXCEPTION 'VALIDATION_ERROR: p_user_id is required' USING ERRCODE = '22023';
+  END IF;
+
+  IF auth.uid() IS NOT NULL AND auth.uid() <> p_user_id THEN
+    RAISE EXCEPTION 'FORBIDDEN: Cannot consume monthly quota for another user'
+      USING ERRCODE = '42501';
+  END IF;
+
   IF p_quota_type NOT IN ('event', 'bid', 'rfq', 'quotation') THEN
-    RAISE EXCEPTION 'Invalid quota type: %', p_quota_type;
+    RAISE EXCEPTION 'VALIDATION_ERROR: Invalid quota type: %', p_quota_type
+      USING ERRCODE = '22023';
   END IF;
 
   INSERT INTO public.subscription_usage (subscriber_id, period_month)
   VALUES (p_user_id, v_month)
   ON CONFLICT (subscriber_id, period_month) DO NOTHING;
+
+  PERFORM 1
+  FROM public.subscription_usage
+  WHERE subscriber_id = p_user_id AND period_month = v_month
+  FOR UPDATE;
 
   SELECT
     CASE p_quota_type
@@ -1076,6 +1102,9 @@ BEGIN
   RETURN v_updated_id IS NOT NULL;
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.consume_monthly_quota(uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.consume_monthly_quota(uuid, text) TO service_role;
 
 -- 6.4 Zero-Cost Postgres Rate Limiter RPC
 CREATE OR REPLACE FUNCTION public.check_rate_limit(
@@ -1157,6 +1186,23 @@ GRANT SELECT ON public.public_vendors TO anon, authenticated, service_role;
 -- Full definitions maintained in supabase/migrations/0002_s02_profiles_kyc.sql:
 --   public.submit_verification_for_review() RETURNS public.verification_status
 --   public.admin_review_verification(p_target_type text, p_target_id uuid, p_decision text, p_reason text) RETURNS public.verification_status
+
+-- 6.7 Event Lifecycle RPCs & Integrity Triggers (ADR-035, ADR-037)
+-- Full definitions maintained in supabase/migrations/0003_s03_events.sql (updated in 0004_s04_bids.sql):
+--   public.publish_event(p_event_id uuid) RETURNS public.event_status
+--   public.close_event_bidding(p_event_id uuid) RETURNS public.event_status
+--   public.cancel_event(p_event_id uuid, p_reason text) RETURNS public.event_status
+--   public.set_event_invite_only(p_event_id uuid, p_value boolean) RETURNS boolean
+--   public.enforce_events_rules() / public.enforce_event_attachments_rules()
+
+-- 6.8 Company Bidding RPCs, Authoritative Sanitization & Masked Views (ADR-039..ADR-042)
+-- Full definitions maintained in supabase/migrations/0004_s04_bids.sql:
+--   public.redact_contact_info(p_input text) RETURNS text
+--   public.redact_jsonb_strings(p_input jsonb) RETURNS jsonb
+--   public.submit_bid(...) RETURNS uuid
+--   public.update_bid(...) RETURNS uuid
+--   public.withdraw_bid(p_bid_id uuid) RETURNS public.bid_status
+--   Views: public.company_open_events, public.company_bidded_events
 
 -- ============================================================================
 -- 7. IDEMPOTENT CATALOG SEED DATA (Plans + Bangladeshi Event & Vendor Categories)

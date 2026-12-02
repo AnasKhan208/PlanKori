@@ -95,12 +95,13 @@ PlanKori uses a **Hybrid SaaS Subscription + Tiered Escrow Commission** model ta
 ### 5.1 Enforcement Layers
 1. **Shared Quota Loader (`src/features/subscriptions/queries.ts`):**
    - Server utility `getActiveSubscriptionWithUsage(userId)` fetches the user's active `subscriptions JOIN subscription_plans` row (falling back cleanly to the role's `'free'` plan if missing) and current month's `subscription_usage` row (`Asia/Dhaka` month start).
-2. **Atomic Quota Assertion & Increment (`assertAndConsumeQuota()` + Postgres RPC):**
-   - Inside Server Actions (`publishEvent`, `submitBid`, `sendRfq`, `submitQuotation`), execute an atomic PostgreSQL transaction/RPC (`consume_monthly_quota(p_user_id, p_quota_type)`) that:
-     - Reads the user's active `subscription_plans` limit (`max_events_per_month`, `max_bids_per_month`, `max_rfqs_per_month`, `max_quotations_per_month`).
+2. **Atomic Quota Assertion & Increment (Single-RPC Transactional Pattern — `ADR-035`):**
+   - `consume_monthly_quota(p_user_id, p_quota_type)` has `EXECUTE` revoked from `PUBLIC`, `anon`, and `authenticated` and granted solely to `service_role`, plus an internal guard rejecting `auth.uid() IS NOT NULL AND auth.uid() <> p_user_id`.
+   - Clients and Server Actions never call `consume_monthly_quota()` directly. Instead, each Server Action (`publishEvent`, `submitBid`, `sendRfq`, `submitQuotation`) calls **one** `SECURITY DEFINER` lifecycle RPC (e.g. `publish_event(p_event_id)`) that validates ownership, state, rules, and plan gating with row locks (`SELECT ... FOR UPDATE`), calls `consume_monthly_quota(v_uid, ...)` internally in the same transaction, and writes the state transition atomically:
+     - Locks `subscription_usage` for `(p_user_id, v_month)` and reads the user's active `subscription_plans` limit (`max_events_per_month`, `max_bids_per_month`, `max_rfqs_per_month`, `max_quotations_per_month`).
      - If limit is `NULL` (Unlimited), increments `subscription_usage` and returns `TRUE`.
      - Otherwise executes `UPDATE subscription_usage SET <col> = <col> + 1 WHERE subscriber_id = p_user_id AND period_month = v_month AND <col> < v_limit RETURNING id` (with `INSERT ... ON CONFLICT DO NOTHING` first).
-     - If 0 rows updated → raises/returns `QUOTA_EXCEEDED`, preventing race-condition double-clicks from bypassing monthly caps!
+     - If 0 rows updated → raises `QUOTA_EXCEEDED`, preventing race-condition double-clicks or parallel calls from bypassing monthly caps!
 3. **Boolean & Count Gates:**
    - **Invite-only Events:** `publishEvent` / `createEvent` checks `plan.tier IN ('basic', 'premium')` when `is_invite_only = true`.
    - **Active Vendor Services:** `toggleVendorServiceActive` counts `SELECT count(*) FROM vendor_services WHERE vendor_id = ... AND is_active = true AND deleted_at IS NULL` inside the Server Action / DB trigger before allowing activation.

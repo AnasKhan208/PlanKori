@@ -7,7 +7,7 @@ import {
 } from '@/lib/constants/bd-locations';
 import type { DocumentType } from '@/lib/supabase/database.types';
 import {
-  S2_PRIVATE_DOC_BUCKETS,
+  PRIVATE_DOC_BUCKETS,
   VERIFICATION_DOC_ALLOWED_MIME_TYPES,
   VERIFICATION_DOC_MAX_BYTES,
 } from '@/lib/utils/storage-safety';
@@ -418,7 +418,7 @@ export const submitVerificationDocumentSchema = z.object({
 });
 
 export const getPrivateDocumentSignedUrlSchema = z.object({
-  bucket: z.enum(S2_PRIVATE_DOC_BUCKETS),
+  bucket: z.enum(PRIVATE_DOC_BUCKETS),
   filePath: z.string().trim().min(5).max(300),
 });
 
