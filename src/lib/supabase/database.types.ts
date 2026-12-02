@@ -51,8 +51,28 @@ export type BidStatus =
   | 'withdrawn'
   | 'expired';
 
+export type InvitationStatus =
+  | 'pending'
+  | 'viewed'
+  | 'responded'
+  | 'declined'
+  | 'expired';
+
+export type EscrowTrack = 'host_to_company' | 'company_to_vendor';
+
+export type MilestoneType = 'advance' | 'milestone' | 'final';
+
+export type MilestoneStatus =
+  | 'pending'
+  | 'funded'
+  | 'release_requested'
+  | 'approved_for_release'
+  | 'released'
+  | 'disputed'
+  | 'refunded';
+
 /**
- * Hand-maintained Supabase Database type covering Slices S1–S4 objects.
+ * Hand-maintained Supabase Database type covering Slices S1–S5 objects.
  * Can be regenerated via `supabase gen types typescript --project-id <ref>` against hosted DB.
  */
 export type Database = {
@@ -488,6 +508,7 @@ export type Database = {
           price_monthly_bdt: number;
           price_annual_bdt: number;
           max_events_per_month: number | null;
+          max_invites_per_event: number | null;
           max_bids_per_month: number | null;
           max_rfqs_per_month: number | null;
           max_quotations_per_month: number | null;
@@ -512,6 +533,7 @@ export type Database = {
           price_monthly_bdt: number;
           price_annual_bdt: number;
           max_events_per_month?: number | null;
+          max_invites_per_event?: number | null;
           max_bids_per_month?: number | null;
           max_rfqs_per_month?: number | null;
           max_quotations_per_month?: number | null;
@@ -536,6 +558,7 @@ export type Database = {
           price_monthly_bdt?: number;
           price_annual_bdt?: number;
           max_events_per_month?: number | null;
+          max_invites_per_event?: number | null;
           max_bids_per_month?: number | null;
           max_rfqs_per_month?: number | null;
           max_quotations_per_month?: number | null;
@@ -942,6 +965,177 @@ export type Database = {
           },
         ];
       };
+      event_invitations: {
+        Row: {
+          id: string;
+          event_id: string;
+          company_id: string;
+          invited_by: string;
+          message: string | null;
+          status: InvitationStatus;
+          decline_reason: string | null;
+          responded_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          event_id: string;
+          company_id: string;
+          invited_by: string;
+          message?: string | null;
+          status?: InvitationStatus;
+          decline_reason?: string | null;
+          responded_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          event_id?: string;
+          company_id?: string;
+          invited_by?: string;
+          message?: string | null;
+          status?: InvitationStatus;
+          decline_reason?: string | null;
+          responded_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'event_invitations_event_id_fkey';
+            columns: ['event_id'];
+            isOneToOne: false;
+            referencedRelation: 'events';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'event_invitations_company_id_fkey';
+            columns: ['company_id'];
+            isOneToOne: false;
+            referencedRelation: 'companies';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'event_invitations_invited_by_fkey';
+            columns: ['invited_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      escrow_milestones: {
+        Row: {
+          id: string;
+          track: EscrowTrack;
+          event_id: string;
+          bid_id: string | null;
+          booking_id: string | null;
+          payer_id: string;
+          payee_id: string;
+          milestone_type: MilestoneType;
+          title: string;
+          sequence_order: number;
+          percentage: number;
+          gross_amount: number;
+          commission_rate_pct: number;
+          commission_amount: number;
+          net_payout_amount: number;
+          due_date: string;
+          status: MilestoneStatus;
+          funded_at: string | null;
+          release_requested_at: string | null;
+          release_note: string | null;
+          released_at: string | null;
+          refunded_amount: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          track: EscrowTrack;
+          event_id: string;
+          bid_id?: string | null;
+          booking_id?: string | null;
+          payer_id: string;
+          payee_id: string;
+          milestone_type: MilestoneType;
+          title: string;
+          sequence_order: number;
+          percentage: number;
+          gross_amount: number;
+          commission_rate_pct: number;
+          commission_amount: number;
+          net_payout_amount: number;
+          due_date: string;
+          status?: MilestoneStatus;
+          funded_at?: string | null;
+          release_requested_at?: string | null;
+          release_note?: string | null;
+          released_at?: string | null;
+          refunded_amount?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          track?: EscrowTrack;
+          event_id?: string;
+          bid_id?: string | null;
+          booking_id?: string | null;
+          payer_id?: string;
+          payee_id?: string;
+          milestone_type?: MilestoneType;
+          title?: string;
+          sequence_order?: number;
+          percentage?: number;
+          gross_amount?: number;
+          commission_rate_pct?: number;
+          commission_amount?: number;
+          net_payout_amount?: number;
+          due_date?: string;
+          status?: MilestoneStatus;
+          funded_at?: string | null;
+          release_requested_at?: string | null;
+          release_note?: string | null;
+          released_at?: string | null;
+          refunded_amount?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'escrow_milestones_event_id_fkey';
+            columns: ['event_id'];
+            isOneToOne: false;
+            referencedRelation: 'events';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'escrow_milestones_bid_id_fkey';
+            columns: ['bid_id'];
+            isOneToOne: false;
+            referencedRelation: 'bids';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'escrow_milestones_payer_id_fkey';
+            columns: ['payer_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'escrow_milestones_payee_id_fkey';
+            columns: ['payee_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
     };
     Views: {
       company_open_events: {
@@ -961,6 +1155,10 @@ export type Database = {
           budget_max: number;
           bidding_deadline: string;
           created_at: string;
+          is_invite_only: boolean;
+          is_invited: boolean;
+          invitation_status: InvitationStatus | null;
+          invitation_message: string | null;
         };
         Relationships: [
           {
@@ -1165,6 +1363,83 @@ export type Database = {
         };
         Returns: BidStatus;
       };
+      is_company_invited_to_event: {
+        Args: {
+          p_event_id: string;
+        };
+        Returns: boolean;
+      };
+      calculate_milestone_schedule: {
+        Args: {
+          p_total: number;
+          p_commission_rate_pct: number;
+          p_event_date: string;
+          p_event_end_date?: string | null;
+          p_award_date?: string | null;
+        };
+        Returns: Array<{
+          sequence_order: number;
+          milestone_type: MilestoneType;
+          title: string;
+          percentage: number;
+          gross_amount: number;
+          commission_rate_pct: number;
+          commission_amount: number;
+          net_payout_amount: number;
+          due_date: string;
+        }>;
+      };
+      invite_company_to_event: {
+        Args: {
+          p_event_id: string;
+          p_company_id: string;
+          p_message?: string | null;
+        };
+        Returns: string;
+      };
+      mark_invitation_viewed: {
+        Args: {
+          p_event_id: string;
+        };
+        Returns: InvitationStatus;
+      };
+      decline_invitation: {
+        Args: {
+          p_event_id: string;
+          p_reason?: string | null;
+        };
+        Returns: InvitationStatus;
+      };
+      save_bid_host_notes: {
+        Args: {
+          p_bid_id: string;
+          p_notes: string;
+        };
+        Returns: string;
+      };
+      get_event_bid_notes: {
+        Args: {
+          p_event_id: string;
+        };
+        Returns: Array<{
+          bid_id: string;
+          host_notes: string | null;
+        }>;
+      };
+      shortlist_or_reject_bid: {
+        Args: {
+          p_bid_id: string;
+          p_decision: string;
+        };
+        Returns: BidStatus;
+      };
+      award_event_to_bid: {
+        Args: {
+          p_event_id: string;
+          p_bid_id: string;
+        };
+        Returns: Json;
+      };
     };
     Enums: {
       user_role: UserRole;
@@ -1175,6 +1450,10 @@ export type Database = {
       document_type: DocumentType;
       event_status: EventStatus;
       bid_status: BidStatus;
+      invitation_status: InvitationStatus;
+      escrow_track: EscrowTrack;
+      milestone_type: MilestoneType;
+      milestone_status: MilestoneStatus;
     };
     CompositeTypes: {
       [_ in never]: never;

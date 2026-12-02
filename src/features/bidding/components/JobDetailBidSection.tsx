@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { BidForm } from '@/features/bidding/components/BidForm';
 import { BidSummaryCard } from '@/features/bidding/components/BidSummaryCard';
 import { CompanyUpgradeDialog } from '@/features/bidding/components/CompanyUpgradeDialog';
+import { InvitationBanner } from '@/features/bidding/components/InvitationBanner';
 import type {
   CompanyBidItem,
   CompanyJobDetail,
@@ -34,6 +35,9 @@ export function JobDetailBidSection({
   const t = useTranslations('bidding.detail');
   const [isEditing, setIsEditing] = useState(initialEditing);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [hasDeclinedInvite, setHasDeclinedInvite] = useState(
+    detail.job.invitationStatus === 'declined'
+  );
 
   const planName =
     locale === 'bn' ? quota.activePlan.nameBn : quota.activePlan.nameEn;
@@ -44,6 +48,17 @@ export function JobDetailBidSection({
 
   const bid: CompanyBidItem | null = detail.myBid;
 
+  const invitationBanner =
+    detail.job.isInvited && detail.job.invitationStatus ? (
+      <InvitationBanner
+        eventId={detail.job.id}
+        initialStatus={detail.job.invitationStatus}
+        message={detail.job.invitationMessage}
+        hasBid={Boolean(bid)}
+        onDeclined={() => setHasDeclinedInvite(true)}
+      />
+    ) : null;
+
   if (bid) {
     const canEdit = canCompanyEditBid(
       bid.status,
@@ -53,44 +68,59 @@ export function JobDetailBidSection({
 
     if (isEditing && canEdit) {
       return (
-        <BidForm
-          mode="edit"
-          eventId={detail.job.id}
-          eventDate={detail.job.eventDate}
-          biddingDeadline={detail.job.biddingDeadline}
-          budgetMin={detail.job.budgetMin}
-          budgetMax={detail.job.budgetMax}
-          quota={quota}
-          initialBid={bid}
-          onCancelEdit={() => setIsEditing(false)}
-          onSaved={() => setIsEditing(false)}
-        />
+        <div className="space-y-4">
+          {invitationBanner}
+          <BidForm
+            mode="edit"
+            eventId={detail.job.id}
+            eventDate={detail.job.eventDate}
+            biddingDeadline={detail.job.biddingDeadline}
+            budgetMin={detail.job.budgetMin}
+            budgetMax={detail.job.budgetMax}
+            quota={quota}
+            initialBid={bid}
+            onCancelEdit={() => setIsEditing(false)}
+            onSaved={() => setIsEditing(false)}
+          />
+        </div>
       );
     }
 
     return (
-      <BidSummaryCard
-        bid={bid}
-        eventTitle={detail.job.title}
-        eventStatus={detail.job.status}
-        biddingDeadline={detail.job.biddingDeadline}
-        onEditClick={canEdit ? () => setIsEditing(true) : undefined}
-      />
+      <div className="space-y-4">
+        {invitationBanner}
+        <BidSummaryCard
+          bid={bid}
+          eventTitle={detail.job.title}
+          eventStatus={detail.job.status}
+          biddingDeadline={detail.job.biddingDeadline}
+          onEditClick={canEdit ? () => setIsEditing(true) : undefined}
+        />
+      </div>
     );
+  }
+
+  if (hasDeclinedInvite && detail.job.isInviteOnly) {
+    return <div className="space-y-4">{invitationBanner}</div>;
   }
 
   if (!detail.isOpenForBidding) {
     return (
-      <Alert>
-        <ClockIcon className="size-4 text-marigold" />
-        <AlertTitle>{t('biddingClosedTitle')}</AlertTitle>
-        <AlertDescription>{t('biddingClosedBody')}</AlertDescription>
-      </Alert>
+      <div className="space-y-4">
+        {invitationBanner}
+        <Alert>
+          <ClockIcon className="size-4 text-marigold" />
+          <AlertTitle>{t('biddingClosedTitle')}</AlertTitle>
+          <AlertDescription>{t('biddingClosedBody')}</AlertDescription>
+        </Alert>
+      </div>
     );
   }
 
   return (
     <div className="space-y-4">
+      {invitationBanner}
+
       <QuotaUsageMeter
         planName={planName}
         used={quota.bidsSubmittedCount}

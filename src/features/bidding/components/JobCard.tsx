@@ -5,6 +5,8 @@ import {
   CalendarDaysIcon,
   CheckCircle2Icon,
   ClockIcon,
+  LockIcon,
+  MailIcon,
   MapPinIcon,
   UsersIcon,
 } from 'lucide-react';
@@ -60,16 +62,34 @@ export function JobCard({ job }: JobCardProps) {
           <span className="text-xs font-semibold text-primary">
             {categoryLabel}
           </span>
-          {job.existingBid && (
-            <Badge
-              variant="success"
-              className="gap-1"
-              data-testid="bid-placed-badge"
-            >
-              <CheckCircle2Icon className="size-3" />
-              <span>{t('bidPlacedBadge')}</span>
-            </Badge>
-          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {job.isInvited && (
+              <Badge
+                variant="warning"
+                className="gap-1"
+                data-testid="job-invited-badge"
+              >
+                <MailIcon className="size-3" />
+                <span>{t('invitedBadge')}</span>
+              </Badge>
+            )}
+            {job.isInviteOnly && (
+              <Badge variant="outline" className="gap-1">
+                <LockIcon className="size-3" />
+                <span>{t('inviteOnlyBadge')}</span>
+              </Badge>
+            )}
+            {job.existingBid && (
+              <Badge
+                variant="success"
+                className="gap-1"
+                data-testid="bid-placed-badge"
+              >
+                <CheckCircle2Icon className="size-3" />
+                <span>{t('bidPlacedBadge')}</span>
+              </Badge>
+            )}
+          </div>
         </div>
         <CardTitle className="line-clamp-2 text-lg font-bold text-foreground">
           {job.title}
@@ -80,6 +100,17 @@ export function JobCard({ job }: JobCardProps) {
         <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
           {job.description}
         </p>
+
+        {job.isInvited && job.invitationMessage && (
+          <div className="rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-xs">
+            <p className="font-semibold text-primary">
+              {t('invitationMessageLabel')}
+            </p>
+            <p className="mt-0.5 line-clamp-2 text-foreground/90">
+              “{job.invitationMessage}”
+            </p>
+          </div>
+        )}
 
         <div className="grid gap-2 text-muted-foreground">
           <div className="flex items-center gap-2">

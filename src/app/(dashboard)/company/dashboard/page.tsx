@@ -4,6 +4,7 @@ import {
   FolderKanbanIcon,
   GaugeIcon,
   GavelIcon,
+  MailIcon,
   ShieldCheckIcon,
 } from 'lucide-react';
 import { getLocale, getTranslations } from 'next-intl/server';
@@ -94,7 +95,7 @@ export default async function CompanyDashboardPage() {
       )}
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <Card className="border-border bg-card shadow-xs">
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center justify-between text-xs font-semibold">
@@ -125,6 +126,27 @@ export default async function CompanyDashboardPage() {
           </CardContent>
         </Card>
 
+        <Link
+          href="/company/jobs?tab=invited"
+          data-testid="company-invitations-kpi-card"
+          className="block rounded-xl focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <Card className="h-full border-border bg-card shadow-xs transition-colors hover:border-primary/40">
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center justify-between text-xs font-semibold">
+                <span>{t('kpiInvitationsLabel')}</span>
+                <MailIcon className="size-4 text-marigold" />
+              </CardDescription>
+              <CardTitle className="font-mono text-2xl font-extrabold text-foreground">
+                {fmtNum(data.openInvitationsCount)}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-0 text-xs text-muted-foreground">
+              {t('kpiInvitationsHint')}
+            </CardContent>
+          </Card>
+        </Link>
+
         <Card className="border-border bg-card shadow-xs">
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center justify-between text-xs font-semibold">
@@ -132,7 +154,7 @@ export default async function CompanyDashboardPage() {
               <FolderKanbanIcon className="size-4 text-marigold" />
             </CardDescription>
             <CardTitle className="font-mono text-2xl font-extrabold text-foreground">
-              {fmtNum(0)}
+              {fmtNum(data.awardedBidsCount)}
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-0 text-xs text-muted-foreground">

@@ -91,16 +91,16 @@ flowchart TD
 ---
 
 ### Slice 5 (`S5`): Host Bid Comparison, Direct Invites & Event Award
-- **1. Goal:** Enable Hosts to invite verified companies directly, compare bids side-by-side, shortlist candidates, and award 1 winning company.
-- **2. Scope:** Direct invitation picker (plan limit `3`/`10`/Unlimited), `is_invite_only` enforcement (S5 must extend `public.company_open_events` and `public.submit_bid` to allow invited verified companies on `is_invite_only = true` events), side-by-side comparison drawer, private `host_notes` (`SECURITY DEFINER` RPCs per `ADR-039`), atomic award workflow (creating placeholder `host_to_company` schedule structure finalized in `S11`).
-- **3. Database Changes:** `0005_s05_invitations_award.sql` — `invitation_status`, `event_invitations`, helper `is_company_invited_to_event()`.
-- **4. Pages / Routes:** `/host/events/[id]/bids`, update `/host/events/[id]` & `/company/jobs` (Invited tab).
-- **5. Server Logic:** `inviteCompanyToEvent`, `shortlistOrRejectBid`, `saveBidHostNotes`, `awardEventToBid` (atomic bid accept + reject others + event `awarded`).
-- **6. RLS & Storage Changes:** Enable RLS on `event_invitations`; update `events_select` & `bids_insert_verified_company` for `is_invite_only` events.
-- **7. Acceptance Criteria:** Invite-only event hidden from uninvited companies; awarding atomically marks 1 bid `accepted`, others `rejected`, and sets `events.status = 'awarded'`.
-- **8. Test Checklist:** Integration test for `awardEventToBid` atomicity & invite limit enforcement; verify `host_notes` stripped from Company queries.
+- **1. Goal:** Enable Hosts to invite verified companies directly, compare bids side-by-side, shortlist candidates, and award 1 winning company with an atomic Track 1 `escrow_milestones` schedule.
+- **2. Scope:** Direct invitation picker (`subscription_plans.max_invites_per_event`: `3`/`10`/Unlimited), `is_invite_only` enforcement via `public.company_open_events` and `public.submit_bid` (plus `mark_invitation_viewed` and `decline_invitation`), side-by-side comparison drawer, private `host_notes` (`save_bid_host_notes` / `get_event_bid_notes` per `ADR-039`), shortlist/reject, and atomic `award_event_to_bid` generating the 30/40/30 `escrow_milestones` rows (read-only UI in S5; state changes & payments in S11; notifications in S10; chat creation/backfill in S9).
+- **3. Database Changes:** `0005_s05_invitations_award.sql` — `subscription_plans.max_invites_per_event`, `invitation_status`, `event_invitations` (incl. `decline_reason`), `escrow_track`, `milestone_type`, `milestone_status`, `escrow_milestones` (plain nullable `booking_id` until S8, partial unique `(bid_id, sequence_order) WHERE track = 'host_to_company'`), and S5 `SECURITY DEFINER` RPCs (`ADR-043`–`ADR-046`).
+- **4. Pages / Routes:** `/host/events/[id]/bids`, update `/host/events/[id]`, `/host/dashboard`, `/company/jobs` (Invited tab), `/company/jobs/[eventId]`, `/company/bids`, `/company/dashboard`.
+- **5. Server Logic:** `inviteCompanyToEvent`, `searchInvitableCompaniesAction`, `shortlistOrRejectBid`, `saveBidHostNotes`, `awardEventToBid`, `declineInvitation`, internal `markInvitationViewed`.
+- **6. RLS & Storage Changes:** Enable RLS on `event_invitations` and `escrow_milestones`; SELECT-only client grants on both (`REVOKE ALL`, `GRANT SELECT TO authenticated`, no client write policies per `ADR-043`); update `company_open_events` view (existing S4 attachment policies inherit visibility automatically).
+- **7. Acceptance Criteria:** Invite-only event hidden from uninvited/declined companies; awarding atomically marks 1 bid `accepted`, others `rejected`, sets `events.status = 'awarded'`, and inserts 3 exact 30/40/30 Track 1 milestones with snapshotted commission.
+- **8. Test Checklist:** Unit tests on `calculateMilestoneSchedule` + shared JSON vectors, `s5-verify.sql` RPC/RLS/math verification, Playwright E2E + concurrency + security + mobile layout tests.
 - **9. Dependencies:** `S4`.
-- **10. Definition of Done:** Host compares bids, saves private notes, invites companies, and awards an event cleanly.
+- **10. Definition of Done:** Host invites verified companies, compares bids side-by-side, saves private notes, shortlists/rejects, and atomically awards an event generating a read-only Track 1 escrow schedule.
 
 ---
 

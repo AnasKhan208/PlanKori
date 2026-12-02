@@ -8,12 +8,18 @@ import {
   closeEventBiddingSchema,
   createCancelEventSchema,
   createEventDraftSchema,
+  createInviteCompanySchema,
   createPublishedEventEditSchema,
   publishEventSchema,
   removeEventAttachmentSchema,
+  searchInvitableCompaniesSchema,
   setEventInviteOnlySchema,
   type EventValidationMessages,
 } from '@/features/events/schemas';
+import {
+  searchInvitableCompanies,
+  type InvitableCompaniesResult,
+} from '@/features/events/queries';
 import type { EventStatus, UserRole } from '@/lib/supabase/database.types';
 import { createServerSupabase } from '@/lib/supabase/server';
 import {
@@ -31,6 +37,7 @@ import {
 
 const DRAFT_RATE_LIMIT_MAX = 30;
 const EVENT_ACTION_RATE_LIMIT_MAX = 20;
+const INVITE_RATE_LIMIT_MAX = 30;
 const UPLOAD_RATE_LIMIT_MAX = 20;
 const RATE_LIMIT_WINDOW_SEC = 3600;
 const UUID_REGEX =
@@ -147,6 +154,12 @@ function mapEventRpcError<T>(
   errorMessage: string,
   tErr: Awaited<ReturnType<typeof getTranslations<'events.errors'>>>
 ): ActionResult<T> {
+  if (errorMessage.includes('INVITE_LIMIT_REACHED')) {
+    return actionError('INVITE_LIMIT_REACHED', tErr('inviteLimitReached'));
+  }
+  if (errorMessage.includes('VERIFICATION_REQUIRED')) {
+    return actionError('VERIFICATION_REQUIRED', tErr('targetNotVerified'));
+  }
   if (errorMessage.includes('QUOTA_EXCEEDED')) {
     return actionError('QUOTA_EXCEEDED', tErr('quotaExceeded'));
   }
@@ -154,6 +167,9 @@ function mapEventRpcError<T>(
     return actionError('UNAUTHENTICATED', tErr('unauthenticated'));
   }
   if (errorMessage.includes('NOT_FOUND')) {
+    if (errorMessage.toLowerCase().includes('company')) {
+      return actionError('NOT_FOUND', tErr('companyNotFound'));
+    }
     return actionError('NOT_FOUND', tErr('eventNotFound'));
   }
   if (errorMessage.includes('FORBIDDEN')) {
@@ -172,9 +188,18 @@ function mapEventRpcError<T>(
     if (errorMessage.includes('Slice S11')) {
       return actionError('INVALID_STATE_TRANSITION', tErr('cancelAfterAwardS11'));
     }
+    if (errorMessage.toLowerCase().includes('invited')) {
+      return actionError('INVALID_STATE_TRANSITION', tErr('inviteEventNotOpen'));
+    }
     return actionError('INVALID_STATE_TRANSITION', tErr('invalidStateTransition'));
   }
   if (errorMessage.includes('VALIDATION_ERROR')) {
+    if (errorMessage.toLowerCase().includes('already been invited')) {
+      return actionError('VALIDATION_ERROR', tErr('alreadyInvited'));
+    }
+    if (errorMessage.toLowerCase().includes('invitation message')) {
+      return actionError('VALIDATION_ERROR', tErr('inviteMessageTooLong'));
+    }
     if (errorMessage.includes('20 draft')) {
       return actionError('VALIDATION_ERROR', tErr('draftLimitReached'));
     }
@@ -979,6 +1004,123 @@ export async function setEventInviteOnly(
     });
   } catch (err) {
     console.error('[events:setEventInviteOnly] unexpected failure', {
+      name: err instanceof Error ? err.name : 'UnknownError',
+    });
+    return actionError('INTERNAL_ERROR', tErr('internalError'));
+  }
+}
+
+export async function inviteCompanyToEvent(
+  rawInput: unknown
+): Promise<ActionResult<{ invitationId: string }>> {
+  const tErr = await getTranslations('events.errors');
+  const tVal = await getTranslations('events.validation');
+
+  const caller = await getAuthenticatedActiveHost();
+  if (!caller.ok) {
+    return actionError(
+      caller.code,
+      caller.code === 'UNAUTHENTICATED'
+        ? tErr('unauthenticated')
+        : tErr('forbidden')
+    );
+  }
+
+  const parsed = createInviteCompanySchema({
+    inviteMessageMax: tVal('inviteMessageMax'),
+  }).safeParse(rawInput);
+
+  if (!parsed.success) {
+    return actionError(
+      'VALIDATION_ERROR',
+      tErr('validationError'),
+      extractFieldErrors(parsed.error.issues)
+    );
+  }
+
+  const withinLimit = await enforceUserRateLimit({
+    scope: 'event-invite',
+    userId: caller.userId,
+    maxRequests: INVITE_RATE_LIMIT_MAX,
+    windowSeconds: RATE_LIMIT_WINDOW_SEC,
+  });
+
+  if (!withinLimit) {
+    return actionError('RATE_LIMITED', tErr('rateLimited'));
+  }
+
+  try {
+    const { data, error } = await caller.supabase.rpc('invite_company_to_event', {
+      p_event_id: parsed.data.eventId,
+      p_company_id: parsed.data.companyId,
+      p_message: parsed.data.message,
+    });
+
+    if (error || !data) {
+      return mapEventRpcError(error?.message ?? '', tErr);
+    }
+
+    revalidateHostEventPaths(parsed.data.eventId);
+    revalidatePath('/company/jobs');
+    revalidatePath(`/company/jobs/${parsed.data.eventId}`);
+    revalidatePath('/company/dashboard');
+
+    return actionSuccess({ invitationId: data });
+  } catch (err) {
+    console.error('[events:inviteCompanyToEvent] unexpected failure', {
+      name: err instanceof Error ? err.name : 'UnknownError',
+    });
+    return actionError('INTERNAL_ERROR', tErr('internalError'));
+  }
+}
+
+export async function searchInvitableCompaniesAction(
+  rawInput: unknown
+): Promise<ActionResult<InvitableCompaniesResult>> {
+  const tErr = await getTranslations('events.errors');
+
+  const caller = await getAuthenticatedActiveHost();
+  if (!caller.ok) {
+    return actionError(
+      caller.code,
+      caller.code === 'UNAUTHENTICATED'
+        ? tErr('unauthenticated')
+        : tErr('forbidden')
+    );
+  }
+
+  const parsed = searchInvitableCompaniesSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    return actionError('VALIDATION_ERROR', tErr('validationError'));
+  }
+
+  try {
+    const { data: evt } = await caller.supabase
+      .from('events')
+      .select('id, host_id, division')
+      .eq('id', parsed.data.eventId)
+      .is('deleted_at', null)
+      .maybeSingle();
+
+    if (!evt) {
+      return actionError('NOT_FOUND', tErr('eventNotFound'));
+    }
+    if (evt.host_id !== caller.userId) {
+      return actionError('FORBIDDEN', tErr('forbidden'));
+    }
+
+    const result = await searchInvitableCompanies({
+      eventId: evt.id,
+      eventDivision: evt.division,
+      q: parsed.data.q,
+      division: parsed.data.division,
+      serviceAreaOnly: parsed.data.serviceAreaOnly,
+      page: parsed.data.page,
+    });
+
+    return actionSuccess(result);
+  } catch (err) {
+    console.error('[events:searchInvitableCompaniesAction] unexpected failure', {
       name: err instanceof Error ? err.name : 'UnknownError',
     });
     return actionError('INTERNAL_ERROR', tErr('internalError'));

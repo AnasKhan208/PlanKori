@@ -28,7 +28,7 @@
 | 6 | `vendor_categories` | Public (`is_active = true`) or Admin | Admin only | Admin only | Admin only |
 | 7 | `events` | Host Own or Admin ONLY (`S4+` companies read masked `company_open_events` / `company_bidded_events` views) | Host (`host_id = auth.uid()`, content columns only) | Host Own (content columns only; `draft` full / `published` limited & locked when active bids exist) or Admin | None for `authenticated` (cancel via `cancel_event()`) |
 | 8 | `event_attachments` | Host Own, Admin, or Verified Company (`EXISTS` in `company_open_events`) | Host Own (`uploaded_by = auth.uid()`, max 5/event) | None | Host Own (if event `draft`/`published`) or Admin |
-| 9 | `event_invitations` | Event Host, Invited Company, or Admin | Event Host | Event Host or Invited Company | Event Host (while `pending`) or Admin |
+| 9 | `event_invitations` | Event Host, Invited Company, or Admin | **None** (`invite_company_to_event` RPC only) | **None** (`mark_invitation_viewed` / `decline_invitation` / `submit_bid` RPCs only) | **None** |
 | 10 | `bids` | Event Host, Bidding Company Own (`company_id`), or Admin — column `SELECT` omits `host_notes` (`ADR-039`) | **None for clients** (strictly `submit_bid()` RPC) | **None for clients** (strictly `update_bid()` / `withdraw_bid()` RPCs) | None (withdraw instead) |
 | 11 | `vendor_services` | Public (`is_active = true` & verified vendor), Vendor Own, or Admin | Vendor Own | Vendor Own or Admin | Vendor Own or Admin |
 | 12 | `vendor_availability` | Public (for verified vendors), Vendor Own, or Admin | Vendor Own | Vendor Own (cannot unlock `booked`) or Admin | Vendor Own (`!= 'booked'`) or Admin |
@@ -43,7 +43,7 @@
 | 21 | `subscription_plans` | Public (`is_active = true`) or Admin | Admin only | Admin only | Admin only |
 | 22 | `subscriptions` | Own (`subscriber_id = auth.uid()`) or Admin | Server Action / Admin | Server Action / Admin | Admin only |
 | 23 | `subscription_usage` | Own (`subscriber_id = auth.uid()`) or Admin | RPC / Admin | RPC / Admin | Admin only |
-| 24 | `escrow_milestones` | `payer_id`, `payee_id`, Parent Event Host, or Admin | Server Action / Admin | Payer/Payee (via Server Action) or Admin | None (immutable) |
+| 24 | `escrow_milestones` | `payer_id`, `payee_id`, Parent Event Host, or Admin | **None** (`award_event_to_bid` / booking RPCs only) | **None** (Server/RPC state transitions in S11+) | **None** (immutable) |
 | 25 | `payments` | `payer_id`, `payee_id`, or Admin | **Service Role / Admin only** | **Service Role / Admin only** | None (immutable) |
 | 26 | `reviews` | Public (`is_public = true`), Reviewer Own, or Admin | Authenticated Participant (`reviewer_id = auth.uid()`) | Reviewer Own (48h window) or Admin | Reviewer Own (48h) or Admin |
 | 27 | `disputes` | `raised_by`, `against_profile_id`, or Admin | `raised_by = auth.uid()` | `raised_by`, `against_profile_id` (rebuttal), or Admin | None |
@@ -77,6 +77,11 @@ Instead of paying for Upstash/Redis, `public.check_rate_limit(p_key, p_max_reque
 | Event Lifecycle Actions (`publish`/`close`/`cancel`/`inviteOnly`) | `event-action:<user_id>` | `20` | `1 hour` (3600s) |
 | Bid Submission (`submitBid`) | `bid-submit:<user_id>` | `10` | `1 hour` (3600s) |
 | Bid Update / Withdraw (`updateBid` / `withdrawBid`) | `bid-manage:<user_id>` | `20` | `1 hour` (3600s) |
+| Event Invitation (`inviteCompanyToEvent`) | `event-invite:<user_id>` | `30` | `1 hour` (3600s) |
+| Invitation Decline (`declineInvitation`) | `invite-decline:<user_id>` | `20` | `1 hour` (3600s) |
+| Bid Shortlist / Reject (`shortlistOrRejectBid`) | `bid-decision:<user_id>` | `60` | `1 hour` (3600s) |
+| Host Bid Notes (`saveBidHostNotes`) | `bid-notes:<user_id>` | `60` | `1 hour` (3600s) |
+| Event Award (`awardEventToBid`) | `event-award:<user_id>` | `10` | `1 hour` (3600s) |
 | RFQ Dispatch | `rfq:<user_id>` | `20` | `1 hour` (3600s) |
 | Chat Message Send | `msg:<user_id>` | `30` | `1 minute` (60s) |
 | File Upload / Signed URL | `upload:<user_id>` | `20` | `1 hour` (3600s) |

@@ -13,6 +13,18 @@ export const BID_PACKAGE_MIN_ITEMS = 1;
 export const BID_PACKAGE_MAX_ITEMS = 30;
 export const BID_TIMELINE_MAX_ITEMS = 15;
 export const JOB_BOARD_PAGE_SIZE = 20;
+export const HOST_NOTES_MAX_LEN = 2000;
+export const DECLINE_REASON_MAX_LEN = 300;
+
+export const JOB_BOARD_TABS = ['all', 'invited'] as const;
+export type JobBoardTab = (typeof JOB_BOARD_TABS)[number];
+
+export const HOST_BID_SORT_OPTIONS = [
+  'price_asc',
+  'price_desc',
+  'rating_desc',
+] as const;
+export type HostBidSort = (typeof HOST_BID_SORT_OPTIONS)[number];
 
 export const JOB_BOARD_SORT_OPTIONS = [
   'newest',
@@ -43,6 +55,8 @@ export interface BidValidationMessages {
   timelineNotesMax: string;
   validUntilInvalid: string;
   validUntilBounds: string;
+  hostNotesMax?: string;
+  declineReasonMax?: string;
 }
 
 export const DEFAULT_BID_VALIDATION_MESSAGES: BidValidationMessages = {
@@ -68,6 +82,8 @@ export const DEFAULT_BID_VALIDATION_MESSAGES: BidValidationMessages = {
   validUntilInvalid: 'Enter a valid bid expiration date and time',
   validUntilBounds:
     'Bid validity must be after the bidding deadline and not later than 00:00 (Asia/Dhaka) on the event date',
+  hostNotesMax: 'Host notes must be at most 2,000 characters',
+  declineReasonMax: 'Decline reason must be at most 300 characters',
 };
 
 function hasAtMostTwoDecimals(value: number): boolean {
@@ -303,6 +319,7 @@ export function computePackageSubtotal(
 }
 
 export interface ParsedJobBoardFilters {
+  tab: JobBoardTab;
   q: string;
   category: string;
   division: string;
@@ -335,6 +352,10 @@ function parseOptionalNonNegNumber(raw: string | undefined): number | null {
   return roundBdt(num);
 }
 
+export function normalizeJobBoardTab(raw: string | undefined): JobBoardTab {
+  return raw === 'invited' ? 'invited' : 'all';
+}
+
 export function normalizeJobBoardSort(raw: string | undefined): JobBoardSort {
   if (raw === 'deadline' || raw === 'budget_high') {
     return raw;
@@ -343,6 +364,7 @@ export function normalizeJobBoardSort(raw: string | undefined): JobBoardSort {
 }
 
 export function parseJobBoardFilters(raw: {
+  tab?: string;
   q?: string;
   category?: string;
   division?: string;
@@ -403,6 +425,7 @@ export function parseJobBoardFilters(raw: {
   const page = Number.isFinite(pageNum) && pageNum > 0 ? pageNum : 1;
 
   return {
+    tab: normalizeJobBoardTab(raw.tab),
     q: (raw.q ?? '').trim().slice(0, 100),
     category: (raw.category ?? '').trim(),
     division,
@@ -434,4 +457,131 @@ export function doesBudgetOverlap(
     return false;
   }
   return true;
+}
+
+export const shortlistOrRejectBidSchema = z.object({
+  bidId: z.string().uuid(),
+  decision: z.enum(['shortlisted', 'rejected']),
+});
+
+export function createSaveBidHostNotesSchema(
+  msgs: Pick<BidValidationMessages, 'hostNotesMax'> = DEFAULT_BID_VALIDATION_MESSAGES
+) {
+  const maxMsg =
+    msgs.hostNotesMax ?? DEFAULT_BID_VALIDATION_MESSAGES.hostNotesMax!;
+  return z.object({
+    bidId: z.string().uuid(),
+    hostNotes: z
+      .string()
+      .trim()
+      .max(HOST_NOTES_MAX_LEN, maxMsg),
+  });
+}
+
+export const saveBidHostNotesSchema = createSaveBidHostNotesSchema();
+
+export const awardEventToBidSchema = z.object({
+  eventId: z.string().uuid(),
+  bidId: z.string().uuid(),
+});
+
+export function createDeclineInvitationSchema(
+  msgs: Pick<BidValidationMessages, 'declineReasonMax'> = DEFAULT_BID_VALIDATION_MESSAGES
+) {
+  const maxMsg =
+    msgs.declineReasonMax ?? DEFAULT_BID_VALIDATION_MESSAGES.declineReasonMax!;
+  return z.object({
+    eventId: z.string().uuid(),
+    reason: z
+      .string()
+      .trim()
+      .max(DECLINE_REASON_MAX_LEN, maxMsg)
+      .optional()
+      .nullable()
+      .transform((val) => (val && val.length > 0 ? val : null)),
+  });
+}
+
+export const declineInvitationSchema = createDeclineInvitationSchema();
+
+export type ShortlistOrRejectBidInput = z.infer<typeof shortlistOrRejectBidSchema>;
+export type SaveBidHostNotesInput = z.input<typeof saveBidHostNotesSchema>;
+export type AwardEventToBidInput = z.infer<typeof awardEventToBidSchema>;
+export type DeclineInvitationInput = z.input<typeof declineInvitationSchema>;
+
+export interface BudgetDeltaSummary {
+  status: 'below' | 'within' | 'above';
+  deltaAmount: number;
+  deltaPercent: number | null;
+}
+
+/**
+ * Computes how a bid's proposed amount compares to the host's [budgetMin, budgetMax] range.
+ */
+export function computeBudgetDelta(
+  proposedAmount: number,
+  budgetMin: number,
+  budgetMax: number
+): BudgetDeltaSummary {
+  if (proposedAmount < budgetMin) {
+    const diff = roundBdt(proposedAmount - budgetMin);
+    const pct =
+      budgetMin > 0 ? Math.round(((proposedAmount - budgetMin) / budgetMin) * 100) : null;
+    return { status: 'below', deltaAmount: diff, deltaPercent: pct };
+  }
+  if (proposedAmount > budgetMax) {
+    const diff = roundBdt(proposedAmount - budgetMax);
+    const pct =
+      budgetMax > 0 ? Math.round(((proposedAmount - budgetMax) / budgetMax) * 100) : null;
+    return { status: 'above', deltaAmount: diff, deltaPercent: pct };
+  }
+  return { status: 'within', deltaAmount: 0, deltaPercent: 0 };
+}
+
+export function normalizeHostBidSort(raw: string | undefined): HostBidSort {
+  if (raw === 'price_desc' || raw === 'rating_desc') {
+    return raw;
+  }
+  return 'price_asc';
+}
+
+export function sortHostBids<
+  T extends {
+    proposedAmount: number;
+    createdAt: string;
+    company: { avgRating: number; reviewCount: number };
+  },
+>(bids: readonly T[], sortBy: HostBidSort): T[] {
+  const copy = [...bids];
+  copy.sort((a, b) => {
+    if (sortBy === 'price_desc') {
+      if (b.proposedAmount !== a.proposedAmount) {
+        return b.proposedAmount - a.proposedAmount;
+      }
+      if (b.company.avgRating !== a.company.avgRating) {
+        return b.company.avgRating - a.company.avgRating;
+      }
+      return Date.parse(a.createdAt) - Date.parse(b.createdAt);
+    }
+
+    if (sortBy === 'rating_desc') {
+      if (b.company.avgRating !== a.company.avgRating) {
+        return b.company.avgRating - a.company.avgRating;
+      }
+      if (b.company.reviewCount !== a.company.reviewCount) {
+        return b.company.reviewCount - a.company.reviewCount;
+      }
+      return a.proposedAmount - b.proposedAmount;
+    }
+
+    // price_asc (default)
+    if (a.proposedAmount !== b.proposedAmount) {
+      return a.proposedAmount - b.proposedAmount;
+    }
+    if (b.company.avgRating !== a.company.avgRating) {
+      return b.company.avgRating - a.company.avgRating;
+    }
+    return Date.parse(a.createdAt) - Date.parse(b.createdAt);
+  });
+  return copy;
 }

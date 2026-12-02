@@ -1,5 +1,13 @@
 import 'server-only';
-import type { Database, EventStatus, PlanTier } from '@/lib/supabase/database.types';
+import type {
+  Database,
+  EscrowTrack,
+  EventStatus,
+  InvitationStatus,
+  MilestoneStatus,
+  MilestoneType,
+  PlanTier,
+} from '@/lib/supabase/database.types';
 import { createServerSupabase } from '@/lib/supabase/server';
 import {
   ACTIVE_EVENT_STATUSES,
@@ -7,9 +15,11 @@ import {
   isActiveEventStatus,
 } from '@/lib/constants/state-transitions';
 import {
+  getAwardWindowDeadlineIso,
   getCurrentMonthStartInDhaka,
   getDaysUntilDateInDhaka,
   getTodayInDhaka,
+  isWithinAwardWindow,
 } from '@/lib/utils/date';
 
 export type EventCategoryRow =
@@ -34,6 +44,81 @@ export interface HostPlanSummary {
   priceMonthlyBdt: number;
   priceAnnualBdt: number;
   maxEventsPerMonth: number | null;
+  maxInvitesPerEvent: number | null;
+}
+
+export interface EventInvitationItem {
+  id: string;
+  eventId: string;
+  companyId: string;
+  companyName: string;
+  companySlug: string;
+  companyDivision: string | null;
+  companyDistrict: string | null;
+  companyAvgRating: number;
+  companyReviewCount: number;
+  companyLogoUrl: string | null;
+  message: string | null;
+  status: InvitationStatus;
+  declineReason: string | null;
+  respondedAt: string | null;
+  createdAt: string;
+}
+
+export interface EscrowMilestoneItem {
+  id: string;
+  track: EscrowTrack;
+  eventId: string;
+  bidId: string | null;
+  bookingId: string | null;
+  milestoneType: MilestoneType;
+  title: string;
+  sequenceOrder: number;
+  percentage: number;
+  grossAmount: number;
+  commissionRatePct: number;
+  commissionAmount: number;
+  netPayoutAmount: number;
+  dueDate: string;
+  status: MilestoneStatus;
+}
+
+export interface InvitableCompanyItem {
+  id: string;
+  companyName: string;
+  slug: string;
+  tagline: string | null;
+  logoUrl: string | null;
+  division: string | null;
+  district: string | null;
+  serviceAreas: string[];
+  avgRating: number;
+  reviewCount: number;
+  completedEventsCount: number;
+  isFeatured: boolean;
+  alreadyInvited: boolean;
+  invitationStatus: InvitationStatus | null;
+}
+
+export interface InvitableCompaniesResult {
+  items: InvitableCompanyItem[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  eventDivision: string;
+}
+
+export interface AwardedCompanySummary {
+  id: string;
+  companyName: string;
+  slug: string;
+  logoUrl: string | null;
+  division: string | null;
+  district: string | null;
+  avgRating: number;
+  reviewCount: number;
+  completedEventsCount: number;
 }
 
 export interface HostQuotaSummary {
@@ -87,6 +172,13 @@ export interface HostEventDetail extends EventListItem {
   addressLine: string | null;
   cancellationReason: string | null;
   cancelledAt: string | null;
+  winningBidId: string | null;
+  awardedCompanyId: string | null;
+  agreedTotalAmount: number | null;
+  awardedCompany: AwardedCompanySummary | null;
+  invitations: EventInvitationItem[];
+  milestones: EscrowMilestoneItem[];
+  hostHasPhone: boolean;
   attachments: EventAttachmentWithSignedUrl[];
 }
 
@@ -98,6 +190,18 @@ export interface HostEventsListResult {
   totalPages: number;
   statusFilter: HostEventStatusFilter;
   counts: Record<HostEventStatusFilter, number>;
+}
+
+export interface HostDecisionEventItem {
+  id: string;
+  title: string;
+  status: EventStatus;
+  eventDate: string;
+  biddingDeadline: string;
+  awardByIso: string;
+  activeBidsCount: number;
+  division: string;
+  district: string;
 }
 
 export interface HostDashboardData {
@@ -112,10 +216,12 @@ export interface HostDashboardData {
     status: EventStatus;
   } | null;
   quota: HostQuotaSummary;
+  eventsWaitingDecision: HostDecisionEventItem[];
   recentEvents: EventListItem[];
 }
 
 const PAGE_SIZE = 10;
+const INVITABLE_PAGE_SIZE = 10;
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -127,6 +233,7 @@ const FALLBACK_HOST_FREE_PLAN: HostPlanSummary = {
   priceMonthlyBdt: 0,
   priceAnnualBdt: 0,
   maxEventsPerMonth: 2,
+  maxInvitesPerEvent: 3,
 };
 
 function mapCategoryRelation(
@@ -213,7 +320,7 @@ export async function getHostMonthlyQuotaSummary(
     supabase
       .from('subscriptions')
       .select(
-        'status, subscription_plans ( code, tier, name_en, name_bn, price_monthly_bdt, price_annual_bdt, max_events_per_month )'
+        'status, subscription_plans ( code, tier, name_en, name_bn, price_monthly_bdt, price_annual_bdt, max_events_per_month, max_invites_per_event )'
       )
       .eq('subscriber_id', userId)
       .in('status', ['trialing', 'active', 'past_due'])
@@ -227,7 +334,7 @@ export async function getHostMonthlyQuotaSummary(
     supabase
       .from('subscription_plans')
       .select(
-        'code, tier, name_en, name_bn, price_monthly_bdt, price_annual_bdt, max_events_per_month'
+        'code, tier, name_en, name_bn, price_monthly_bdt, price_annual_bdt, max_events_per_month, max_invites_per_event'
       )
       .eq('target_role', 'host')
       .eq('is_active', true)
@@ -246,6 +353,7 @@ export async function getHostMonthlyQuotaSummary(
         priceMonthlyBdt: Number(planObj.price_monthly_bdt),
         priceAnnualBdt: Number(planObj.price_annual_bdt),
         maxEventsPerMonth: planObj.max_events_per_month,
+        maxInvitesPerEvent: planObj.max_invites_per_event,
       }
     : FALLBACK_HOST_FREE_PLAN;
 
@@ -257,6 +365,7 @@ export async function getHostMonthlyQuotaSummary(
     priceMonthlyBdt: Number(p.price_monthly_bdt),
     priceAnnualBdt: Number(p.price_annual_bdt),
     maxEventsPerMonth: p.max_events_per_month,
+    maxInvitesPerEvent: p.max_invites_per_event,
   }));
 
   return {
@@ -385,6 +494,144 @@ export async function getHostEventsList(
   };
 }
 
+function escapePostgrestLikePattern(raw: string): string {
+  return raw.replace(/[\\%_]/g, (match) => `\\${match}`);
+}
+
+export async function getEventInvitations(
+  eventId: string
+): Promise<EventInvitationItem[]> {
+  if (!UUID_REGEX.test(eventId)) {
+    return [];
+  }
+
+  const supabase = await createServerSupabase();
+  const { data: invRows } = await supabase
+    .from('event_invitations')
+    .select('id, event_id, company_id, message, status, decline_reason, responded_at, created_at')
+    .eq('event_id', eventId)
+    .order('created_at', { ascending: false });
+
+  const rows = invRows ?? [];
+  if (rows.length === 0) {
+    return [];
+  }
+
+  const companyIds = Array.from(new Set(rows.map((r) => r.company_id)));
+  const { data: companies } = await supabase
+    .from('public_companies')
+    .select(
+      'id, company_name, slug, division, district, avg_rating, review_count, logo_url'
+    )
+    .in('id', companyIds);
+
+  const compById = new Map((companies ?? []).map((c) => [c.id, c]));
+
+  return rows.map((inv) => {
+    const comp = compById.get(inv.company_id);
+    return {
+      id: inv.id,
+      eventId: inv.event_id,
+      companyId: inv.company_id,
+      companyName: comp?.company_name ?? 'Company',
+      companySlug: comp?.slug ?? '',
+      companyDivision: comp?.division ?? null,
+      companyDistrict: comp?.district ?? null,
+      companyAvgRating: Number(comp?.avg_rating ?? 0),
+      companyReviewCount: comp?.review_count ?? 0,
+      companyLogoUrl: comp?.logo_url ?? null,
+      message: inv.message,
+      status: inv.status,
+      declineReason: inv.decline_reason,
+      respondedAt: inv.responded_at,
+      createdAt: inv.created_at,
+    };
+  });
+}
+
+export async function searchInvitableCompanies(params: {
+  eventId: string;
+  eventDivision: string;
+  q?: string;
+  division?: string;
+  serviceAreaOnly?: boolean;
+  page?: number;
+}): Promise<InvitableCompaniesResult> {
+  const supabase = await createServerSupabase();
+  const page = Math.max(1, params.page ?? 1);
+  const from = (page - 1) * INVITABLE_PAGE_SIZE;
+  const to = from + INVITABLE_PAGE_SIZE - 1;
+
+  let query = supabase
+    .from('public_companies')
+    .select(
+      'id, company_name, slug, tagline, logo_url, division, district, service_areas, avg_rating, review_count, completed_events_count, is_featured',
+      { count: 'exact' }
+    );
+
+  const trimmedQ = (params.q ?? '').trim();
+  if (trimmedQ) {
+    const escaped = escapePostgrestLikePattern(trimmedQ);
+    query = query.ilike('company_name', `%${escaped}%`);
+  }
+
+  const trimmedDiv = (params.division ?? '').trim();
+  if (trimmedDiv) {
+    query = query.eq('division', trimmedDiv);
+  }
+
+  if (params.serviceAreaOnly && params.eventDivision) {
+    query = query.contains('service_areas', [params.eventDivision]);
+  }
+
+  const [{ data: compRows, count }, { data: existingInvs }] = await Promise.all([
+    query
+      .order('is_featured', { ascending: false })
+      .order('avg_rating', { ascending: false })
+      .order('review_count', { ascending: false })
+      .order('company_name', { ascending: true })
+      .range(from, to),
+    supabase
+      .from('event_invitations')
+      .select('company_id, status')
+      .eq('event_id', params.eventId),
+  ]);
+
+  const invByCompanyId = new Map(
+    (existingInvs ?? []).map((inv) => [inv.company_id, inv.status])
+  );
+
+  const totalCount = count ?? 0;
+  const totalPages = Math.max(1, Math.ceil(totalCount / INVITABLE_PAGE_SIZE));
+
+  return {
+    items: (compRows ?? []).map((c) => {
+      const status = invByCompanyId.get(c.id) ?? null;
+      return {
+        id: c.id,
+        companyName: c.company_name,
+        slug: c.slug,
+        tagline: c.tagline,
+        logoUrl: c.logo_url,
+        division: c.division,
+        district: c.district,
+        serviceAreas: c.service_areas ?? [],
+        avgRating: Number(c.avg_rating ?? 0),
+        reviewCount: c.review_count ?? 0,
+        completedEventsCount: c.completed_events_count ?? 0,
+        isFeatured: c.is_featured,
+        alreadyInvited: status !== null,
+        invitationStatus: status,
+      };
+    }),
+    totalCount,
+    page: Math.min(page, totalPages),
+    pageSize: INVITABLE_PAGE_SIZE,
+    totalPages,
+    eventDivision: params.eventDivision,
+  };
+}
+
 /**
  * Fetches an event owned by `userId` along with its attachments and 60s
  * server-generated signed URLs. Never logs signed URLs or storage paths.
@@ -399,24 +646,39 @@ export async function getHostEventDetail(
 
   const supabase = await createServerSupabase();
 
-  const [eventRes, attachmentsRes, bidsRes] = await Promise.all([
-    supabase
-      .from('events')
-      .select('*, event_categories ( id, slug, name_en, name_bn )')
-      .eq('id', eventId)
-      .eq('host_id', userId)
-      .is('deleted_at', null)
-      .maybeSingle(),
-    supabase
-      .from('event_attachments')
-      .select('*')
-      .eq('event_id', eventId)
-      .order('created_at', { ascending: true }),
-    supabase
-      .from('bids')
-      .select('id, status')
-      .eq('event_id', eventId),
-  ]);
+  const [eventRes, attachmentsRes, bidsRes, invitations, milestonesRes, profileRes] =
+    await Promise.all([
+      supabase
+        .from('events')
+        .select('*, event_categories ( id, slug, name_en, name_bn )')
+        .eq('id', eventId)
+        .eq('host_id', userId)
+        .is('deleted_at', null)
+        .maybeSingle(),
+      supabase
+        .from('event_attachments')
+        .select('*')
+        .eq('event_id', eventId)
+        .order('created_at', { ascending: true }),
+      supabase
+        .from('bids')
+        .select('id, status')
+        .eq('event_id', eventId),
+      getEventInvitations(eventId),
+      supabase
+        .from('escrow_milestones')
+        .select(
+          'id, track, event_id, bid_id, booking_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status'
+        )
+        .eq('event_id', eventId)
+        .eq('track', 'host_to_company')
+        .order('sequence_order', { ascending: true }),
+      supabase
+        .from('profiles')
+        .select('phone')
+        .eq('id', userId)
+        .maybeSingle(),
+    ]);
 
   if (!eventRes.data) {
     return null;
@@ -430,6 +692,31 @@ export async function getHostEventDetail(
 
   const base = mapEventRowToListItem(eventRes.data, bidSummary);
   const rawAttachments = attachmentsRes.data ?? [];
+
+  let awardedCompany: AwardedCompanySummary | null = null;
+  if (eventRes.data.awarded_company_id) {
+    const { data: compRow } = await supabase
+      .from('public_companies')
+      .select(
+        'id, company_name, slug, logo_url, division, district, avg_rating, review_count, completed_events_count'
+      )
+      .eq('id', eventRes.data.awarded_company_id)
+      .maybeSingle();
+
+    if (compRow) {
+      awardedCompany = {
+        id: compRow.id,
+        companyName: compRow.company_name,
+        slug: compRow.slug,
+        logoUrl: compRow.logo_url,
+        division: compRow.division,
+        district: compRow.district,
+        avgRating: Number(compRow.avg_rating ?? 0),
+        reviewCount: compRow.review_count ?? 0,
+        completedEventsCount: compRow.completed_events_count ?? 0,
+      };
+    }
+  }
 
   const attachments: EventAttachmentWithSignedUrl[] = await Promise.all(
     rawAttachments.map(async (att) => {
@@ -450,12 +737,42 @@ export async function getHostEventDetail(
     })
   );
 
+  const milestones: EscrowMilestoneItem[] = (milestonesRes.data ?? []).map(
+    (m) => ({
+      id: m.id,
+      track: m.track,
+      eventId: m.event_id,
+      bidId: m.bid_id,
+      bookingId: m.booking_id,
+      milestoneType: m.milestone_type,
+      title: m.title,
+      sequenceOrder: m.sequence_order,
+      percentage: Number(m.percentage),
+      grossAmount: Number(m.gross_amount),
+      commissionRatePct: Number(m.commission_rate_pct),
+      commissionAmount: Number(m.commission_amount),
+      netPayoutAmount: Number(m.net_payout_amount),
+      dueDate: m.due_date,
+      status: m.status,
+    })
+  );
+
   return {
     ...base,
     description: eventRes.data.description,
     addressLine: eventRes.data.address_line,
     cancellationReason: eventRes.data.cancellation_reason,
     cancelledAt: eventRes.data.cancelled_at,
+    winningBidId: eventRes.data.winning_bid_id,
+    awardedCompanyId: eventRes.data.awarded_company_id,
+    agreedTotalAmount:
+      eventRes.data.agreed_total_amount !== null
+        ? Number(eventRes.data.agreed_total_amount)
+        : null,
+    awardedCompany,
+    invitations,
+    milestones,
+    hostHasPhone: Boolean(profileRes.data?.phone?.trim()),
     attachments,
   };
 }
@@ -538,13 +855,35 @@ export async function getHostDashboardData(
     }
   }
 
+  const eventsWaitingDecision: HostDecisionEventItem[] = rows
+    .filter(
+      (row) =>
+        (row.status === 'published' || row.status === 'bidding_closed') &&
+        (bidCountsByEventId.get(row.id)?.active ?? 0) > 0 &&
+        isWithinAwardWindow(row.bidding_deadline)
+    )
+    .map((row) => ({
+      id: row.id,
+      title: row.title,
+      status: row.status,
+      eventDate: row.event_date,
+      biddingDeadline: row.bidding_deadline,
+      awardByIso: getAwardWindowDeadlineIso(row.bidding_deadline),
+      activeBidsCount: bidCountsByEventId.get(row.id)?.active ?? 0,
+      division: row.division,
+      district: row.district,
+    }))
+    .sort((a, b) => Date.parse(a.awardByIso) - Date.parse(b.awardByIso))
+    .slice(0, 5);
+
   return {
     activeEventsCount,
     bidsAwaitingReviewCount,
-    // S11 introduces `escrow_milestones`
+    // S11 introduces escrow funding (`payments`); milestones are created in S5
     escrowProtectedBdt: 0,
     upcomingEvent: upcomingCandidate,
     quota,
+    eventsWaitingDecision,
     recentEvents: rows
       .slice(0, 5)
       .map((row) => mapEventRowToListItem(row, bidCountsByEventId.get(row.id))),

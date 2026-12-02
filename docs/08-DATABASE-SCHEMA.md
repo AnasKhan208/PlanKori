@@ -85,7 +85,7 @@ erDiagram
 | 5 | `event_categories` | Lookup table of Bangladesh event types (Biye, Gaye Holud, Corporate, Birthday, Concert, etc.). | `id` (PK), `slug` (UNIQUE), `name_en`, `name_bn`, `display_order`, `is_active`. |
 | 6 | `events` | Host event briefs with dates, BD location, guest count, BDT budget range, and award state. | `id` (PK), `host_id`, `category_id`, `title`, `event_date`, `division`, `district`, `guest_count > 0`, `budget_min <= budget_max`, `bidding_deadline`, `is_invite_only`, `status event_status`, `winning_bid_id`, `awarded_company_id`, `agreed_total_amount`, `deleted_at`. |
 | 7 | `event_attachments` | Reference files/moodboards uploaded by Host to private `event-attachments` bucket. | `id` (PK), `event_id` (FK CASCADE), `uploaded_by`, `file_path`, `file_name`, `mime_type`, `file_size_bytes`. |
-| 8 | `event_invitations` | Direct invitations sent by Host to specific verified Companies. | `id` (PK), `event_id`, `company_id`, `invited_by`, `status invitation_status`, `UNIQUE (event_id, company_id)`. |
+| 8 | `event_invitations` | Direct invitations sent by Host to specific verified Companies. | `id` (PK), `event_id`, `company_id`, `invited_by`, `message` (<= 500), `status invitation_status`, `decline_reason` (<= 300), `responded_at`, `UNIQUE (event_id, company_id)`. |
 | 9 | `bids` | Proposals submitted by verified Companies on Host events (1 bid per company per event). | `id` (PK), `event_id`, `company_id`, `proposed_amount > 0`, `cover_letter`, `package_details jsonb`, `proposed_timeline jsonb`, `valid_until`, `status bid_status`, `host_notes`, `UNIQUE (event_id, company_id)`. |
 
 ### 3.3 Vendor Directory, RFQs, Bookings & Execution (Tier 2 Marketplace)
@@ -113,10 +113,10 @@ erDiagram
 
 | # | Table Name | Purpose | Key Columns & Constraints |
 | :-: | :--- | :--- | :--- |
-| 21 | `subscription_plans` | Catalog of the 9 canonical plans (`host_*`, `company_*`, `vendor_*`) and their quotas/rates. | `id` (PK), `code` (UNIQUE), `target_role`, `tier`, `price_monthly_bdt`, `price_annual_bdt`, `max_*`, `commission_rate_pct`, `is_featured_eligible`, `has_analytics_access`. |
+| 21 | `subscription_plans` | Catalog of the 9 canonical plans (`host_*`, `company_*`, `vendor_*`) and their quotas/rates. | `id` (PK), `code` (UNIQUE), `target_role`, `tier`, `price_monthly_bdt`, `price_annual_bdt`, `max_*`, `max_invites_per_event`, `commission_rate_pct`, `is_featured_eligible`, `has_analytics_access`. |
 | 22 | `subscriptions` | Active/past-due/expired user subscription state and billing period. | `id` (PK), `subscriber_id` (FK `profiles`), `plan_id` (FK), `billing_cycle`, `status subscription_status`, `current_period_start`, `current_period_end`, `grace_period_end`, `scheduled_downgrade_plan_id`. |
 | 23 | `subscription_usage` | Atomic monthly quota counters anchored to `Asia/Dhaka` calendar month. | `id` (PK), `subscriber_id`, `period_month date`, `events_posted_count`, `bids_submitted_count`, `rfqs_sent_count`, `quotations_submitted_count`, `UNIQUE (subscriber_id, period_month)`. |
-| 24 | `escrow_milestones` | Two-track milestone schedule (`advance`, `milestone`, `final`) with snapshotted commission math. | `id` (PK), `track escrow_track`, `event_id`, `bid_id`, `booking_id`, `payer_id`, `payee_id`, `milestone_type`, `gross_amount`, `commission_rate_pct`, `commission_amount`, `net_payout_amount`, `status milestone_status`. Check enforces `gross = commission + net`. |
+| 24 | `escrow_milestones` | Two-track milestone schedule (`advance`, `milestone`, `final`) with snapshotted commission math. | `id` (PK), `track escrow_track`, `event_id`, `bid_id`, `booking_id` (plain nullable uuid until S8 FK), `payer_id`, `payee_id`, `milestone_type`, `gross_amount`, `commission_rate_pct`, `commission_amount`, `net_payout_amount`, `status milestone_status`. Partial unique `(bid_id, sequence_order) WHERE track = 'host_to_company'`. Check enforces `gross = commission + net`. |
 | 25 | `payments` | Immutable gateway payment ledger for subscriptions and escrow funding. | `id` (PK), `payment_reference` (UNIQUE), `payer_id`, `payee_id`, `purpose`, `gateway`, `subscription_id`, `milestone_id`, `amount`, `status payment_status`, `gateway_trx_id` (partial UNIQUE per gateway), `gateway_raw_payload jsonb`. |
 
 ### 3.6 Trust, Disputes, Audit & Rate Limiting

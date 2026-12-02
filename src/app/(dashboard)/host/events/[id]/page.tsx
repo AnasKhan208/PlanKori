@@ -2,11 +2,15 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import {
   ArrowLeftIcon,
+  AwardIcon,
   CalendarDaysIcon,
   ClockIcon,
+  ExternalLinkIcon,
   GavelIcon,
   LockIcon,
   MapPinIcon,
+  ShieldCheckIcon,
+  StarIcon,
   UsersIcon,
 } from 'lucide-react';
 import { getLocale, getTranslations } from 'next-intl/server';
@@ -14,6 +18,7 @@ import { requireRoleProfile } from '@/features/auth/queries';
 import { EventDetailActions } from '@/features/events/components/EventDetailActions';
 import { EventDetailAttachmentsSection } from '@/features/events/components/EventDetailAttachmentsSection';
 import { EventStatusBadge } from '@/features/events/components/EventStatusBadge';
+import { InvitationList } from '@/features/events/components/InvitationList';
 import {
   getHostEventDetail,
   getHostMonthlyQuotaSummary,
@@ -31,6 +36,7 @@ import {
   normalizeTimeToHHMM,
 } from '@/lib/utils/date';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
+import { EscrowMilestoneStepper } from '@/components/shared/EscrowMilestoneStepper';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { buttonVariants } from '@/components/ui/button';
 import {
@@ -79,7 +85,7 @@ export default async function HostEventDetailPage({
     notFound();
   }
 
-  const fmtNum = (n: number) =>
+  const fmtNum = (n: number | string) =>
     locale === 'bn' ? toBengaliDigits(String(n)) : String(n);
 
   const categoryLabel = event.category
@@ -118,20 +124,35 @@ export default async function HostEventDetailPage({
           />
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-xl font-extrabold tracking-tight text-foreground sm:text-2xl lg:text-3xl">
             {event.title}
           </h1>
           {event.status !== 'draft' && (
-            <span
-              data-testid="host-event-detail-bids-count"
-              className="inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-3 py-1 font-mono text-xs font-semibold text-primary"
-            >
-              <GavelIcon className="size-3.5" />
-              <span>
-                {t('bidsReceivedCount', { count: fmtNum(event.bidsCount) })}
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                data-testid="host-event-detail-bids-count"
+                className="inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-3 py-1 font-mono text-xs font-semibold text-primary"
+              >
+                <GavelIcon className="size-3.5" />
+                <span>
+                  {t('bidsReceivedCount', { count: fmtNum(event.bidsCount) })}
+                </span>
               </span>
-            </span>
+              <Link
+                href={`/host/events/${event.id}/bids`}
+                data-testid="host-view-bids-link"
+                className={cn(
+                  buttonVariants({ variant: 'default', size: 'sm' }),
+                  'min-h-11 gap-1.5 px-4 text-xs font-semibold sm:text-sm'
+                )}
+              >
+                <GavelIcon className="size-4" />
+                <span>
+                  {t('viewBidsCta', { count: fmtNum(event.bidsCount) })}
+                </span>
+              </Link>
+            </div>
           )}
         </div>
 
@@ -149,6 +170,91 @@ export default async function HostEventDetailPage({
           <AlertDescription>{event.cancellationReason}</AlertDescription>
         </Alert>
       )}
+
+      {/* Awarded Summary & Track 1 Escrow Schedule (D9) */}
+      {(event.status === 'awarded' ||
+        event.status === 'in_progress' ||
+        event.status === 'completed' ||
+        event.status === 'disputed') &&
+        event.agreedTotalAmount !== null && (
+          <Card
+            data-testid="host-awarded-summary-card"
+            className="border-emerald-600/30 bg-card shadow-xs"
+          >
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base font-bold text-foreground sm:text-lg">
+                <AwardIcon className="size-5 text-emerald-600" />
+                <span>{t('awardedSectionTitle')}</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="rounded-xl border border-border bg-muted/25 p-4">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {t('awardedToLabel')}
+                  </p>
+                  {event.awardedCompany ? (
+                    <div className="mt-1.5 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-base font-extrabold text-foreground">
+                          {event.awardedCompany.companyName}
+                        </span>
+                        <ShieldCheckIcon className="size-4 text-emerald-600" />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                        <span className="inline-flex items-center gap-1 font-mono">
+                          <StarIcon className="size-3.5 fill-marigold text-marigold" />
+                          {fmtNum(event.awardedCompany.avgRating.toFixed(1))} (
+                          {fmtNum(event.awardedCompany.reviewCount)})
+                        </span>
+                        {event.awardedCompany.slug && (
+                          <Link
+                            href={`/companies/${event.awardedCompany.slug}`}
+                            className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+                          >
+                            <span>{t('viewCompanyProfileCta')}</span>
+                            <ExternalLinkIcon className="size-3" />
+                          </Link>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-sm font-bold text-foreground">—</p>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-primary/25 bg-primary/5 p-4">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {t('agreedTotalLabel')}
+                  </p>
+                  <CurrencyDisplay
+                    amount={event.agreedTotalAmount}
+                    showDecimals={true}
+                    className="mt-1 block text-2xl font-extrabold text-primary"
+                  />
+                </div>
+              </div>
+
+              {event.milestones.length > 0 && (
+                <EscrowMilestoneStepper
+                  milestones={event.milestones}
+                  perspective="host"
+                  showDecimals={true}
+                  showPaymentsNote={true}
+                />
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+      {/* Direct Invitations (D4, D9) */}
+      <InvitationList
+        eventId={event.id}
+        eventStatus={event.status}
+        eventDivision={event.division}
+        invitations={event.invitations}
+        quota={quota}
+      />
 
       {/* Brief & Logistics */}
       <Card className="border-border bg-card shadow-xs">

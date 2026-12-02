@@ -19,18 +19,18 @@ import {
 interface HostUpgradeDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  reason: 'quota' | 'inviteOnly';
+  reason: 'quota' | 'inviteOnly' | 'inviteLimit';
   plans: HostPlanSummary[];
   currentPlanCode: string;
 }
 
 function getInviteLimitText(
-  tier: HostPlanSummary['tier'],
+  plan: HostPlanSummary,
   locale: string,
   unlimitedLabel: string
 ): string {
-  if (tier === 'premium') return unlimitedLabel;
-  const count = tier === 'basic' ? '10' : '3';
+  if (plan.maxInvitesPerEvent === null) return unlimitedLabel;
+  const count = String(plan.maxInvitesPerEvent);
   return locale === 'bn' ? toBengaliDigits(count) : count;
 }
 
@@ -55,11 +55,19 @@ export function HostUpgradeDialog({
           <div className="flex items-center gap-2 text-primary">
             <SparklesIcon className="size-5 shrink-0" />
             <DialogTitle>
-              {reason === 'quota' ? t('quotaTitle') : t('inviteOnlyTitle')}
+              {reason === 'quota'
+                ? t('quotaTitle')
+                : reason === 'inviteLimit'
+                  ? t('inviteLimitTitle')
+                  : t('inviteOnlyTitle')}
             </DialogTitle>
           </div>
           <DialogDescription>
-            {reason === 'quota' ? t('quotaDesc') : t('inviteOnlyDesc')}
+            {reason === 'quota'
+              ? t('quotaDesc')
+              : reason === 'inviteLimit'
+                ? t('inviteLimitDesc')
+                : t('inviteOnlyDesc')}
           </DialogDescription>
         </DialogHeader>
 
@@ -109,7 +117,7 @@ export function HostUpgradeDialog({
                       <span>
                         {t('invitesPerEvent', {
                           count: getInviteLimitText(
-                            plan.tier,
+                            plan,
                             locale,
                             t('unlimitedLabel')
                           ),

@@ -169,16 +169,25 @@ export async function deletePlankoriTestUsers(
 
   const userIds = toDelete.map((u) => u.id);
 
-  // Collect company/vendor entity IDs so test audit_logs rows can also be cleaned up
-  const [compRes, vendRes] = await Promise.all([
+  // Collect company/vendor entity IDs & host event IDs before deleting auth.users
+  // (escrow_milestones uses ON DELETE RESTRICT on payer_id, payee_id, event_id, bid_id)
+  const [compRes, vendRes, hostEventsRes] = await Promise.all([
     admin.from('companies').select('id').in('owner_id', userIds),
     admin.from('vendors').select('id').in('owner_id', userIds),
+    admin.from('events').select('id').in('host_id', userIds),
   ]);
 
   const entityIds = [
     ...(compRes.data ?? []).map((c) => c.id),
     ...(vendRes.data ?? []).map((v) => v.id),
   ];
+  const hostEventIds = (hostEventsRes.data ?? []).map((e) => e.id);
+
+  await admin.from('escrow_milestones').delete().in('payer_id', userIds);
+  await admin.from('escrow_milestones').delete().in('payee_id', userIds);
+  if (hostEventIds.length > 0) {
+    await admin.from('escrow_milestones').delete().in('event_id', hostEventIds);
+  }
 
   if (entityIds.length > 0) {
     await admin.from('audit_logs').delete().in('entity_id', entityIds);
@@ -194,6 +203,11 @@ export async function deletePlankoriTestUsers(
     rateLimitKeys.push(`event-action:${u.id.toLowerCase()}`);
     rateLimitKeys.push(`bid-submit:${u.id.toLowerCase()}`);
     rateLimitKeys.push(`bid-manage:${u.id.toLowerCase()}`);
+    rateLimitKeys.push(`event-invite:${u.id.toLowerCase()}`);
+    rateLimitKeys.push(`invite-decline:${u.id.toLowerCase()}`);
+    rateLimitKeys.push(`bid-decision:${u.id.toLowerCase()}`);
+    rateLimitKeys.push(`bid-notes:${u.id.toLowerCase()}`);
+    rateLimitKeys.push(`event-award:${u.id.toLowerCase()}`);
     if (u.email) {
       const h = hashEmailForRateLimit(u.email);
       rateLimitKeys.push(`auth:register:email:${h}`);
@@ -714,4 +728,96 @@ export async function setEventBiddingDeadlineWithAdmin(
   if (error) {
     throw new Error(`Failed updating event bidding_deadline: ${error.message}`);
   }
+}
+
+export async function createThrowawayVerifiedCompanies(
+  inputs: ReadonlyArray<Omit<CreateThrowawayTestUserInput, 'role'>>
+): Promise<ThrowawayVerifiedCompany[]> {
+  return Promise.all(inputs.map((inp) => createThrowawayVerifiedCompany(inp)));
+}
+
+export async function setUserPhoneWithAdmin(
+  userId: string,
+  phone: string | null
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { error } = await admin
+    .from('profiles')
+    .update({ phone })
+    .eq('id', userId);
+
+  if (error) {
+    throw new Error(`Failed updating user phone: ${error.message}`);
+  }
+}
+
+export async function setCompanyVerificationStatusWithAdmin(
+  companyId: string,
+  status: Database['public']['Enums']['verification_status']
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { error } = await admin
+    .from('companies')
+    .update({
+      verification_status: status,
+      verified_at: status === 'verified' ? new Date().toISOString() : null,
+    })
+    .eq('id', companyId);
+
+  if (error) {
+    throw new Error(`Failed updating company verification_status: ${error.message}`);
+  }
+}
+
+export async function setEventDateWithAdmin(
+  eventId: string,
+  eventDate: string,
+  eventEndDate?: string | null
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { error } = await admin
+    .from('events')
+    .update({
+      event_date: eventDate,
+      ...(eventEndDate !== undefined ? { event_end_date: eventEndDate } : {}),
+    })
+    .eq('id', eventId);
+
+  if (error) {
+    throw new Error(`Failed updating event_date: ${error.message}`);
+  }
+}
+
+export type EscrowMilestoneRowAdmin =
+  Database['public']['Tables']['escrow_milestones']['Row'];
+export type EventInvitationRowAdmin =
+  Database['public']['Tables']['event_invitations']['Row'];
+
+export async function readMilestonesForEventWithAdmin(
+  eventId: string
+): Promise<EscrowMilestoneRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('escrow_milestones')
+    .select('*')
+    .eq('event_id', eventId)
+    .order('sequence_order', { ascending: true });
+  return data ?? [];
+}
+
+export async function readInvitationsForEventWithAdmin(
+  eventId: string
+): Promise<EventInvitationRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('event_invitations')
+    .select('*')
+    .eq('event_id', eventId)
+    .order('created_at', { ascending: true });
+  return data ?? [];
 }

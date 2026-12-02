@@ -83,6 +83,13 @@ const LAYOUT_ROUTES: readonly LayoutRouteCheck[] = [
       page.getByRole('button', { name: 'Apply Filters' }),
   },
   {
+    name: 'Company /company/jobs?tab=invited',
+    path: '/company/jobs?tab=invited',
+    role: 'company',
+    getPrimaryControl: (page) =>
+      page.getByRole('button', { name: 'Apply Filters' }),
+  },
+  {
     name: 'Company /company/bids',
     path: '/company/bids',
     role: 'company',
@@ -279,6 +286,56 @@ test.describe('Responsive Layout & Mobile Touch Target Checks', () => {
         expect(box).not.toBeNull();
         expect(box!.height).toBeGreaterThanOrEqual(43.8);
       }
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('Host /host/events/[id]/bids and awarded /host/events/[id] have zero horizontal overflow and >= 44px mobile controls', async ({
+    browser,
+  }, testInfo) => {
+    const hostProfile = await readProfileByEmailWithAdmin(
+      'host.dhaka@plankori.test'
+    );
+    expect(hostProfile).not.toBeNull();
+    const hostEvents = await listEventsForHostWithAdmin(hostProfile!.id);
+    const openEvent = hostEvents.find((e) => e.status === 'published');
+    const awardedEvent = hostEvents.find((e) => e.status === 'awarded');
+    expect(openEvent).toBeDefined();
+    expect(awardedEvent).toBeDefined();
+
+    const context = await browser.newContext({
+      storageState: AUTH_STORAGE_PATHS.host,
+    });
+    const page = await context.newPage();
+
+    try {
+      await page.goto(`/host/events/${openEvent!.id}/bids`);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+
+      const bidsDim = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(bidsDim.scrollWidth).toBeLessThanOrEqual(bidsDim.clientWidth);
+
+      const compareBtn = page.getByTestId('compare-selected-btn');
+      await compareBtn.scrollIntoViewIfNeeded();
+      await expect(compareBtn).toBeVisible();
+      if (testInfo.project.name === 'mobile-chrome') {
+        const box = await compareBtn.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.height).toBeGreaterThanOrEqual(43.8);
+      }
+
+      // Seeded Event 2 (awarded) milestone schedule layout check
+      await page.goto(`/host/events/${awardedEvent!.id}`);
+      await expect(page.getByTestId('milestone-schedule-host')).toBeVisible();
+      const awardDim = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(awardDim.scrollWidth).toBeLessThanOrEqual(awardDim.clientWidth);
     } finally {
       await context.close();
     }

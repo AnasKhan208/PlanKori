@@ -59,10 +59,10 @@
 | | **Delete** | None | None (no hard delete; use `cancel_event()` RPC instead) | None | None | **All** (soft-delete) |
 | **`event_attachments`** | **Create/Delete** | None | **Own** (if event `draft`/`published`; max 5/event; `{host_id}/{event_id}/` path) | None | None | **All** |
 | | **Read** | None | **Own** | **Scoped** (`S3`: none; `S4+`: `EXISTS` against `company_open_events` + 60s user-client signed URLs) | None | **All** |
-| **`event_invitations`** | **Create** | None | **Own** (for own event, verified companies only, plan limit) | None | None | None |
+| **`event_invitations`** | **Create** | None | **Own** (via `invite_company_to_event()` RPC, verified companies only, plan limit) | None | None | None |
 | | **Read** | None | **Own** (event host) | **Own** (`company_id = current_company_id()`) | None | **All** |
-| | **Update** | None | **Own** (cancel/resend) | **Own** (`viewed`, `declined`, `responded`) | None | **All** |
-| | **Delete** | None | **Own** (while `pending`) | None | None | **All** |
+| | **Update** | None | None (RPC-only; no rescind in S5) | **Own** (`viewed`, `declined` via RPC; `responded` via `submit_bid()`) | None | **All** |
+| | **Delete** | None | None | None | None | **All** |
 | **`bids`** | **Create** | None | None | **Verified-Own** (strictly via `submit_bid()` `SECURITY DEFINER` RPC; event `published`, before deadline, non-invite-only in `S4`, atomic monthly quota, DB redaction) | None | None |
 | | **Read** | None | **Participant** (all bids on Own events; column-level `SELECT` excludes `host_notes`) | **Own** only (`company_id = current_company_id()`; column-level `SELECT` excludes `host_notes`; NEVER sees competitors' bids!) | None | **All** |
 | | **Update** | None | **Participant** (`shortlisted`, `accepted`, `rejected`, `host_notes` strictly via `S5` `SECURITY DEFINER` RPCs; direct `UPDATE` revoked) | **Own** (strictly via `update_bid()` while `submitted` & before deadline, or `withdraw_bid()` while `submitted`/`shortlisted`; direct `UPDATE` revoked) | None | **All** |
@@ -96,9 +96,9 @@
 | | **Create/Update/Delete** | None | None | None | None | **All** |
 | **`subscriptions` & `subscription_usage`** | **Read** | None | **Own** (`subscriber_id = auth.uid()`) | **Own** | **Own** | **All** |
 | | **Create/Update/Delete** | None | Server Action / Webhook only | Server Action / Webhook only | Server Action / Webhook only | **All** (manual adjustments) |
-| **`escrow_milestones`** | **Create** | None | Server Action only (on bid award / booking confirm) | Server Action only | None | None |
+| **`escrow_milestones`** | **Create** | None | `SECURITY DEFINER` RPC only (`award_event_to_bid`) | `SECURITY DEFINER` RPC only | None | None |
 | | **Read** | None | **Participant** (`payer_id` or event owner) | **Participant** (`payer_id` or `payee_id`) | **Participant** (`payee_id`) | **All** |
-| | **Update** | None | Server Action (`approved_for_release` for Host→Company track) | Server Action (`release_requested` for Host→Company; `approved_for_release` for Company→Vendor) | Server Action (`release_requested` for Company→Vendor) | **All** (override release/refund on dispute) |
+| | **Update** | None | `SECURITY DEFINER` / Server Action (`S11`) | `SECURITY DEFINER` / Server Action (`S11`) | `SECURITY DEFINER` / Server Action (`S11`) | **All** (override release/refund on dispute) |
 | **`payments`** | **Read** | None | **Participant** (`payer_id = auth.uid()`) | **Participant** (`payer_id` or `payee_id`) | **Participant** (`payee_id` or `payer_id`) | **All** |
 | | **Create/Update/Delete** | None | Server Action / Webhook only (immutable financial ledger) | Server Action / Webhook only | Server Action / Webhook only | Read-only (refunds logged as new rows/status updates via Server Action) |
 | **`reviews`** | **Create** | None | **Own** (after event `completed`, for awarded Company) | **Own** (after event `completed` for Host, OR booking `completed` for Vendor) | **Own** (after booking `completed`, for Company) | None |

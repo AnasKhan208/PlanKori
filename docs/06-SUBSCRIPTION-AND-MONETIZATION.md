@@ -22,7 +22,7 @@ PlanKori uses a **Hybrid SaaS Subscription + Tiered Escrow Commission** model ta
 | **Monthly Price (`price_monthly_bdt`)** | `৳ 0` | `৳ 499` | `৳ 1,499` |
 | **Annual Price (`price_annual_bdt`)** | `৳ 0` | `৳ 4,990` | `৳ 14,990` |
 | **Published Events / Month (`max_events_per_month`)** | `2` | `8` | `Unlimited` (`NULL`) |
-| **Direct Company Invites / Event** | `3` | `10` | `Unlimited` |
+| **Direct Company Invites / Event (`max_invites_per_event`)** | `3` | `10` | `Unlimited` (`NULL`) |
 | **Invite-Only Private Events (`is_invite_only`)** | No | Yes | Yes |
 | **Escrow Platform Surcharge** | `0.00%` | `0.00%` | `0.00%` |
 | **Analytics Dashboard (`has_analytics_access`)** | Basic summary | Basic summary | Full spend breakdown & CSV export |

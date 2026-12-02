@@ -74,7 +74,9 @@ SET search_path = public
 AS $$
   SELECT EXISTS (
     SELECT 1 FROM public.event_invitations ei
-    WHERE ei.event_id = p_event_id AND ei.company_id = public.current_company_id()
+    WHERE ei.event_id = p_event_id
+      AND ei.company_id = public.current_company_id()
+      AND ei.status <> 'declined'
   );
 $$;
 
@@ -330,24 +332,16 @@ GRANT SELECT ON TABLE public.event_categories TO anon, authenticated;
 REVOKE ALL ON TABLE public.subscription_usage FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON TABLE public.subscription_usage TO authenticated;
 
--- 4.8 Event Invitations
+-- 4.8 Event Invitations (SELECT-only for clients; all writes via SECURITY DEFINER RPCs)
 CREATE POLICY "event_invitations_select" ON public.event_invitations
   FOR SELECT USING (
     public.is_admin()
     OR invited_by = auth.uid()
     OR company_id = public.current_company_id()
   );
-CREATE POLICY "event_invitations_insert" ON public.event_invitations
-  FOR INSERT WITH CHECK (
-    invited_by = auth.uid()
-    AND EXISTS (SELECT 1 FROM public.events e WHERE e.id = event_id AND e.host_id = auth.uid())
-  );
-CREATE POLICY "event_invitations_update" ON public.event_invitations
-  FOR UPDATE USING (
-    invited_by = auth.uid() OR company_id = public.current_company_id() OR public.is_admin()
-  );
-CREATE POLICY "event_invitations_delete" ON public.event_invitations
-  FOR DELETE USING ((invited_by = auth.uid() AND status = 'pending') OR public.is_admin());
+
+REVOKE ALL ON TABLE public.event_invitations FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.event_invitations TO authenticated;
 
 -- 4.9 Bids (Strict Competitive Isolation + Column-Scoped SELECT + RPC-Only Writes, ADR-039)
 CREATE POLICY "bids_select" ON public.bids
@@ -491,7 +485,7 @@ CREATE POLICY "subscription_usage_select" ON public.subscription_usage
 CREATE POLICY "subscription_usage_admin_all" ON public.subscription_usage
   FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
 
--- 4.15 Escrow Milestones & Payments
+-- 4.15 Escrow Milestones & Payments (SELECT-only for clients; writes via SECURITY DEFINER RPCs / service_role)
 CREATE POLICY "escrow_milestones_select" ON public.escrow_milestones
   FOR SELECT USING (
     public.is_admin()
@@ -499,10 +493,9 @@ CREATE POLICY "escrow_milestones_select" ON public.escrow_milestones
     OR payee_id = auth.uid()
     OR EXISTS (SELECT 1 FROM public.events e WHERE e.id = escrow_milestones.event_id AND e.host_id = auth.uid())
   );
-CREATE POLICY "escrow_milestones_insert_parties" ON public.escrow_milestones
-  FOR INSERT WITH CHECK (payer_id = auth.uid() OR public.is_admin());
-CREATE POLICY "escrow_milestones_update_parties" ON public.escrow_milestones
-  FOR UPDATE USING (payer_id = auth.uid() OR payee_id = auth.uid() OR public.is_admin());
+
+REVOKE ALL ON TABLE public.escrow_milestones FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.escrow_milestones TO authenticated;
 
 CREATE POLICY "payments_select" ON public.payments
   FOR SELECT USING (
