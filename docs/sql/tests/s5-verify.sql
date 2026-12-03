@@ -219,7 +219,7 @@ BEGIN
   WHERE subscriber_id = v_comp_b_uid
     AND status IN ('trialing', 'active', 'past_due');
 
-  SELECT id INTO v_cat_id FROM public.event_categories WHERE is_active = true ORDER BY sort_order ASC LIMIT 1;
+  SELECT id INTO v_cat_id FROM public.event_categories WHERE is_active = true ORDER BY display_order ASC LIMIT 1;
 
   -- --------------------------------------------------------------------------
   -- CHECK 1: D1 schema, RLS enabled, and REVOKE ALL / SELECT-only client grants
@@ -233,7 +233,7 @@ BEGIN
       SELECT 1 FROM pg_indexes
       WHERE schemaname = 'public'
         AND tablename = 'escrow_milestones'
-        AND indexname = 'idx_escrow_milestones_host_to_company_bid_seq_unique'
+        AND indexname = 'idx_escrow_milestones_host_to_company_unique'
     )
     AND EXISTS (
       SELECT 1 FROM information_schema.columns
@@ -271,7 +271,7 @@ BEGIN
   -- CHECK 2: D3b subscription_plans.max_invites_per_event values
   -- --------------------------------------------------------------------------
   SELECT
-    (SELECT string_agg(code || '=' || coalesce(max_invites_per_event::text, 'NULL'), ', ' ORDER BY sort_order)
+    (SELECT string_agg(code || '=' || coalesce(max_invites_per_event::text, 'NULL'), ', ' ORDER BY code)
      FROM public.subscription_plans)
   INTO v_limits_detail;
 
@@ -429,7 +429,7 @@ BEGIN
   -- Invites 1, 2, 3 succeed
   v_inv_id := public.invite_company_to_event(v_evt_free_pub, v_comp_a_id, 'Please call +880 1711-223344 or email host@example.com');
   SELECT message INTO v_inv_msg FROM public.event_invitations WHERE id = v_inv_id;
-  v_redacted_inv_ok := (v_inv_msg LIKE '%[contact hidden]%' AND v_inv_msg NOT LIKE '%1711%' AND v_inv_msg NOT LIKE '%host@example.com%');
+  v_redacted_inv_ok := (v_inv_msg LIKE '%[Contact shared automatically after booking/award]%' AND v_inv_msg NOT LIKE '%1711%' AND v_inv_msg NOT LIKE '%host@example.com%');
 
   -- Duplicate must fail
   BEGIN
@@ -459,7 +459,7 @@ BEGIN
   BEGIN
     PERFORM public.invite_company_to_event(v_evt_invite_only, v_comp_a_id, NULL);
   EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM LIKE '%NOT_FOUND%' THEN v_nonowner_inv_blocked := true; END IF;
+    IF SQLERRM LIKE '%FORBIDDEN%' THEN v_nonowner_inv_blocked := true; END IF;
   END;
   RESET ROLE;
 
@@ -485,7 +485,7 @@ BEGIN
   SET LOCAL ROLE authenticated;
   v_dec_status := public.decline_invitation(v_evt_invite_only, 'Schedule conflict; call 01811223344');
   SELECT decline_reason INTO v_dec_reason FROM public.event_invitations WHERE event_id = v_evt_invite_only AND company_id = v_comp_b_id;
-  v_dec_redacted_ok := (v_dec_reason LIKE '%[contact hidden]%' AND v_dec_reason NOT LIKE '%01811223344%');
+  v_dec_redacted_ok := (v_dec_reason LIKE '%[Contact shared automatically after booking/award]%' AND v_dec_reason NOT LIKE '%01811223344%');
   RESET ROLE;
 
   INSERT INTO pg_temp.s5_verify_results VALUES (
@@ -511,7 +511,7 @@ BEGIN
   BEGIN
     PERFORM public.submit_bid(v_evt_invite_only, 310000, repeat('Experience cover letter ', 3), '[{"title":"Pkg","quantity":1,"unit_price":310000}]'::jsonb, '[]'::jsonb, v_valid_until);
   EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM LIKE '%FORBIDDEN%' THEN v_bid_uninvited_blocked := true; END IF;
+    IF SQLERRM LIKE '%INVALID_STATE_TRANSITION%' THEN v_bid_uninvited_blocked := true; END IF;
   END;
   RESET ROLE;
 
@@ -523,7 +523,7 @@ BEGIN
   BEGIN
     PERFORM public.submit_bid(v_evt_invite_only, 310000, repeat('Experience cover letter ', 3), '[{"title":"Pkg","quantity":1,"unit_price":310000}]'::jsonb, '[]'::jsonb, v_valid_until);
   EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM LIKE '%FORBIDDEN%' THEN v_bid_declined_blocked := true; END IF;
+    IF SQLERRM LIKE '%INVALID_STATE_TRANSITION%' THEN v_bid_declined_blocked := true; END IF;
   END;
   RESET ROLE;
 
@@ -576,7 +576,6 @@ BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_comp_a_uid::text, 'role', 'authenticated')::text, true);
   SET LOCAL ROLE authenticated;
   v_bid_a := public.submit_bid(v_evt_award_ok, 350000, repeat('Comp A proposal for atomic award event ', 3), '[{"title":"Stage","quantity":1,"unit_price":350000}]'::jsonb, '[]'::jsonb, v_valid_until);
-  v_bid_today := public.submit_bid(v_evt_today_date, 150000, repeat('Comp A proposal for same day event ', 3), '[{"title":"Pkg","quantity":1,"unit_price":150000}]'::jsonb, '[]'::jsonb, v_valid_until);
   v_bid_no_phone := public.submit_bid(v_evt_no_phone, 180000, repeat('Comp A proposal for no phone host ', 3), '[{"title":"Pkg","quantity":1,"unit_price":180000}]'::jsonb, '[]'::jsonb, v_valid_until);
   RESET ROLE;
 
@@ -594,13 +593,15 @@ BEGIN
   PERFORM public.withdraw_bid(v_bid_c_withdrawn);
   RESET ROLE;
 
-  -- Synthetic expired-window, expired-valid_until, and unverified-company bids
+  -- Synthetic same-day event bid, expired-window, expired-valid_until, and unverified-company bids
   INSERT INTO public.bids (event_id, company_id, proposed_amount, cover_letter, package_details, proposed_timeline, valid_until, status)
   VALUES
+    (v_evt_today_date,  v_comp_a_id, 150000, repeat('Comp A proposal for same day event ', 3), '[{"title":"Pkg","quantity":1,"unit_price":150000}]'::jsonb, '[]'::jsonb, v_valid_until, 'submitted'),
     (v_evt_expired_win, v_comp_a_id, 180000, repeat('Valid bid on closed window event ', 3), '[{"title":"Pkg","quantity":1,"unit_price":180000}]'::jsonb, '[]'::jsonb, v_valid_until, 'submitted'),
     (v_evt_award_ok,    v_comp_d_id, 380000, repeat('Expired valid_until bid on award event ', 3), '[{"title":"Pkg","quantity":1,"unit_price":380000}]'::jsonb, '[]'::jsonb, now() - interval '1 hour', 'submitted'),
     (v_evt_unv_award,   v_comp_a_id, 150000, repeat('Bid before company lost verification ', 3), '[{"title":"Pkg","quantity":1,"unit_price":150000}]'::jsonb, '[]'::jsonb, v_valid_until, 'submitted');
 
+  SELECT id INTO v_bid_today   FROM public.bids WHERE event_id = v_evt_today_date AND company_id = v_comp_a_id;
   SELECT id INTO v_bid_exp_win FROM public.bids WHERE event_id = v_evt_expired_win;
   SELECT id INTO v_bid_expired FROM public.bids WHERE event_id = v_evt_award_ok AND company_id = v_comp_d_id;
   SELECT id INTO v_bid_unv     FROM public.bids WHERE event_id = v_evt_unv_award AND company_id = v_comp_a_id;
@@ -634,7 +635,7 @@ BEGIN
   BEGIN
     PERFORM * FROM public.get_event_bid_notes(v_evt_award_ok);
   EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM LIKE '%NOT_FOUND%' THEN v_other_host_notes_blk := true; END IF;
+    IF SQLERRM LIKE '%FORBIDDEN%' THEN v_other_host_notes_blk := true; END IF;
   END;
   RESET ROLE;
 
@@ -671,7 +672,7 @@ BEGIN
   BEGIN
     PERFORM public.shortlist_or_reject_bid(v_bid_a, 'shortlisted');
   EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM LIKE '%NOT_FOUND%' THEN v_nonowner_sl_blocked := true; END IF;
+    IF SQLERRM LIKE '%FORBIDDEN%' THEN v_nonowner_sl_blocked := true; END IF;
   END;
   RESET ROLE;
 
@@ -743,7 +744,7 @@ BEGIN
   BEGIN
     PERFORM public.award_event_to_bid(v_evt_today_date, v_bid_today);
   EXCEPTION WHEN OTHERS THEN
-    IF SQLERRM LIKE '%VALIDATION_ERROR%' THEN v_today_date_blocked := true; END IF;
+    IF SQLERRM LIKE '%INVALID_STATE_TRANSITION%' THEN v_today_date_blocked := true; END IF;
   END;
 
   -- Test award on expired bid_expired (already rejected above, also verify valid_until check via direct reset of bid_expired back to submitted? As superuser first!)

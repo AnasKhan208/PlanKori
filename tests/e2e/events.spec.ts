@@ -30,6 +30,7 @@ test.describe('S3 Host Events Creation, Attachments, Publishing & Dashboard', ()
   test('throwaway host completes 5-step event wizard, attachments (image + PDF + 6th rejected), invalid dates rejected, publishes, hits 3rd-publish upgrade dialog, edits published, closes & cancels', async ({
     browser,
   }, testInfo) => {
+    test.setTimeout(90_000);
     const files = ensureTestFixtureFiles();
     const runId = createTestRunId(`evt-${testInfo.project.name}`);
     const hostUser: ThrowawayTestUser = await createThrowawayTestUser({

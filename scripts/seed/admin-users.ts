@@ -49,10 +49,17 @@ export async function listAllPlankoriTestUsers(
   let page = 1;
 
   while (true) {
-    const { data, error } = await admin.auth.admin.listUsers({
+    let { data, error } = await admin.auth.admin.listUsers({
       page,
       perPage,
     });
+
+    if (error) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const retry = await admin.auth.admin.listUsers({ page, perPage });
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       throw new Error(`Failed to list auth users: ${error.message}`);

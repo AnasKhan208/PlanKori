@@ -221,6 +221,8 @@ export function InviteCompanySheet({
                 <Button
                   type="submit"
                   variant="secondary"
+                  aria-label={t('searchLabel')}
+                  data-testid="invite-search-btn"
                   disabled={isLoading}
                   className="min-h-11 shrink-0 px-4"
                 >

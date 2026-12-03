@@ -320,7 +320,7 @@ export async function getHostMonthlyQuotaSummary(
     supabase
       .from('subscriptions')
       .select(
-        'status, subscription_plans ( code, tier, name_en, name_bn, price_monthly_bdt, price_annual_bdt, max_events_per_month, max_invites_per_event )'
+        'status, subscription_plans!subscriptions_plan_id_fkey ( code, tier, name_en, name_bn, price_monthly_bdt, price_annual_bdt, max_events_per_month, max_invites_per_event )'
       )
       .eq('subscriber_id', userId)
       .in('status', ['trialing', 'active', 'past_due'])

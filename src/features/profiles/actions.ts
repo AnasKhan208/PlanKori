@@ -348,7 +348,7 @@ export async function updateCompanyProfile(
         .maybeSingle(),
       caller.supabase
         .from('subscriptions')
-        .select('subscription_plans ( max_portfolio_images )')
+        .select('subscription_plans!subscriptions_plan_id_fkey ( max_portfolio_images )')
         .eq('subscriber_id', caller.userId)
         .in('status', ['trialing', 'active', 'past_due'])
         .maybeSingle(),

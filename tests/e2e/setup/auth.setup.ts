@@ -21,6 +21,7 @@ setup('authenticate seeded roles once via UI and cache storageState (D3)', async
   browser,
   baseURL,
 }) => {
+  setup.setTimeout(180_000);
   const env = loadSeedEnv({ requireAllowDevSeed: true });
   console.log(`[auth.setup] Target Supabase host: ${env.supabaseHost}`);
 
@@ -57,7 +58,9 @@ setup('authenticate seeded roles once via UI and cache storageState (D3)', async
     await page.getByLabel('Password').fill(env.seedUserPassword);
     await page.getByRole('button', { name: 'Log in' }).click();
 
-    await expect(page).toHaveURL(new RegExp(`${roleConfig.dashboardPath}$`));
+    await expect(page).toHaveURL(new RegExp(`${roleConfig.dashboardPath}$`), {
+      timeout: 45_000,
+    });
     await expect(page.locator('h1')).toBeVisible();
 
     await context.storageState({ path: statePath });

@@ -247,9 +247,21 @@ test.describe('Responsive Layout & Mobile Touch Target Checks', () => {
     );
     expect(hostProfile).not.toBeNull();
     const hostEvents = await listEventsForHostWithAdmin(hostProfile!.id);
-    const targetEvent = hostEvents.find(
-      (e) => e.status === 'published' && !e.is_invite_only
-    );
+    const nowMs = Date.now();
+    const targetEvent =
+      hostEvents.find(
+        (e) =>
+          e.title.startsWith('Biye & Reception') &&
+          e.status === 'published' &&
+          !e.is_invite_only &&
+          Date.parse(e.bidding_deadline) > nowMs
+      ) ??
+      hostEvents.find(
+        (e) =>
+          e.status === 'published' &&
+          !e.is_invite_only &&
+          Date.parse(e.bidding_deadline) > nowMs
+      );
     expect(targetEvent).toBeDefined();
 
     const context = await browser.newContext({
@@ -299,7 +311,17 @@ test.describe('Responsive Layout & Mobile Touch Target Checks', () => {
     );
     expect(hostProfile).not.toBeNull();
     const hostEvents = await listEventsForHostWithAdmin(hostProfile!.id);
-    const openEvent = hostEvents.find((e) => e.status === 'published');
+    const nowMs = Date.now();
+    const openEvent =
+      hostEvents.find(
+        (e) =>
+          e.title.startsWith('Biye & Reception') &&
+          e.status === 'published' &&
+          Date.parse(e.bidding_deadline) > nowMs
+      ) ??
+      hostEvents.find(
+        (e) => e.status === 'published' && Date.parse(e.bidding_deadline) > nowMs
+      );
     const awardedEvent = hostEvents.find((e) => e.status === 'awarded');
     expect(openEvent).toBeDefined();
     expect(awardedEvent).toBeDefined();

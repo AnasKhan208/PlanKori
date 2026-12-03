@@ -48,7 +48,7 @@ export async function getOptionalSessionProfile(): Promise<AuthenticatedSessionD
   const { data: subscription } = await supabase
     .from('subscriptions')
     .select(
-      'status, subscription_plans ( code, tier, name_en, name_bn, max_portfolio_images )'
+      'status, subscription_plans!subscriptions_plan_id_fkey ( code, tier, name_en, name_bn, max_portfolio_images )'
     )
     .eq('subscriber_id', user.id)
     .in('status', ['trialing', 'active', 'past_due'])

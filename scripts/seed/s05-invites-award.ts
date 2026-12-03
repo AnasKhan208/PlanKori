@@ -281,7 +281,7 @@ export const s05InvitesAwardSeed: SeedSliceModule = {
     // Look up awarded company's current commission_rate_pct (mirrors award_event_to_bid)
     const { data: subRow } = await admin
       .from('subscriptions')
-      .select('status, grace_period_end, subscription_plans(commission_rate_pct)')
+      .select('status, grace_period_end, subscription_plans!subscriptions_plan_id_fkey(commission_rate_pct)')
       .eq('subscriber_id', utsabAccount.userId)
       .in('status', ['trialing', 'active', 'past_due'])
       .maybeSingle();
