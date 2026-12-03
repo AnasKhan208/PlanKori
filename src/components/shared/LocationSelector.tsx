@@ -25,7 +25,12 @@ interface LocationSelectorProps {
   divisionError?: string;
   districtError?: string;
   disabled?: boolean;
+  allowAll?: boolean;
+  allDivisionsLabel?: string;
+  allDistrictsLabel?: string;
 }
+
+const ALL_OPTION_SENTINEL = '__ALL__';
 
 export function LocationSelector({
   division,
@@ -35,6 +40,9 @@ export function LocationSelector({
   divisionError,
   districtError,
   disabled = false,
+  allowAll = false,
+  allDivisionsLabel,
+  allDistrictsLabel,
 }: LocationSelectorProps) {
   const locale = useLocale();
   const t = useTranslations('profiles.location');
@@ -45,7 +53,7 @@ export function LocationSelector({
   const availableDistricts = getDistrictsByDivision(division);
 
   function handleDivisionSelect(nextVal: string | null) {
-    const resolved = nextVal ?? '';
+    const resolved = !nextVal || nextVal === ALL_OPTION_SENTINEL ? '' : nextVal;
     if (resolved !== division) {
       onDivisionChange(resolved);
       onDistrictChange('');
@@ -53,7 +61,8 @@ export function LocationSelector({
   }
 
   function handleDistrictSelect(nextVal: string | null) {
-    onDistrictChange(nextVal ?? '');
+    const resolved = !nextVal || nextVal === ALL_OPTION_SENTINEL ? '' : nextVal;
+    onDistrictChange(resolved);
   }
 
   return (
@@ -66,7 +75,7 @@ export function LocationSelector({
           {t('divisionLabel')}
         </Label>
         <Select
-          value={division || null}
+          value={division || (allowAll ? ALL_OPTION_SENTINEL : null)}
           disabled={disabled}
           onValueChange={handleDivisionSelect}
         >
@@ -78,10 +87,17 @@ export function LocationSelector({
             <SelectValue placeholder={t('divisionPlaceholder')}>
               {division
                 ? getDivisionLabel(division, locale)
-                : t('divisionPlaceholder')}
+                : allowAll
+                  ? (allDivisionsLabel ?? t('divisionPlaceholder'))
+                  : t('divisionPlaceholder')}
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
+            {allowAll && (
+              <SelectItem value={ALL_OPTION_SENTINEL} className="min-h-10">
+                {allDivisionsLabel ?? t('divisionPlaceholder')}
+              </SelectItem>
+            )}
             {BD_DIVISIONS.map((div) => (
               <SelectItem
                 key={div.name_en}
@@ -108,7 +124,7 @@ export function LocationSelector({
           {t('districtLabel')}
         </Label>
         <Select
-          value={district || null}
+          value={district || (allowAll && division ? ALL_OPTION_SENTINEL : null)}
           disabled={disabled || !division}
           onValueChange={handleDistrictSelect}
         >
@@ -125,11 +141,18 @@ export function LocationSelector({
               {district
                 ? getDistrictLabel(district, locale)
                 : division
-                  ? t('districtPlaceholder')
+                  ? allowAll
+                    ? (allDistrictsLabel ?? t('districtPlaceholder'))
+                    : t('districtPlaceholder')
                   : t('selectDivisionFirst')}
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
+            {allowAll && division && (
+              <SelectItem value={ALL_OPTION_SENTINEL} className="min-h-10">
+                {allDistrictsLabel ?? t('districtPlaceholder')}
+              </SelectItem>
+            )}
             {availableDistricts.map((dist) => (
               <SelectItem
                 key={dist.name_en}

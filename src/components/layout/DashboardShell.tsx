@@ -103,8 +103,8 @@ const SIDEBAR_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
     { key: 'home', href: '/vendor/dashboard', icon: HomeIcon },
     { key: 'vendorProfile', href: '/vendor/profile', icon: StoreIcon },
     { key: 'verification', href: '/vendor/verification', icon: ShieldCheckIcon },
-    { key: 'services', icon: PackageIcon, comingSoon: true },
-    { key: 'calendar', icon: CalendarDaysIcon, comingSoon: true },
+    { key: 'services', href: '/vendor/services', icon: PackageIcon },
+    { key: 'calendar', href: '/vendor/availability', icon: CalendarDaysIcon },
     { key: 'rfqs', icon: FileSpreadsheetIcon, comingSoon: true },
     { key: 'bookings', icon: ClipboardListIcon, comingSoon: true },
     { key: 'messages', icon: MessageSquareIcon, comingSoon: true },
@@ -136,9 +136,9 @@ const MOBILE_PRIMARY_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
   ],
   vendor: [
     { key: 'home', href: '/vendor/dashboard', icon: HomeIcon },
+    { key: 'services', href: '/vendor/services', icon: PackageIcon },
+    { key: 'calendar', href: '/vendor/availability', icon: CalendarDaysIcon },
     { key: 'vendorProfile', href: '/vendor/profile', icon: StoreIcon },
-    { key: 'verification', href: '/vendor/verification', icon: ShieldCheckIcon },
-    { key: 'services', icon: PackageIcon, comingSoon: true },
   ],
   admin: [
     { key: 'home', href: '/admin/dashboard', icon: HomeIcon },
@@ -318,6 +318,12 @@ export function DashboardShell({ session, children }: DashboardShellProps) {
               className="inline-flex min-h-9 items-center rounded-md px-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               {tCommon('companiesDirectory')}
+            </Link>
+            <Link
+              href="/vendors"
+              className="inline-flex min-h-9 items-center rounded-md px-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              {tCommon('vendorsDirectory')}
             </Link>
           </div>
 

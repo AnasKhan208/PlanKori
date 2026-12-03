@@ -315,3 +315,180 @@ export function isWithinAwardWindow(
   }
   return now.getTime() <= deadlineMs + SEVEN_DAYS_MS;
 }
+
+export const AVAILABILITY_PREVIEW_DAYS = 90;
+export const AVAILABILITY_MAX_WINDOW_DAYS = 365;
+export const AVAILABILITY_MAX_BULK_DATES = 366;
+
+/**
+ * Returns `[start, end]` inclusive `YYYY-MM-DD` strings in `Asia/Dhaka`
+ * spanning `daysAhead` days starting from Dhaka today (e.g. `daysAhead = 89` gives 90 days).
+ */
+export function getDhakaDateWindow(
+  daysAhead: number = AVAILABILITY_MAX_WINDOW_DAYS,
+  now: Date = new Date()
+): { start: string; end: string } {
+  const safeDays = Math.max(0, Math.floor(daysAhead));
+  const start = getTodayInDhaka(now);
+  const end = addDaysToDhakaDate(start, safeDays);
+  return { start, end };
+}
+
+/**
+ * Returns true if `dateStr` is a valid `YYYY-MM-DD` string between Dhaka today
+ * and `maxDaysAhead` days ahead (inclusive).
+ */
+export function isDateWithinAvailabilityWindow(
+  dateStr: string,
+  maxDaysAhead: number = AVAILABILITY_MAX_WINDOW_DAYS,
+  now: Date = new Date()
+): boolean {
+  if (!isValidIsoDateString(dateStr)) {
+    return false;
+  }
+  const { start, end } = getDhakaDateWindow(maxDaysAhead, now);
+  return dateStr >= start && dateStr <= end;
+}
+
+/**
+ * Expands two `YYYY-MM-DD` dates (in either order) into a sorted, deduplicated
+ * array of `YYYY-MM-DD` strings without timezone shifting.
+ */
+export function expandDateRange(
+  startDate: string,
+  endDate: string,
+  maxDates: number = AVAILABILITY_MAX_BULK_DATES
+): string[] {
+  if (!isValidIsoDateString(startDate) || !isValidIsoDateString(endDate)) {
+    throw new Error('Invalid YYYY-MM-DD date range');
+  }
+  const [from, to] = startDate <= endDate ? [startDate, endDate] : [endDate, startDate];
+  const dates: string[] = [];
+  let cursor = from;
+  while (cursor <= to) {
+    dates.push(cursor);
+    if (dates.length > maxDates) {
+      throw new Error(`Date range exceeds maximum of ${maxDates} dates`);
+    }
+    cursor = addDaysToDhakaDate(cursor, 1);
+  }
+  return dates;
+}
+
+export interface MonthCalendarCell {
+  date: string;
+  dayOfMonth: number;
+  inCurrentMonth: boolean;
+  dayOfWeek: number; // 0 = Sunday .. 6 = Saturday
+}
+
+/**
+ * Builds a 5- or 6-row Sunday-first calendar grid for `(year, monthIndex0)`
+ * using pure UTC calendar arithmetic so dates never shift across timezones.
+ */
+export function getMonthGridDays(
+  year: number,
+  monthIndex0: number
+): MonthCalendarCell[] {
+  const firstOfMonth = new Date(Date.UTC(year, monthIndex0, 1));
+  const firstWeekday = firstOfMonth.getUTCDay();
+  const daysInMonth = new Date(Date.UTC(year, monthIndex0 + 1, 0)).getUTCDate();
+  const totalCells = Math.ceil((firstWeekday + daysInMonth) / 7) * 7;
+
+  const cells: MonthCalendarCell[] = [];
+  for (let i = 0; i < totalCells; i += 1) {
+    const dayOffset = i - firstWeekday;
+    const cellDt = new Date(Date.UTC(year, monthIndex0, 1 + dayOffset));
+    const cellYear = cellDt.getUTCFullYear();
+    const cellMonth0 = cellDt.getUTCMonth();
+    const cellDay = cellDt.getUTCDate();
+    cells.push({
+      date: `${cellYear}-${pad2(cellMonth0 + 1)}-${pad2(cellDay)}`,
+      dayOfMonth: cellDay,
+      inCurrentMonth: cellYear === year && cellMonth0 === monthIndex0,
+      dayOfWeek: cellDt.getUTCDay(),
+    });
+  }
+  return cells;
+}
+
+/**
+ * Returns all `YYYY-MM-DD` strings in `(year, monthIndex0)` matching `weekday`
+ * (0 = Sun .. 6 = Sat) constrained to `[minDate, maxDate]`.
+ */
+export function getDatesForWeekdayInMonth(
+  year: number,
+  monthIndex0: number,
+  weekday: number,
+  minDate: string,
+  maxDate: string
+): string[] {
+  if (weekday < 0 || weekday > 6) {
+    return [];
+  }
+  const daysInMonth = new Date(Date.UTC(year, monthIndex0 + 1, 0)).getUTCDate();
+  const matched: string[] = [];
+  for (let d = 1; d <= daysInMonth; d += 1) {
+    const dt = new Date(Date.UTC(year, monthIndex0, d));
+    if (dt.getUTCDay() !== weekday) {
+      continue;
+    }
+    const iso = `${year}-${pad2(monthIndex0 + 1)}-${pad2(d)}`;
+    if (iso >= minDate && iso <= maxDate) {
+      matched.push(iso);
+    }
+  }
+  return matched;
+}
+
+export function getDhakaYearMonth(now: Date = new Date()): {
+  year: number;
+  monthIndex0: number;
+} {
+  const today = getTodayInDhaka(now);
+  return {
+    year: Number(today.slice(0, 4)),
+    monthIndex0: Number(today.slice(5, 7)) - 1,
+  };
+}
+
+export function getDhakaMonthRange(now: Date = new Date()): {
+  start: string;
+  end: string;
+  year: number;
+  monthIndex0: number;
+} {
+  const { year, monthIndex0 } = getDhakaYearMonth(now);
+  const lastDay = new Date(Date.UTC(year, monthIndex0 + 1, 0)).getUTCDate();
+  return {
+    start: `${year}-${pad2(monthIndex0 + 1)}-01`,
+    end: `${year}-${pad2(monthIndex0 + 1)}-${pad2(lastDay)}`,
+    year,
+    monthIndex0,
+  };
+}
+
+export function addMonthsToYearMonth(
+  year: number,
+  monthIndex0: number,
+  deltaMonths: number
+): { year: number; monthIndex0: number } {
+  const total = year * 12 + monthIndex0 + deltaMonths;
+  const nextYear = Math.floor(total / 12);
+  const nextMonth0 = ((total % 12) + 12) % 12;
+  return { year: nextYear, monthIndex0: nextMonth0 };
+}
+
+export function formatDhakaMonthYear(
+  year: number,
+  monthIndex0: number,
+  locale = 'en'
+): string {
+  const dt = new Date(Date.UTC(year, monthIndex0, 15, 6, 0, 0));
+  const formatted = new Intl.DateTimeFormat(locale === 'bn' ? 'bn-BD' : 'en-GB', {
+    timeZone: DHAKA_TIMEZONE,
+    month: 'long',
+    year: 'numeric',
+  }).format(dt);
+  return locale === 'bn' ? toBengaliDigits(formatted) : formatted;
+}

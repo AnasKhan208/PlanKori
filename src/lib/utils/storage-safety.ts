@@ -390,3 +390,37 @@ export function validateEventAttachmentRules(params: {
     mimeType: metaCheck.mimeType,
   };
 }
+
+export function validatePortfolioImageMetadata(meta: {
+  sizeBytes: unknown;
+  mimeType: unknown;
+}): {
+  valid: boolean;
+  reason?: 'INVALID_SIZE' | 'FILE_TOO_LARGE' | 'INVALID_MIME_TYPE';
+  sizeBytes?: number;
+  mimeType?: AllowedImageMimeType;
+} {
+  const numericSize =
+    typeof meta.sizeBytes === 'number' ? meta.sizeBytes : Number.NaN;
+
+  if (!Number.isInteger(numericSize) || numericSize <= 0) {
+    return { valid: false, reason: 'INVALID_SIZE' };
+  }
+
+  if (numericSize > PORTFOLIO_MAX_BYTES) {
+    return { valid: false, reason: 'FILE_TOO_LARGE' };
+  }
+
+  if (
+    typeof meta.mimeType !== 'string' ||
+    !(IMAGE_ALLOWED_MIME_TYPES as readonly string[]).includes(meta.mimeType)
+  ) {
+    return { valid: false, reason: 'INVALID_MIME_TYPE' };
+  }
+
+  return {
+    valid: true,
+    sizeBytes: numericSize,
+    mimeType: meta.mimeType as AllowedImageMimeType,
+  };
+}

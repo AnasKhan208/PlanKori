@@ -357,7 +357,7 @@ GRANT SELECT (
   proposed_timeline, valid_until, status, withdrawn_at, accepted_at, created_at, updated_at
 ) ON TABLE public.bids TO authenticated;
 
--- 4.10 Vendor Services
+-- 4.10 Vendor Services (S6 D1/D2/D4: column-limited INSERT/UPDATE, no DELETE, RPC-only activation/archive)
 CREATE POLICY "vendor_services_select" ON public.vendor_services
   FOR SELECT USING (
     public.is_admin()
@@ -368,31 +368,66 @@ CREATE POLICY "vendor_services_select" ON public.vendor_services
     )
   );
 CREATE POLICY "vendor_services_insert" ON public.vendor_services
-  FOR INSERT WITH CHECK (vendor_id = public.current_vendor_id());
+  FOR INSERT WITH CHECK (
+    vendor_id = public.current_vendor_id()
+    AND EXISTS (
+      SELECT 1 FROM public.vendors v
+      WHERE v.id = vendor_services.vendor_id
+        AND v.owner_id = auth.uid()
+        AND v.deleted_at IS NULL
+        AND v.verification_status <> 'suspended'
+    )
+  );
 CREATE POLICY "vendor_services_update" ON public.vendor_services
-  FOR UPDATE USING (vendor_id = public.current_vendor_id() OR public.is_admin());
-CREATE POLICY "vendor_services_delete" ON public.vendor_services
-  FOR DELETE USING (vendor_id = public.current_vendor_id() OR public.is_admin());
+  FOR UPDATE USING (
+    public.is_admin()
+    OR (
+      vendor_id = public.current_vendor_id()
+      AND deleted_at IS NULL
+      AND EXISTS (
+        SELECT 1 FROM public.vendors v
+        WHERE v.id = vendor_services.vendor_id
+          AND v.owner_id = auth.uid()
+          AND v.deleted_at IS NULL
+          AND v.verification_status <> 'suspended'
+      )
+    )
+  )
+  WITH CHECK (
+    public.is_admin()
+    OR (
+      vendor_id = public.current_vendor_id()
+      AND deleted_at IS NULL
+      AND EXISTS (
+        SELECT 1 FROM public.vendors v
+        WHERE v.id = vendor_services.vendor_id
+          AND v.owner_id = auth.uid()
+          AND v.deleted_at IS NULL
+          AND v.verification_status <> 'suspended'
+      )
+    )
+  );
 
--- 4.11 Vendor Availability
+REVOKE ALL ON TABLE public.vendor_services FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.vendor_services TO anon, authenticated;
+GRANT INSERT (
+  vendor_id, category_id, title, description, pricing_unit, base_price,
+  min_order_qty, max_capacity, inclusions, portfolio_images
+) ON TABLE public.vendor_services TO authenticated;
+GRANT UPDATE (
+  category_id, title, description, pricing_unit, base_price,
+  min_order_qty, max_capacity, inclusions, portfolio_images
+) ON TABLE public.vendor_services TO authenticated;
+
+-- 4.11 Vendor Availability (S6 D3/D4: base table owner/admin SELECT only; RPC-only writes; public reads via public_vendor_availability)
 CREATE POLICY "vendor_availability_select" ON public.vendor_availability
   FOR SELECT USING (
     public.is_admin()
     OR vendor_id = public.current_vendor_id()
-    OR EXISTS (SELECT 1 FROM public.public_vendors pv WHERE pv.id = vendor_availability.vendor_id)
   );
-CREATE POLICY "vendor_availability_insert" ON public.vendor_availability
-  FOR INSERT WITH CHECK (vendor_id = public.current_vendor_id());
-CREATE POLICY "vendor_availability_update" ON public.vendor_availability
-  FOR UPDATE USING (
-    public.is_admin()
-    OR (vendor_id = public.current_vendor_id() AND status <> 'booked')
-  );
-CREATE POLICY "vendor_availability_delete" ON public.vendor_availability
-  FOR DELETE USING (
-    public.is_admin()
-    OR (vendor_id = public.current_vendor_id() AND status <> 'booked')
-  );
+
+REVOKE ALL ON TABLE public.vendor_availability FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.vendor_availability TO authenticated;
 
 -- 4.12 RFQs & Quotations
 CREATE POLICY "rfqs_select" ON public.rfqs
