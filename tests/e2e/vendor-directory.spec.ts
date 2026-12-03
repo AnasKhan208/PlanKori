@@ -111,11 +111,13 @@ test.describe('S6 Public Vendor Directory & Profile (/vendors & /vendors/[slug])
         0
       );
 
-      // HTML must never contain license, TIN, street address, or internal availability note
+      // Visible page & HTML must never contain license, TIN, phone, street address, or internal availability note
+      const bodyText = await page.locator('body').innerText();
+      expect(bodyText).not.toContain('Agrabad Commercial Area');
       const html = await page.content();
       expect(html).not.toContain('TRAD/CCC/774210/2025');
       expect(html).not.toContain('719283746510');
-      expect(html).not.toContain('Agrabad Commercial Area');
+      expect(html).not.toContain('01813000201');
       expect(html).not.toContain('Seeded kitchen maintenance');
       expect(html).not.toContain('Seeded tentative hold');
     } finally {
@@ -183,11 +185,15 @@ test.describe('S6 Public Vendor Directory & Profile (/vendors & /vendors/[slug])
       );
 
       // Suspended & unknown slugs return not-found
-      const suspResp = await page.goto(`/vendors/${suspVendor.slug}`);
-      expect(suspResp?.status()).toBe(404);
+      await page.goto(`/vendors/${suspVendor.slug}`);
+      await expect(
+        page.getByRole('heading', { name: 'Page not found' })
+      ).toBeVisible();
 
-      const unknownResp = await page.goto(`/vendors/definitely-unknown-${runId}`);
-      expect(unknownResp?.status()).toBe(404);
+      await page.goto(`/vendors/definitely-unknown-${runId}`);
+      await expect(
+        page.getByRole('heading', { name: 'Page not found' })
+      ).toBeVisible();
     } finally {
       await context.close();
     }

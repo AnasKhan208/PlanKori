@@ -160,7 +160,11 @@ test.describe('S6 Vendor Services & Availability Calendar', () => {
       await expect(
         page.getByTestId('vendor-service-limit-dialog')
       ).toBeVisible();
-      await page.getByRole('button', { name: 'Close' }).click();
+      await page
+        .getByTestId('vendor-service-limit-dialog')
+        .getByRole('button', { name: 'Close' })
+        .first()
+        .click();
 
       await expect(
         page.getByText(`Holud Palki Addon ${runId}`)
@@ -227,7 +231,9 @@ test.describe('S6 Vendor Services & Availability Calendar', () => {
     try {
       await vendorPage.goto('/vendor/services');
       await expect(
-        vendorPage.getByText(/Verification Required|Profile Under Review/i)
+        vendorPage.getByText(
+          /Complete KYC Verification to Unlock Transactions|KYC Verification Submitted/i
+        )
       ).toBeVisible();
 
       await vendorPage.getByRole('button', { name: 'Create First Package' }).click();
@@ -304,7 +310,7 @@ test.describe('S6 Vendor Services & Availability Calendar', () => {
       await expect(page.getByText('3 date(s) selected')).toBeVisible();
       await page.getByRole('button', { name: 'Mark Blocked' }).click();
       await expect(
-        page.getByText('Availability calendar updated.')
+        page.getByText('Availability calendar updated.').first()
       ).toBeVisible();
 
       await expect(firstCell).toHaveAttribute('data-status', 'blocked');
@@ -319,7 +325,7 @@ test.describe('S6 Vendor Services & Availability Calendar', () => {
         .fill(`Private client hold ${runId}`);
       await page.getByRole('button', { name: 'Mark Tentative' }).click();
       await expect(
-        page.getByText('Availability calendar updated.')
+        page.getByText('Availability calendar updated.').first()
       ).toBeVisible();
       await expect(midCell).toHaveAttribute('data-status', 'tentative');
 
@@ -327,7 +333,7 @@ test.describe('S6 Vendor Services & Availability Calendar', () => {
       await midCell.click();
       await page.getByRole('button', { name: 'Mark Available' }).click();
       await expect(
-        page.getByText('Availability calendar updated.')
+        page.getByText('Availability calendar updated.').first()
       ).toBeVisible();
       await expect(midCell).toHaveAttribute('data-status', 'available');
 
