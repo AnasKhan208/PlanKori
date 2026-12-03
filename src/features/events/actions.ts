@@ -140,7 +140,7 @@ async function isHostOnPaidPlan(
 ): Promise<boolean> {
   const { data } = await supabase
     .from('subscriptions')
-    .select('subscription_plans ( tier )')
+    .select('subscription_plans!subscriptions_plan_id_fkey ( tier )')
     .eq('subscriber_id', userId)
     .in('status', ['trialing', 'active', 'past_due'])
     .maybeSingle();

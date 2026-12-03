@@ -352,7 +352,7 @@ export async function getCompanyMonthlyQuotaSummary(
     supabase
       .from('subscriptions')
       .select(
-        'status, subscription_plans ( code, tier, name_en, name_bn, price_monthly_bdt, price_annual_bdt, max_bids_per_month, max_rfqs_per_month, commission_rate_pct )'
+        'status, subscription_plans!subscriptions_plan_id_fkey ( code, tier, name_en, name_bn, price_monthly_bdt, price_annual_bdt, max_bids_per_month, max_rfqs_per_month, commission_rate_pct )'
       )
       .eq('subscriber_id', userId)
       .in('status', ['trialing', 'active', 'past_due'])

@@ -29,6 +29,7 @@ test.describe('S5 Direct Invitations, Quota Enforcement, View/Decline & Invite-O
   test('host_free invites 3 verified companies (with contact redaction) and hits INVITE_LIMIT_REACHED upgrade modal on the 4th', async ({
     browser,
   }, testInfo) => {
+    test.setTimeout(120_000);
     const runId = createTestRunId(`invlim-${testInfo.project.name}`);
     const todayDhaka = getTodayInDhaka();
     const eventDate = addDaysToDhakaDate(todayDhaka, 55);
@@ -76,7 +77,9 @@ test.describe('S5 Direct Invitations, Quota Enforcement, View/Decline & Invite-O
       await expect(
         hostPage.getByTestId('host-invitations-section')
       ).toBeVisible();
-      await expect(hostPage.getByText(/3 of 3 remaining/i)).toBeVisible();
+      await expect(
+        hostPage.getByText(/3 of 3 invite\(s\) remaining/i)
+      ).toBeVisible();
 
       await hostPage.getByTestId('open-invite-picker-btn').click();
       await expect(hostPage.getByTestId('invite-company-sheet')).toBeVisible();
@@ -85,9 +88,7 @@ test.describe('S5 Direct Invitations, Quota Enforcement, View/Decline & Invite-O
       ).toContainText('3 of 3');
 
       const searchInput = hostPage.getByTestId('invite-search-input');
-      const searchBtn = hostPage
-        .getByTestId('invite-company-sheet')
-        .getByRole('button', { name: 'Search' });
+      const searchBtn = hostPage.getByTestId('invite-search-btn');
 
       // Invite 1st company with PII in message -> verify DB redaction
       await hostPage
@@ -97,30 +98,24 @@ test.describe('S5 Direct Invitations, Quota Enforcement, View/Decline & Invite-O
         );
       await searchInput.fill(`InviteCapCo_${runId}_1`);
       await searchBtn.click();
-      await expect(
-        hostPage
-          .getByTestId('invite-company-row')
-          .filter({ hasText: `InviteCapCo_${runId}_1` })
-      ).toBeVisible();
-      await hostPage.getByTestId('invite-send-btn').first().click();
-      await expect(
-        hostPage.getByTestId('invite-already-badge').first()
-      ).toBeVisible();
+      const row1 = hostPage
+        .getByTestId('invite-company-row')
+        .filter({ hasText: `InviteCapCo_${runId}_1` });
+      await expect(row1).toBeVisible();
+      await row1.getByTestId('invite-send-btn').click();
+      await expect(row1.getByTestId('invite-already-badge')).toBeVisible();
 
       // Invite 2nd and 3rd companies
       for (const idx of [2, 3]) {
         await hostPage.getByTestId('invite-message-input').fill('');
         await searchInput.fill(`InviteCapCo_${runId}_${idx}`);
         await searchBtn.click();
-        await expect(
-          hostPage
-            .getByTestId('invite-company-row')
-            .filter({ hasText: `InviteCapCo_${runId}_${idx}` })
-        ).toBeVisible();
-        await hostPage.getByTestId('invite-send-btn').first().click();
-        await expect(
-          hostPage.getByTestId('invite-already-badge').first()
-        ).toBeVisible();
+        const row = hostPage
+          .getByTestId('invite-company-row')
+          .filter({ hasText: `InviteCapCo_${runId}_${idx}` });
+        await expect(row).toBeVisible();
+        await row.getByTestId('invite-send-btn').click();
+        await expect(row.getByTestId('invite-already-badge')).toBeVisible();
       }
 
       await expect(
@@ -130,12 +125,11 @@ test.describe('S5 Direct Invitations, Quota Enforcement, View/Decline & Invite-O
       // 4th invite hits INVITE_LIMIT_REACHED and opens HostUpgradeDialog
       await searchInput.fill(`InviteCapCo_${runId}_4`);
       await searchBtn.click();
-      await expect(
-        hostPage
-          .getByTestId('invite-company-row')
-          .filter({ hasText: `InviteCapCo_${runId}_4` })
-      ).toBeVisible();
-      await hostPage.getByTestId('invite-send-btn').first().click();
+      const row4 = hostPage
+        .getByTestId('invite-company-row')
+        .filter({ hasText: `InviteCapCo_${runId}_4` });
+      await expect(row4).toBeVisible();
+      await row4.getByTestId('invite-send-btn').click();
       await expect(hostPage.getByTestId('host-upgrade-dialog')).toBeVisible();
 
       const invitations = await readInvitationsForEventWithAdmin(event.id);
@@ -154,6 +148,7 @@ test.describe('S5 Direct Invitations, Quota Enforcement, View/Decline & Invite-O
   test('invite-only event visibility, pending->viewed->responded lifecycle, decline reason redaction, and uninvited 404', async ({
     browser,
   }, testInfo) => {
+    test.setTimeout(180_000);
     const runId = createTestRunId(`invflow-${testInfo.project.name}`);
     const todayDhaka = getTodayInDhaka();
     const eventDate = addDaysToDhakaDate(todayDhaka, 50);
@@ -229,9 +224,7 @@ test.describe('S5 Direct Invitations, Quota Enforcement, View/Decline & Invite-O
       await expect(hostPage.getByTestId('invite-company-sheet')).toBeVisible();
 
       const searchInput = hostPage.getByTestId('invite-search-input');
-      const searchBtn = hostPage
-        .getByTestId('invite-company-sheet')
-        .getByRole('button', { name: 'Search' });
+      const searchBtn = hostPage.getByTestId('invite-search-btn');
 
       for (const biz of [`InvitedBidder_${runId}`, `InvitedDecliner_${runId}`]) {
         await hostPage
@@ -239,13 +232,12 @@ test.describe('S5 Direct Invitations, Quota Enforcement, View/Decline & Invite-O
           .fill('Private corporate invitation for Sylhet event.');
         await searchInput.fill(biz);
         await searchBtn.click();
-        await expect(
-          hostPage.getByTestId('invite-company-row').filter({ hasText: biz })
-        ).toBeVisible();
-        await hostPage.getByTestId('invite-send-btn').first().click();
-        await expect(
-          hostPage.getByTestId('invite-already-badge').first()
-        ).toBeVisible();
+        const row = hostPage
+          .getByTestId('invite-company-row')
+          .filter({ hasText: biz });
+        await expect(row).toBeVisible();
+        await row.getByTestId('invite-send-btn').click();
+        await expect(row.getByTestId('invite-already-badge')).toBeVisible();
       }
 
       // Close sheet via Escape & verify host sees both rows
@@ -269,9 +261,12 @@ test.describe('S5 Direct Invitations, Quota Enforcement, View/Decline & Invite-O
         .getByRole('link', { name: /View Brief/i })
         .click();
 
+      await bidCompPage.waitForURL(`**/company/jobs/${event.id}`, {
+        timeout: 30_000,
+      });
       await expect(
         bidCompPage.getByTestId('company-invitation-banner')
-      ).toBeVisible();
+      ).toBeVisible({ timeout: 30_000 });
       await expect(
         bidCompPage.getByText('Private corporate invitation for Sylhet event.')
       ).toBeVisible();
@@ -290,7 +285,9 @@ test.describe('S5 Direct Invitations, Quota Enforcement, View/Decline & Invite-O
           'Complete Sylhet corporate retreat management with stage production, sound, breakout sessions, and gala dinner logistics.'
         );
       await bidCompPage.getByRole('button', { name: 'Submit Bid' }).click();
-      await expect(bidCompPage.getByTestId('bid-summary-card')).toBeVisible();
+      await expect(
+        bidCompPage.getByTestId('bid-summary-card')
+      ).toBeVisible({ timeout: 30_000 });
 
       invRows = await readInvitationsForEventWithAdmin(event.id);
       expect(

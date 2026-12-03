@@ -23,7 +23,7 @@ export default async function GlobalNotFound() {
             <CompassIcon className="size-6" />
           </div>
           <CardTitle className="text-xl font-bold">
-            {tSystem('notFoundTitle')}
+            <h1>{tSystem('notFoundTitle')}</h1>
           </CardTitle>
           <CardDescription className="text-sm leading-relaxed">
             {tSystem('notFoundBody')}

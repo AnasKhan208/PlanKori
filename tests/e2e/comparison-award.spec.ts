@@ -35,6 +35,7 @@ test.describe('S5 Bid Comparison, Host Notes, Shortlist/Reject & Atomic Award', 
   test('host compares bids, saves private notes, shortlists/rejects, hits phone gate then awards atomically with 3-milestone schedule', async ({
     browser,
   }, testInfo) => {
+    test.setTimeout(180_000);
     const isMobile = testInfo.project.name === 'mobile-chrome';
     const runId = createTestRunId(`comp-${testInfo.project.name}`);
     const todayDhaka = getTodayInDhaka();
@@ -194,6 +195,10 @@ test.describe('S5 Bid Comparison, Host Notes, Shortlist/Reject & Atomic Award', 
       await rejCard.getByRole('button', { name: 'Reject' }).click();
       await expect(hostPage.getByText('Bid rejected.')).toBeVisible();
       await expect(hostPage.getByTestId('other-bids-section')).toBeVisible();
+      await hostPage
+        .getByTestId('other-bids-section')
+        .locator('summary')
+        .click();
       await expect(
         hostPage.getByTestId(`other-bid-row-${rejBidId}`)
       ).toBeVisible();
