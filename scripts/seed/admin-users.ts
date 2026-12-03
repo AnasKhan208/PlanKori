@@ -6,10 +6,12 @@ import type {
   VendorRow,
 } from '../../src/features/profiles/queries';
 import type {
+  AvailabilityStatus,
   BidStatus,
   Database,
   DocumentType,
   EventStatus,
+  PricingUnit,
   UserRole,
 } from '../../src/lib/supabase/database.types';
 import { createSeedAdminClient, loadSeedEnv } from './env';
@@ -215,6 +217,9 @@ export async function deletePlankoriTestUsers(
     rateLimitKeys.push(`bid-decision:${u.id.toLowerCase()}`);
     rateLimitKeys.push(`bid-notes:${u.id.toLowerCase()}`);
     rateLimitKeys.push(`event-award:${u.id.toLowerCase()}`);
+    rateLimitKeys.push(`vendor-service:${u.id.toLowerCase()}`);
+    rateLimitKeys.push(`vendor-service-status:${u.id.toLowerCase()}`);
+    rateLimitKeys.push(`vendor-availability:${u.id.toLowerCase()}`);
     if (u.email) {
       const h = hashEmailForRateLimit(u.email);
       rateLimitKeys.push(`auth:register:email:${h}`);
@@ -826,5 +831,216 @@ export async function readInvitationsForEventWithAdmin(
     .select('*')
     .eq('event_id', eventId)
     .order('created_at', { ascending: true });
+  return data ?? [];
+}
+
+export type VendorServiceRowAdmin =
+  Database['public']['Tables']['vendor_services']['Row'];
+export type VendorAvailabilityRowAdmin =
+  Database['public']['Tables']['vendor_availability']['Row'];
+
+export interface ThrowawayVerifiedVendor extends ThrowawayTestUser {
+  vendorId: string;
+  slug: string;
+}
+
+export async function getVendorCategoryIdBySlugWithAdmin(
+  slug: string
+): Promise<string> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin
+    .from('vendor_categories')
+    .select('id')
+    .eq('slug', slug)
+    .eq('is_active', true)
+    .single();
+
+  if (error || !data) {
+    throw new Error(
+      `Failed to load vendor category "${slug}": ${error?.message ?? 'none'}`
+    );
+  }
+  return data.id;
+}
+
+export async function createThrowawayVerifiedVendor(
+  input: Omit<CreateThrowawayTestUserInput, 'role'> & {
+    primaryCategorySlug?: string;
+    division?: string;
+    district?: string;
+    isFeatured?: boolean;
+    avgRating?: number;
+    reviewCount?: number;
+  }
+): Promise<ThrowawayVerifiedVendor> {
+  const user = await createThrowawayTestUser({
+    ...input,
+    role: 'vendor',
+  });
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+
+  const categoryId = await getVendorCategoryIdBySlugWithAdmin(
+    input.primaryCategorySlug ?? 'catering'
+  );
+
+  const { data: vend, error } = await admin
+    .from('vendors')
+    .update({
+      primary_category_id: categoryId,
+      division: input.division ?? 'Dhaka',
+      district: input.district ?? 'Dhaka',
+      service_areas: [input.division ?? 'Dhaka'],
+      verification_status: 'verified',
+      verified_at: new Date().toISOString(),
+      is_featured: input.isFeatured ?? false,
+      avg_rating: input.avgRating ?? 0,
+      review_count: input.reviewCount ?? 0,
+    })
+    .eq('owner_id', user.userId)
+    .select('id, slug')
+    .single();
+
+  if (error || !vend) {
+    throw new Error(
+      `Failed to verify throwaway vendor ${user.email}: ${error?.message ?? 'unknown'}`
+    );
+  }
+
+  return {
+    ...user,
+    vendorId: vend.id,
+    slug: vend.slug,
+  };
+}
+
+export async function setVendorVerificationStatusWithAdmin(
+  vendorId: string,
+  status: Database['public']['Enums']['verification_status']
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { error } = await admin
+    .from('vendors')
+    .update({
+      verification_status: status,
+      verified_at: status === 'verified' ? new Date().toISOString() : null,
+    })
+    .eq('id', vendorId);
+
+  if (error) {
+    throw new Error(
+      `Failed updating vendor verification_status: ${error.message}`
+    );
+  }
+}
+
+export async function seedVendorServiceWithAdmin(params: {
+  vendorId: string;
+  categoryId?: string;
+  categorySlug?: string;
+  title: string;
+  description?: string;
+  pricingUnit?: PricingUnit;
+  basePrice?: number;
+  minOrderQty?: number;
+  maxCapacity?: number | null;
+  inclusions?: string[];
+  portfolioImages?: string[];
+  isActive?: boolean;
+}): Promise<VendorServiceRowAdmin> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const categoryId =
+    params.categoryId ??
+    (await getVendorCategoryIdBySlugWithAdmin(params.categorySlug ?? 'catering'));
+
+  const { data, error } = await admin
+    .from('vendor_services')
+    .insert({
+      vendor_id: params.vendorId,
+      category_id: categoryId,
+      title: params.title,
+      description:
+        params.description ??
+        'Automated E2E vendor service package with Bangladeshi event delivery.',
+      pricing_unit: params.pricingUnit ?? 'per_event',
+      base_price: params.basePrice ?? 25000,
+      min_order_qty: params.minOrderQty ?? 1,
+      max_capacity: params.maxCapacity ?? null,
+      inclusions: params.inclusions ?? ['Full crew setup'],
+      portfolio_images: params.portfolioImages ?? [],
+      is_active: params.isActive ?? false,
+    })
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    throw new Error(
+      `Failed seeding vendor_services row: ${error?.message ?? 'unknown'}`
+    );
+  }
+
+  return data;
+}
+
+export async function seedVendorAvailabilityWithAdmin(params: {
+  vendorId: string;
+  availableDate: string;
+  status: AvailabilityStatus;
+  note?: string | null;
+  bookingId?: string | null;
+}): Promise<VendorAvailabilityRowAdmin> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin
+    .from('vendor_availability')
+    .upsert(
+      {
+        vendor_id: params.vendorId,
+        available_date: params.availableDate,
+        status: params.status,
+        note: params.note ?? null,
+        booking_id: params.bookingId ?? null,
+      },
+      { onConflict: 'vendor_id,available_date' }
+    )
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    throw new Error(
+      `Failed seeding vendor_availability row: ${error?.message ?? 'unknown'}`
+    );
+  }
+
+  return data;
+}
+
+export async function listVendorServicesWithAdmin(
+  vendorId: string
+): Promise<VendorServiceRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('vendor_services')
+    .select('*')
+    .eq('vendor_id', vendorId)
+    .is('deleted_at', null)
+    .order('created_at', { ascending: true });
+  return data ?? [];
+}
+
+export async function listVendorAvailabilityWithAdmin(
+  vendorId: string
+): Promise<VendorAvailabilityRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('vendor_availability')
+    .select('*')
+    .eq('vendor_id', vendorId)
+    .order('available_date', { ascending: true });
   return data ?? [];
 }

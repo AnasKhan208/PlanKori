@@ -41,6 +41,20 @@ const LAYOUT_ROUTES: readonly LayoutRouteCheck[] = [
     getPrimaryControl: (page) => page.getByRole('button', { name: 'Search' }),
   },
   {
+    name: 'Public /vendors',
+    path: '/vendors',
+    role: null,
+    getPrimaryControl: (page) =>
+      page.getByRole('button', { name: 'Apply Filters' }),
+  },
+  {
+    name: 'Public /vendors/[slug]',
+    path: '/vendors/chaya-chobi-wedding-films',
+    role: null,
+    getPrimaryControl: (page) =>
+      page.getByRole('link', { name: 'Back to Vendor Directory' }),
+  },
+  {
     name: 'Host /host/dashboard',
     path: '/host/dashboard',
     role: 'host',
@@ -108,7 +122,21 @@ const LAYOUT_ROUTES: readonly LayoutRouteCheck[] = [
     path: '/vendor/dashboard',
     role: 'vendor',
     getPrimaryControl: (page) =>
-      page.locator('main').getByRole('link', { name: 'Vendor Profile' }),
+      page.locator('main').getByRole('link', { name: 'Manage Services' }),
+  },
+  {
+    name: 'Vendor /vendor/services',
+    path: '/vendor/services',
+    role: 'vendor',
+    getPrimaryControl: (page) =>
+      page.locator('main').getByRole('button', { name: 'Add Service Package' }),
+  },
+  {
+    name: 'Vendor /vendor/availability',
+    path: '/vendor/availability',
+    role: 'vendor',
+    getPrimaryControl: (page) =>
+      page.locator('main').getByRole('button', { name: 'Select Range' }),
   },
   {
     name: 'Vendor /vendor/profile',

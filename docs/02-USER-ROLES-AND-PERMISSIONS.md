@@ -67,11 +67,12 @@
 | | **Read** | None | **Participant** (all bids on Own events; column-level `SELECT` excludes `host_notes`) | **Own** only (`company_id = current_company_id()`; column-level `SELECT` excludes `host_notes`; NEVER sees competitors' bids!) | None | **All** |
 | | **Update** | None | **Participant** (`shortlisted`, `accepted`, `rejected`, `host_notes` strictly via `S5` `SECURITY DEFINER` RPCs; direct `UPDATE` revoked) | **Own** (strictly via `update_bid()` while `submitted` & before deadline, or `withdraw_bid()` while `submitted`/`shortlisted`; direct `UPDATE` revoked) | None | **All** |
 | | **Delete** | None | None | None (revoked; must withdraw via `withdraw_bid()` instead) | None | None |
-| **`vendor_services`** | **Create** | None | None | None | **Own** (capped by `max_active_services`) | None |
-| | **Read** | **Public** (`is_active = true`, vendor `verified`, within active service cap) | **Public** | **Public** | **Own** (all) + **Public** | **All** |
-| | **Update/Delete** | None | None | None | **Own** (soft delete if used in historical RFQs/bookings) | **All** |
-| **`vendor_availability`** | **Create/Update/Delete** | None | None | None | **Own** (cannot unlock `booked` rows tied to active booking) | **All** |
-| | **Read** | **Public** (for verified vendors, status + date only) | **Public** | **Public** | **Own** + **Public** | **All** |
+| **`vendor_services`** | **Create** | None | None | None | **Own** (content columns only via `INSERT`; starts `is_active = false`; non-suspended; max 30 non-deleted; portfolio cap `4`/`6`/`10` per plan) | None |
+| | **Read** | **Public** (`is_active = true`, `deleted_at IS NULL`, vendor `verified` & non-deleted) | **Public** | **Public** | **Own** (all) + **Public** | **All** |
+| | **Update/Delete** | None | None | None | **Own** content columns via `UPDATE`; activation (`max_active_services`: `2`/`10`/Unlimited) & soft-delete (`deleted_at`) strictly via `set_vendor_service_active()` / `archive_vendor_service()` RPCs; no `DELETE` | **All** |
+| **`vendor_availability`** | **Create/Update/Delete** | None | None | None | **Own** non-suspended strictly via `set_vendor_availability()` RPC (`available`/`tentative`/`blocked`, `today..+365d Asia/Dhaka`; rejects any `'booked'` date; zero direct REST writes) | **All** (system `'booked'` in `S8`) |
+| | **Read (Base Table)** | None (uses `public_vendor_availability` view) | None (uses `public_vendor_availability` view) | None (uses `public_vendor_availability` view) | **Own** only (`vendor_id = current_vendor_id()`, incl. private `note` & `booking_id`) | **All** |
+| | **Read (`public_vendor_availability` View)** | **Public** (`vendor_id`, `available_date`, `status` only; verified non-deleted vendors; `today..+365d Asia/Dhaka`; never `note` or `booking_id`) | **Public** | **Public** | **Public** | **Public** |
 | **`rfqs`** | **Create** | None | None | **Verified-Own** (monthly quota check; must own an awarded/in-progress event or verified company account) | None | None |
 | | **Read** | None | None | **Own** (`company_id`) | **Own** (`vendor_id`) | **All** |
 | | **Update** | None | None | **Own** (cancel/negotiating via Server Action) | **Own** (decline/quoted via Server Action) | **All** |

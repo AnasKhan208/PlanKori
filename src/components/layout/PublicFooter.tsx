@@ -54,6 +54,12 @@ export async function PublicFooter({ session }: PublicFooterProps) {
               >
                 {tCommon('companiesDirectory')}
               </Link>
+              <Link
+                href="/vendors"
+                className="inline-flex min-h-11 items-center text-sm font-medium text-foreground hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none rounded-sm"
+              >
+                {tCommon('vendorsDirectory')}
+              </Link>
               {session ? (
                 <>
                   <Link

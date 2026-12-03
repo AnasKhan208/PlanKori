@@ -452,15 +452,27 @@ CREATE TABLE public.vendor_services (
   title text NOT NULL,
   description text NOT NULL,
   pricing_unit public.pricing_unit NOT NULL DEFAULT 'per_event',
-  base_price numeric(12, 2) NOT NULL CHECK (base_price >= 0),
-  min_order_qty int NOT NULL DEFAULT 1 CHECK (min_order_qty > 0),
-  max_capacity int CHECK (max_capacity IS NULL OR max_capacity >= min_order_qty),
+  base_price numeric(12, 2) NOT NULL,
+  min_order_qty int NOT NULL DEFAULT 1,
+  max_capacity int,
   inclusions text[] NOT NULL DEFAULT '{}',
   portfolio_images text[] NOT NULL DEFAULT '{}',
-  is_active boolean NOT NULL DEFAULT true,
+  is_active boolean NOT NULL DEFAULT false,
   deleted_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT chk_vendor_services_title_len
+    CHECK (char_length(btrim(title)) BETWEEN 3 AND 120),
+  CONSTRAINT chk_vendor_services_desc_len
+    CHECK (char_length(btrim(description)) BETWEEN 20 AND 3000),
+  CONSTRAINT chk_vendor_services_base_price
+    CHECK (base_price >= 0 AND base_price <= 99999999.99),
+  CONSTRAINT chk_vendor_services_min_order_qty
+    CHECK (min_order_qty > 0),
+  CONSTRAINT chk_vendor_services_max_capacity
+    CHECK (max_capacity IS NULL OR max_capacity >= min_order_qty),
+  CONSTRAINT chk_vendor_services_inclusions_len
+    CHECK (coalesce(array_length(inclusions, 1), 0) <= 20)
 );
 
 CREATE TABLE public.vendor_availability (
@@ -469,7 +481,7 @@ CREATE TABLE public.vendor_availability (
   available_date date NOT NULL,
   status public.availability_status NOT NULL DEFAULT 'available',
   booking_id uuid, -- Deferred FK added after bookings creation
-  note text,
+  note text CHECK (note IS NULL OR char_length(note) <= 300),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (vendor_id, available_date)
@@ -834,6 +846,7 @@ CREATE INDEX idx_bids_company_status ON public.bids (company_id, status);
 CREATE INDEX idx_bids_company ON public.bids (company_id, created_at DESC);
 
 CREATE INDEX idx_vendor_services_active ON public.vendor_services (vendor_id, category_id, base_price) WHERE is_active = true AND deleted_at IS NULL;
+CREATE INDEX idx_vendor_services_vendor ON public.vendor_services (vendor_id, created_at DESC) WHERE deleted_at IS NULL;
 CREATE INDEX idx_vendor_services_title_trgm ON public.vendor_services USING gin (title gin_trgm_ops);
 CREATE INDEX idx_vendor_avail_lookup ON public.vendor_availability (vendor_id, available_date, status);
 
@@ -1187,11 +1200,26 @@ SELECT
 FROM public.vendors
 WHERE verification_status = 'verified' AND deleted_at IS NULL;
 
+CREATE OR REPLACE VIEW public.public_vendor_availability
+WITH (security_barrier = true)
+AS
+SELECT
+  va.vendor_id, va.available_date, va.status
+FROM public.vendor_availability va
+JOIN public.vendors v ON v.id = va.vendor_id
+WHERE v.verification_status = 'verified'
+  AND v.deleted_at IS NULL
+  AND va.available_date >= (now() AT TIME ZONE 'Asia/Dhaka')::date
+  AND va.available_date <= (now() AT TIME ZONE 'Asia/Dhaka')::date + 365;
+
 REVOKE ALL ON public.public_companies FROM PUBLIC;
 GRANT SELECT ON public.public_companies TO anon, authenticated, service_role;
 
 REVOKE ALL ON public.public_vendors FROM PUBLIC;
 GRANT SELECT ON public.public_vendors TO anon, authenticated, service_role;
+
+REVOKE ALL ON public.public_vendor_availability FROM PUBLIC;
+GRANT SELECT ON public.public_vendor_availability TO anon, authenticated, service_role;
 
 -- 6.6 KYC Submission & Admin Review RPCs (ADR-026, ADR-027)
 -- Full definitions maintained in supabase/migrations/0002_s02_profiles_kyc.sql:
@@ -1226,6 +1254,14 @@ GRANT SELECT ON public.public_vendors TO anon, authenticated, service_role;
 --   public.get_event_bid_notes(p_event_id uuid) RETURNS TABLE (bid_id uuid, host_notes text)
 --   public.shortlist_or_reject_bid(p_bid_id uuid, p_decision text) RETURNS public.bid_status
 --   public.award_event_to_bid(p_event_id uuid, p_bid_id uuid) RETURNS jsonb
+
+-- 6.10 Vendor Services, Availability Calendar & Public Directory Search (S6)
+-- Full definitions maintained in supabase/migrations/0006_s06_vendor_services_availability.sql:
+--   public.enforce_vendor_services_rules() RETURNS trigger
+--   public.set_vendor_service_active(p_service_id uuid, p_active boolean) RETURNS boolean
+--   public.archive_vendor_service(p_service_id uuid) RETURNS uuid
+--   public.set_vendor_availability(p_dates date[], p_status public.availability_status, p_note text) RETURNS int
+--   public.search_public_vendors(...) RETURNS TABLE (...)
 
 -- ============================================================================
 -- 7. IDEMPOTENT CATALOG SEED DATA (Plans + Bangladeshi Event & Vendor Categories)

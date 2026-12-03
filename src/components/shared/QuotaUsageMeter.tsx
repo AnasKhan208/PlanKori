@@ -67,7 +67,7 @@ interface QuotaUsageMeterProps {
   used: number;
   limit: number | null;
   onUpgradeClick?: () => void;
-  namespace?: 'events.quotaMeter' | 'bidding.quotaMeter';
+  namespace?: 'events.quotaMeter' | 'bidding.quotaMeter' | 'vendors.quotaMeter';
   className?: string;
 }
 

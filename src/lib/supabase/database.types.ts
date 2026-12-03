@@ -71,8 +71,21 @@ export type MilestoneStatus =
   | 'disputed'
   | 'refunded';
 
+export type PricingUnit =
+  | 'per_event'
+  | 'per_day'
+  | 'per_plate'
+  | 'per_hour'
+  | 'custom';
+
+export type AvailabilityStatus =
+  | 'available'
+  | 'tentative'
+  | 'booked'
+  | 'blocked';
+
 /**
- * Hand-maintained Supabase Database type covering Slices S1–S5 objects.
+ * Hand-maintained Supabase Database type covering Slices S1–S6 objects.
  * Can be regenerated via `supabase gen types typescript --project-id <ref>` against hosted DB.
  */
 export type Database = {
@@ -1136,6 +1149,116 @@ export type Database = {
           },
         ];
       };
+      vendor_services: {
+        Row: {
+          id: string;
+          vendor_id: string;
+          category_id: string;
+          title: string;
+          description: string;
+          pricing_unit: PricingUnit;
+          base_price: number;
+          min_order_qty: number;
+          max_capacity: number | null;
+          inclusions: string[];
+          portfolio_images: string[];
+          is_active: boolean;
+          deleted_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          vendor_id: string;
+          category_id: string;
+          title: string;
+          description: string;
+          pricing_unit?: PricingUnit;
+          base_price: number;
+          min_order_qty?: number;
+          max_capacity?: number | null;
+          inclusions?: string[];
+          portfolio_images?: string[];
+          is_active?: boolean;
+          deleted_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          vendor_id?: string;
+          category_id?: string;
+          title?: string;
+          description?: string;
+          pricing_unit?: PricingUnit;
+          base_price?: number;
+          min_order_qty?: number;
+          max_capacity?: number | null;
+          inclusions?: string[];
+          portfolio_images?: string[];
+          is_active?: boolean;
+          deleted_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'vendor_services_vendor_id_fkey';
+            columns: ['vendor_id'];
+            isOneToOne: false;
+            referencedRelation: 'vendors';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'vendor_services_category_id_fkey';
+            columns: ['category_id'];
+            isOneToOne: false;
+            referencedRelation: 'vendor_categories';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      vendor_availability: {
+        Row: {
+          id: string;
+          vendor_id: string;
+          available_date: string;
+          status: AvailabilityStatus;
+          booking_id: string | null;
+          note: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          vendor_id: string;
+          available_date: string;
+          status?: AvailabilityStatus;
+          booking_id?: string | null;
+          note?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          vendor_id?: string;
+          available_date?: string;
+          status?: AvailabilityStatus;
+          booking_id?: string | null;
+          note?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'vendor_availability_vendor_id_fkey';
+            columns: ['vendor_id'];
+            isOneToOne: false;
+            referencedRelation: 'vendors';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
     };
     Views: {
       company_open_events: {
@@ -1247,6 +1370,22 @@ export type Database = {
             columns: ['primary_category_id'];
             isOneToOne: false;
             referencedRelation: 'vendor_categories';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      public_vendor_availability: {
+        Row: {
+          vendor_id: string;
+          available_date: string;
+          status: AvailabilityStatus;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'vendor_availability_vendor_id_fkey';
+            columns: ['vendor_id'];
+            isOneToOne: false;
+            referencedRelation: 'vendors';
             referencedColumns: ['id'];
           },
         ];
@@ -1440,6 +1579,65 @@ export type Database = {
         };
         Returns: Json;
       };
+      set_vendor_service_active: {
+        Args: {
+          p_service_id: string;
+          p_active: boolean;
+        };
+        Returns: boolean;
+      };
+      archive_vendor_service: {
+        Args: {
+          p_service_id: string;
+        };
+        Returns: string;
+      };
+      set_vendor_availability: {
+        Args: {
+          p_dates: string[];
+          p_status: AvailabilityStatus;
+          p_note?: string | null;
+        };
+        Returns: number;
+      };
+      search_public_vendors: {
+        Args: {
+          p_category_slug?: string | null;
+          p_division?: string | null;
+          p_district?: string | null;
+          p_price_min?: number | null;
+          p_price_max?: number | null;
+          p_pricing_unit?: PricingUnit | null;
+          p_min_rating?: number | null;
+          p_date?: string | null;
+          p_q?: string | null;
+          p_sort?: string | null;
+          p_limit?: number;
+          p_offset?: number;
+        };
+        Returns: Array<{
+          id: string;
+          business_name: string;
+          slug: string;
+          primary_category_id: string | null;
+          tagline: string | null;
+          description: string | null;
+          logo_url: string | null;
+          cover_url: string | null;
+          division: string | null;
+          district: string | null;
+          service_areas: string[];
+          avg_rating: number;
+          review_count: number;
+          completed_bookings_count: number;
+          is_featured: boolean;
+          verified_at: string | null;
+          min_base_price: number | null;
+          active_services_count: number;
+          tentative_on_date: boolean;
+          total_count: number;
+        }>;
+      };
     };
     Enums: {
       user_role: UserRole;
@@ -1454,6 +1652,8 @@ export type Database = {
       escrow_track: EscrowTrack;
       milestone_type: MilestoneType;
       milestone_status: MilestoneStatus;
+      pricing_unit: PricingUnit;
+      availability_status: AvailabilityStatus;
     };
     CompositeTypes: {
       [_ in never]: never;

@@ -106,15 +106,15 @@ flowchart TD
 
 ### Slice 6 (`S6`): Vendor Services, Availability Calendar & Public Directory
 - **1. Goal:** Enable Vendors to publish service packages with BDT pricing units and manage their availability calendar, powering the public `/vendors` directory.
-- **2. Scope:** Vendor service CRUD, `max_active_services` enforcement (`2`/`10`/Unlimited), interactive 90-day `vendor_availability` calendar, public `/vendors` and `/vendors/[slug]` pages with category, division, price & date availability search.
-- **3. Database Changes:** `0006_s06_vendor_services_availability.sql` — `pricing_unit`, `availability_status`, `vendor_services`, `vendor_availability`.
+- **2. Scope:** Vendor service CRUD + archival, `max_active_services` enforcement (`2`/`10`/Unlimited via `set_vendor_service_active` RPC), interactive 90-day / 12-month `vendor_availability` calendar, public `/vendors` and `/vendors/[slug]` pages with category, division/district, price, rating & `Asia/Dhaka` date availability search (`search_public_vendors` RPC), and real S6 `/vendor/dashboard` widgets.
+- **3. Database Changes:** `0006_s06_vendor_services_availability.sql` — `pricing_unit`, `availability_status`, `vendor_services` (`is_active` default `false`, max 30 non-deleted, `enforce_vendor_services_rules()` trigger), `vendor_availability` (`booking_id` plain nullable uuid until `S8`), `public_vendor_availability` safe view, and `SECURITY DEFINER` RPCs (`set_vendor_service_active`, `archive_vendor_service`, `set_vendor_availability`, `search_public_vendors`).
 - **4. Pages / Routes:** `/vendor/dashboard`, `/vendor/services`, `/vendor/availability`, `/vendors`, `/vendors/[slug]`.
-- **5. Server Logic:** `upsertVendorService`, `setVendorAvailability`, public vendor search queries (`pg_trgm` + date exclusion).
-- **6. RLS & Storage Changes:** Enable RLS on `vendor_services`, `vendor_availability` (protecting `'booked'` rows from manual unlock).
-- **7. Acceptance Criteria:** `vendor_free` blocked from activating >2 services; `/vendors?date=2027-01-20` excludes vendors marked `blocked` or `booked` on that date.
-- **8. Test Checklist:** Integration test service cap & availability date filter; mobile calendar touch-target check.
+- **5. Server Logic:** `upsertVendorService`, `setVendorServiceActive`, `archiveVendorService`, `setVendorAvailability`, public vendor search & detail queries (`search_public_vendors`, `public_vendors`, `public_vendor_availability`).
+- **6. RLS & Storage Changes:** Enable RLS on `vendor_services` & `vendor_availability`; native column-level `INSERT`/`UPDATE` grants on `vendor_services` (no `DELETE`, `is_active`/`deleted_at` RPC-only); zero client write privileges on `vendor_availability` & owner/admin-only base `SELECT` (public reads strictly via `public_vendor_availability`).
+- **7. Acceptance Criteria:** `vendor_free` blocked from activating >2 services (including parallel concurrency); `/vendors?date=YYYY-MM-DD` excludes vendors marked `blocked` or `booked` on that date and flags `tentative`; internal availability notes never leak publicly.
+- **8. Test Checklist:** Unit tests (`s6-vendors.test.ts` + `date-dhaka.test.ts`), `docs/sql/tests/s6-verify.sql`, Playwright E2E + concurrency security specs (`vendor-services.spec.ts`, `vendor-directory.spec.ts`, `vendor-security.spec.ts`, `layout.spec.ts` desktop & mobile).
 - **9. Dependencies:** `S2`.
-- **10. Definition of Done:** Verified vendor publishes packages, blocks offline dates, and appears in public filtered directory.
+- **10. Definition of Done:** Verified vendor publishes packages within plan cap, blocks offline dates, and appears in public filtered directory without leaking private columns.
 
 ---
 

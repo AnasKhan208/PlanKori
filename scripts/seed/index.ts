@@ -7,6 +7,7 @@ import { s01s02AccountsProfilesSeed } from './s01-s02-accounts-profiles';
 import { s03EventsSeed } from './s03-events';
 import { s04BidsSeed } from './s04-bids';
 import { s05InvitesAwardSeed } from './s05-invites-award';
+import { s06VendorsSeed } from './s06-vendors';
 import type { SeedContext, SeedSliceModule } from './types';
 
 /**
@@ -19,6 +20,7 @@ export const SEED_MODULES: readonly SeedSliceModule[] = [
   s03EventsSeed,
   s04BidsSeed,
   s05InvitesAwardSeed,
+  s06VendorsSeed,
 ];
 
 async function main(): Promise<void> {
