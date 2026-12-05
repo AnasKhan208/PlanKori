@@ -199,3 +199,70 @@ export function calculateMilestoneSchedule(
     },
   ];
 }
+
+export interface QuotationLineItemAmountInput {
+  quantity: number;
+  unit_price: number;
+}
+
+/**
+ * Computes the exact BDT sum over itemized quotation lines using integer-paisa
+ * arithmetic matching PostgreSQL `SUM(ROUND(quantity * unit_price, 2))` (D6).
+ */
+export function calculateLineItemsTotal(
+  items: readonly QuotationLineItemAmountInput[]
+): number {
+  let totalPaisa = 0n;
+  for (const item of items) {
+    const qty = Number.isInteger(item.quantity) ? item.quantity : 0;
+    const unitPricePaisa = Number.isFinite(item.unit_price)
+      ? BigInt(Math.round(item.unit_price * 100))
+      : 0n;
+    if (qty > 0 && unitPricePaisa > 0n) {
+      totalPaisa += BigInt(qty) * unitPricePaisa;
+    }
+  }
+  return Number(totalPaisa) / 100;
+}
+
+export interface SourcingCostSummary {
+  awardTotal: number;
+  acceptedVendorTotal: number;
+  remainingMargin: number;
+  quotedPendingTotal: number;
+}
+
+/**
+ * Computes company-only event sourcing cost vs Host award total (FR-RFQ-008).
+ */
+export function calculateSourcingCostSummary(
+  awardTotal: number | null | undefined,
+  acceptedAmounts: readonly number[],
+  pendingQuotedAmounts: readonly number[] = []
+): SourcingCostSummary {
+  const safeAwardPaisa =
+    awardTotal !== null && awardTotal !== undefined && Number.isFinite(awardTotal)
+      ? BigInt(Math.round(awardTotal * 100))
+      : 0n;
+
+  let acceptedPaisa = 0n;
+  for (const amt of acceptedAmounts) {
+    if (Number.isFinite(amt) && amt > 0) {
+      acceptedPaisa += BigInt(Math.round(amt * 100));
+    }
+  }
+
+  let pendingPaisa = 0n;
+  for (const amt of pendingQuotedAmounts) {
+    if (Number.isFinite(amt) && amt > 0) {
+      pendingPaisa += BigInt(Math.round(amt * 100));
+    }
+  }
+
+  return {
+    awardTotal: Number(safeAwardPaisa) / 100,
+    acceptedVendorTotal: Number(acceptedPaisa) / 100,
+    remainingMargin: Number(safeAwardPaisa - acceptedPaisa) / 100,
+    quotedPendingTotal: Number(pendingPaisa) / 100,
+  };
+}

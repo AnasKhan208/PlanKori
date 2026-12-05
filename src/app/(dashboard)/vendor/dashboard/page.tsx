@@ -10,6 +10,9 @@ import {
 } from 'lucide-react';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { requireRoleProfile } from '@/features/auth/queries';
+import { RfqCard } from '@/features/rfq/components/RfqCard';
+import { VendorQuotationQuotaSection } from '@/features/rfq/components/RfqQuotaSections';
+import { getVendorS7DashboardStats } from '@/features/rfq/queries';
 import { VendorDashboardQuotaSection } from '@/features/vendors/components/VendorDashboardQuotaSection';
 import { getVendorDashboardData } from '@/features/vendors/queries';
 import { Link } from '@/i18n/navigation';
@@ -34,11 +37,12 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function VendorDashboardPage() {
   const session = await requireRoleProfile('vendor');
-  const [locale, t, tCal, data] = await Promise.all([
+  const [locale, t, tCal, data, s7Stats] = await Promise.all([
     getLocale(),
     getTranslations('vendors.dashboard'),
     getTranslations('vendors.calendar'),
     getVendorDashboardData(session.userId),
+    getVendorS7DashboardStats(session.userId),
   ]);
 
   const fmtNum = (n: number | string) =>
@@ -156,20 +160,26 @@ export default async function VendorDashboardPage() {
           </CardContent>
         </Card>
 
-        <Card className="border-border bg-card shadow-xs">
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center justify-between text-xs font-semibold">
-              <span>{t('kpiRfqsLabel')}</span>
-              <FileSpreadsheetIcon className="size-4 text-muted-foreground" />
-            </CardDescription>
-            <CardTitle className="font-mono text-2xl font-extrabold text-foreground">
-              {fmtNum(0)}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0 text-xs text-muted-foreground">
-            {t('kpiRfqsHint')}
-          </CardContent>
-        </Card>
+        <Link
+          href="/vendor/rfqs?tab=new"
+          data-testid="vendor-open-rfqs-kpi-card"
+          className="block rounded-xl focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <Card className="h-full border-border bg-card shadow-xs transition-colors hover:border-primary/40">
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center justify-between text-xs font-semibold">
+                <span>{t('kpiRfqsLabel')}</span>
+                <FileSpreadsheetIcon className="size-4 text-primary" />
+              </CardDescription>
+              <CardTitle className="font-mono text-2xl font-extrabold text-foreground">
+                {fmtNum(s7Stats.openRfqsCount)}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-0 text-xs text-muted-foreground">
+              {t('kpiRfqsHint')}
+            </CardContent>
+          </Card>
+        </Link>
 
         <Card className="border-border bg-card shadow-xs">
           <CardHeader className="pb-2">
@@ -188,12 +198,57 @@ export default async function VendorDashboardPage() {
       </div>
 
       {data.context && (
-        <VendorDashboardQuotaSection
-          activeCount={data.activeServicesCount}
-          activePlan={data.context.activePlan}
-          allVendorPlans={data.context.allVendorPlans}
-        />
+        <div className="grid gap-4 lg:grid-cols-2">
+          <VendorDashboardQuotaSection
+            activeCount={data.activeServicesCount}
+            activePlan={data.context.activePlan}
+            allVendorPlans={data.context.allVendorPlans}
+          />
+          <VendorQuotationQuotaSection quota={s7Stats.quotationQuota} />
+        </div>
       )}
+
+      {/* Open RFQs Awaiting Quotation (Urgent First) */}
+      <Card
+        data-testid="vendor-open-rfqs-section"
+        className="border-border bg-card shadow-xs"
+      >
+        <CardHeader className="flex flex-row items-center justify-between gap-2">
+          <div>
+            <CardTitle className="text-base font-bold sm:text-lg">
+              {t('openRfqsTitle')}
+            </CardTitle>
+            <CardDescription>{t('openRfqsDesc')}</CardDescription>
+          </div>
+          <Link
+            href="/vendor/rfqs"
+            className={cn(
+              buttonVariants({ variant: 'ghost', size: 'sm' }),
+              'min-h-11 px-3 text-xs font-semibold text-primary sm:text-sm'
+            )}
+          >
+            {t('viewAllRfqsCta')}
+          </Link>
+        </CardHeader>
+        <CardContent>
+          {s7Stats.urgentOpenRfqs.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border bg-muted/20 p-6 text-center text-xs text-muted-foreground sm:text-sm">
+              {t('openRfqsEmpty')}
+            </div>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {s7Stats.urgentOpenRfqs.map((rfq) => (
+                <RfqCard
+                  key={rfq.id}
+                  rfq={rfq}
+                  perspective="vendor"
+                  href={`/vendor/rfqs/${rfq.id}`}
+                />
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Calendar Snapshot + Next 5 Blocked/Booked Dates */}
       <div className="grid gap-6 lg:grid-cols-12">

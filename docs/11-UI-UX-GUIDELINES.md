@@ -43,8 +43,9 @@
 | | `/company/jobs` | Job Board of open public & invited Host events with filters |
 | | `/company/jobs/[eventId]` | Event detail brief & Bid submission/edit form |
 | | `/company/bids` | Submitted bids tracker (`submitted`, `shortlisted`, `accepted`, `rejected`) |
-| | `/company/events/[id]` | Awarded Event Workspace: Host milestones, Vendor RFQs, Bookings, Execution Checklist |
-| | `/company/rfqs` | Sent RFQs & active vendor quotation negotiation table |
+| | `/company/events` | List of Company's awarded/active events (`company_awarded_events`) |
+| | `/company/events/[id]` | Awarded Event Workspace: Host milestones, Vendor directory picker & RFQs, Bookings summary, Execution Checklist (S8) |
+| | `/company/rfqs` & `/company/rfqs/[id]` | Sent RFQs table & itemized quotation counter-offer / acceptance detail |
 | | `/company/bookings` | Confirmed vendor bookings & company→vendor milestone funding |
 | | `/company/analytics` | Bid conversion funnel, revenue & vendor spend breakdown (`Basic`/`Premium`) |
 | **`vendor`** | `/vendor/dashboard` | Verification banner, incoming RFQs, upcoming 30d bookings, quota meter |

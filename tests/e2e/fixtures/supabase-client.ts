@@ -135,3 +135,141 @@ export async function inviteCompanyViaHostClient(
     p_message: params.message ?? null,
   });
 }
+
+export async function sendRfqViaCompanyClient(
+  client: SupabaseClient<Database>,
+  params: {
+    eventId: string;
+    vendorId: string;
+    vendorServiceId?: string | null;
+    categoryId: string;
+    title: string;
+    requirements: string;
+    serviceDate: string;
+    guestOrUnitCount: number;
+    targetBudget?: number | null;
+    deliveryLocation: string;
+    responseDeadlineIso: string;
+  }
+) {
+  return client.rpc('send_rfq', {
+    p_event_id: params.eventId,
+    p_vendor_id: params.vendorId,
+    p_vendor_service_id: params.vendorServiceId ?? null,
+    p_category_id: params.categoryId,
+    p_title: params.title,
+    p_requirements: params.requirements,
+    p_service_date: params.serviceDate,
+    p_guest_or_unit_count: params.guestOrUnitCount,
+    p_target_budget: params.targetBudget ?? null,
+    p_delivery_location: params.deliveryLocation,
+    p_response_deadline: params.responseDeadlineIso,
+  });
+}
+
+export async function cancelRfqViaCompanyClient(
+  client: SupabaseClient<Database>,
+  rfqId: string,
+  note?: string | null
+) {
+  return client.rpc('cancel_rfq', {
+    p_rfq_id: rfqId,
+    p_note: note ?? null,
+  });
+}
+
+export async function declineRfqViaVendorClient(
+  client: SupabaseClient<Database>,
+  rfqId: string,
+  reason?: string | null
+) {
+  return client.rpc('decline_rfq', {
+    p_rfq_id: rfqId,
+    p_reason: reason ?? null,
+  });
+}
+
+export async function submitQuotationViaVendorClient(
+  client: SupabaseClient<Database>,
+  params: {
+    rfqId: string;
+    quotedAmount: number;
+    lineItems: Array<{
+      title: string;
+      description?: string;
+      quantity: number;
+      unit_price: number;
+    }>;
+    inclusions?: string | null;
+    exclusions?: string | null;
+    terms?: string | null;
+    validUntilIso?: string | null;
+  }
+) {
+  return client.rpc('submit_quotation', {
+    p_rfq_id: params.rfqId,
+    p_quoted_amount: params.quotedAmount,
+    p_line_items: params.lineItems,
+    p_inclusions: params.inclusions ?? null,
+    p_exclusions: params.exclusions ?? null,
+    p_terms: params.terms ?? null,
+    p_valid_until: params.validUntilIso ?? null,
+  });
+}
+
+export async function counterQuotationViaCompanyClient(
+  client: SupabaseClient<Database>,
+  quotationId: string,
+  counterAmount: number,
+  note?: string | null
+) {
+  return client.rpc('counter_quotation', {
+    p_quotation_id: quotationId,
+    p_counter_amount: counterAmount,
+    p_note: note ?? null,
+  });
+}
+
+export async function reviseQuotationViaVendorClient(
+  client: SupabaseClient<Database>,
+  params: {
+    quotationId: string;
+    revisedAmount: number;
+    lineItems: Array<{
+      title: string;
+      description?: string;
+      quantity: number;
+      unit_price: number;
+    }>;
+    note?: string | null;
+    validUntilIso?: string | null;
+  }
+) {
+  return client.rpc('revise_quotation', {
+    p_quotation_id: params.quotationId,
+    p_revised_amount: params.revisedAmount,
+    p_line_items: params.lineItems,
+    p_note: params.note ?? null,
+    p_valid_until: params.validUntilIso ?? null,
+  });
+}
+
+export async function withdrawQuotationViaVendorClient(
+  client: SupabaseClient<Database>,
+  quotationId: string,
+  note?: string | null
+) {
+  return client.rpc('withdraw_quotation', {
+    p_quotation_id: quotationId,
+    p_note: note ?? null,
+  });
+}
+
+export async function acceptQuotationViaCompanyClient(
+  client: SupabaseClient<Database>,
+  quotationId: string
+) {
+  return client.rpc('accept_quotation', {
+    p_quotation_id: quotationId,
+  });
+}

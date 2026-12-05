@@ -47,6 +47,7 @@ import { cn } from '@/lib/utils';
 type NavLabelKey =
   | 'home'
   | 'companyProfile'
+  | 'companyEvents'
   | 'vendorProfile'
   | 'events'
   | 'postEvent'
@@ -93,8 +94,8 @@ const SIDEBAR_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
     { key: 'verification', href: '/company/verification', icon: ShieldCheckIcon },
     { key: 'jobs', href: '/company/jobs', icon: BriefcaseIcon },
     { key: 'bids', href: '/company/bids', icon: GavelIcon },
-    { key: 'workspace', icon: FolderKanbanIcon, comingSoon: true },
-    { key: 'rfqs', icon: FileSpreadsheetIcon, comingSoon: true },
+    { key: 'companyEvents', href: '/company/events', icon: FolderKanbanIcon },
+    { key: 'rfqs', href: '/company/rfqs', icon: FileSpreadsheetIcon },
     { key: 'bookings', icon: ClipboardListIcon, comingSoon: true },
     { key: 'messages', icon: MessageSquareIcon, comingSoon: true },
     { key: 'analytics', icon: BarChart3Icon, comingSoon: true },
@@ -105,7 +106,7 @@ const SIDEBAR_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
     { key: 'verification', href: '/vendor/verification', icon: ShieldCheckIcon },
     { key: 'services', href: '/vendor/services', icon: PackageIcon },
     { key: 'calendar', href: '/vendor/availability', icon: CalendarDaysIcon },
-    { key: 'rfqs', icon: FileSpreadsheetIcon, comingSoon: true },
+    { key: 'rfqs', href: '/vendor/rfqs', icon: FileSpreadsheetIcon },
     { key: 'bookings', icon: ClipboardListIcon, comingSoon: true },
     { key: 'messages', icon: MessageSquareIcon, comingSoon: true },
     { key: 'analytics', icon: BarChart3Icon, comingSoon: true },
@@ -131,14 +132,14 @@ const MOBILE_PRIMARY_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
   company: [
     { key: 'home', href: '/company/dashboard', icon: HomeIcon },
     { key: 'jobs', href: '/company/jobs', icon: BriefcaseIcon },
-    { key: 'bids', href: '/company/bids', icon: GavelIcon },
-    { key: 'verification', href: '/company/verification', icon: ShieldCheckIcon },
+    { key: 'companyEvents', href: '/company/events', icon: FolderKanbanIcon },
+    { key: 'rfqs', href: '/company/rfqs', icon: FileSpreadsheetIcon },
   ],
   vendor: [
     { key: 'home', href: '/vendor/dashboard', icon: HomeIcon },
+    { key: 'rfqs', href: '/vendor/rfqs', icon: FileSpreadsheetIcon },
     { key: 'services', href: '/vendor/services', icon: PackageIcon },
     { key: 'calendar', href: '/vendor/availability', icon: CalendarDaysIcon },
-    { key: 'vendorProfile', href: '/vendor/profile', icon: StoreIcon },
   ],
   admin: [
     { key: 'home', href: '/admin/dashboard', icon: HomeIcon },
@@ -190,6 +191,24 @@ export function DashboardShell({ session, children }: DashboardShellProps) {
     if (
       item.href === '/company/jobs' &&
       pathname.startsWith('/company/jobs/')
+    ) {
+      return true;
+    }
+    if (
+      item.href === '/company/events' &&
+      pathname.startsWith('/company/events/')
+    ) {
+      return true;
+    }
+    if (
+      item.href === '/company/rfqs' &&
+      pathname.startsWith('/company/rfqs/')
+    ) {
+      return true;
+    }
+    if (
+      item.href === '/vendor/rfqs' &&
+      pathname.startsWith('/vendor/rfqs/')
     ) {
       return true;
     }

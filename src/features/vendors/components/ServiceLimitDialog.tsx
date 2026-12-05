@@ -21,7 +21,7 @@ interface ServiceLimitDialogProps {
   onOpenChange: (open: boolean) => void;
   plans: VendorPlanSummary[];
   currentPlanCode: string;
-  reason?: 'activeLimit' | 'imageLimit';
+  reason?: 'activeLimit' | 'imageLimit' | 'quotationLimit';
 }
 
 export function ServiceLimitDialog({
@@ -50,13 +50,17 @@ export function ServiceLimitDialog({
             <DialogTitle>
               {reason === 'imageLimit'
                 ? t('imageLimitTitle')
-                : t('activeLimitTitle')}
+                : reason === 'quotationLimit'
+                  ? t('quotationLimitTitle')
+                  : t('activeLimitTitle')}
             </DialogTitle>
           </div>
           <DialogDescription>
             {reason === 'imageLimit'
               ? t('imageLimitDesc')
-              : t('activeLimitDesc')}
+              : reason === 'quotationLimit'
+                ? t('quotationLimitDesc')
+                : t('activeLimitDesc')}
           </DialogDescription>
         </DialogHeader>
 
@@ -157,3 +161,5 @@ export function ServiceLimitDialog({
     </Dialog>
   );
 }
+
+export { ServiceLimitDialog as VendorUpgradeDialog };

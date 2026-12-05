@@ -84,8 +84,36 @@ export type AvailabilityStatus =
   | 'booked'
   | 'blocked';
 
+export type RfqStatus =
+  | 'draft'
+  | 'sent'
+  | 'quoted'
+  | 'negotiating'
+  | 'accepted'
+  | 'declined'
+  | 'cancelled'
+  | 'expired';
+
+export type QuotationStatus =
+  | 'submitted'
+  | 'countered_by_company'
+  | 'revised_by_vendor'
+  | 'accepted'
+  | 'rejected'
+  | 'withdrawn'
+  | 'expired';
+
+export type BookingStatus =
+  | 'pending_advance'
+  | 'confirmed'
+  | 'in_delivery'
+  | 'delivered'
+  | 'completed'
+  | 'cancelled'
+  | 'disputed';
+
 /**
- * Hand-maintained Supabase Database type covering Slices S1–S6 objects.
+ * Hand-maintained Supabase Database type covering Slices S1–S7 objects.
  * Can be regenerated via `supabase gen types typescript --project-id <ref>` against hosted DB.
  */
 export type Database = {
@@ -1257,10 +1285,324 @@ export type Database = {
             referencedRelation: 'vendors';
             referencedColumns: ['id'];
           },
+          {
+            foreignKeyName: 'fk_vendor_avail_booking';
+            columns: ['booking_id'];
+            isOneToOne: false;
+            referencedRelation: 'bookings';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      rfqs: {
+        Row: {
+          id: string;
+          event_id: string;
+          company_id: string;
+          vendor_id: string;
+          vendor_service_id: string | null;
+          category_id: string;
+          title: string;
+          requirements_description: string;
+          service_date: string;
+          guest_or_unit_count: number;
+          target_budget: number | null;
+          delivery_location: string;
+          response_deadline: string;
+          status: RfqStatus;
+          decline_reason: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          event_id: string;
+          company_id: string;
+          vendor_id: string;
+          vendor_service_id?: string | null;
+          category_id: string;
+          title: string;
+          requirements_description: string;
+          service_date: string;
+          guest_or_unit_count: number;
+          target_budget?: number | null;
+          delivery_location: string;
+          response_deadline: string;
+          status?: RfqStatus;
+          decline_reason?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          event_id?: string;
+          company_id?: string;
+          vendor_id?: string;
+          vendor_service_id?: string | null;
+          category_id?: string;
+          title?: string;
+          requirements_description?: string;
+          service_date?: string;
+          guest_or_unit_count?: number;
+          target_budget?: number | null;
+          delivery_location?: string;
+          response_deadline?: string;
+          status?: RfqStatus;
+          decline_reason?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'rfqs_event_id_fkey';
+            columns: ['event_id'];
+            isOneToOne: false;
+            referencedRelation: 'events';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'rfqs_company_id_fkey';
+            columns: ['company_id'];
+            isOneToOne: false;
+            referencedRelation: 'companies';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'rfqs_vendor_id_fkey';
+            columns: ['vendor_id'];
+            isOneToOne: false;
+            referencedRelation: 'vendors';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'rfqs_vendor_service_id_fkey';
+            columns: ['vendor_service_id'];
+            isOneToOne: false;
+            referencedRelation: 'vendor_services';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'rfqs_category_id_fkey';
+            columns: ['category_id'];
+            isOneToOne: false;
+            referencedRelation: 'vendor_categories';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      quotations: {
+        Row: {
+          id: string;
+          rfq_id: string;
+          vendor_id: string;
+          quoted_amount: number;
+          line_items: Json;
+          inclusions: string | null;
+          exclusions: string | null;
+          terms_and_conditions: string | null;
+          revision_number: number;
+          negotiation_history: Json;
+          valid_until: string;
+          status: QuotationStatus;
+          accepted_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          rfq_id: string;
+          vendor_id: string;
+          quoted_amount: number;
+          line_items?: Json;
+          inclusions?: string | null;
+          exclusions?: string | null;
+          terms_and_conditions?: string | null;
+          revision_number?: number;
+          negotiation_history?: Json;
+          valid_until: string;
+          status?: QuotationStatus;
+          accepted_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          rfq_id?: string;
+          vendor_id?: string;
+          quoted_amount?: number;
+          line_items?: Json;
+          inclusions?: string | null;
+          exclusions?: string | null;
+          terms_and_conditions?: string | null;
+          revision_number?: number;
+          negotiation_history?: Json;
+          valid_until?: string;
+          status?: QuotationStatus;
+          accepted_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'quotations_rfq_id_fkey';
+            columns: ['rfq_id'];
+            isOneToOne: true;
+            referencedRelation: 'rfqs';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'quotations_vendor_id_fkey';
+            columns: ['vendor_id'];
+            isOneToOne: false;
+            referencedRelation: 'vendors';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      bookings: {
+        Row: {
+          id: string;
+          booking_reference: string;
+          event_id: string;
+          company_id: string;
+          vendor_id: string;
+          rfq_id: string;
+          quotation_id: string;
+          vendor_service_id: string | null;
+          service_date: string;
+          service_end_date: string | null;
+          agreed_amount: number;
+          commission_rate_pct: number;
+          delivery_address: string;
+          special_instructions: string | null;
+          status: BookingStatus;
+          confirmed_at: string | null;
+          delivered_at: string | null;
+          completed_at: string | null;
+          cancellation_reason: string | null;
+          cancelled_by: string | null;
+          cancelled_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          booking_reference: string;
+          event_id: string;
+          company_id: string;
+          vendor_id: string;
+          rfq_id: string;
+          quotation_id: string;
+          vendor_service_id?: string | null;
+          service_date: string;
+          service_end_date?: string | null;
+          agreed_amount: number;
+          commission_rate_pct: number;
+          delivery_address: string;
+          special_instructions?: string | null;
+          status?: BookingStatus;
+          confirmed_at?: string | null;
+          delivered_at?: string | null;
+          completed_at?: string | null;
+          cancellation_reason?: string | null;
+          cancelled_by?: string | null;
+          cancelled_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          booking_reference?: string;
+          event_id?: string;
+          company_id?: string;
+          vendor_id?: string;
+          rfq_id?: string;
+          quotation_id?: string;
+          vendor_service_id?: string | null;
+          service_date?: string;
+          service_end_date?: string | null;
+          agreed_amount?: number;
+          commission_rate_pct?: number;
+          delivery_address?: string;
+          special_instructions?: string | null;
+          status?: BookingStatus;
+          confirmed_at?: string | null;
+          delivered_at?: string | null;
+          completed_at?: string | null;
+          cancellation_reason?: string | null;
+          cancelled_by?: string | null;
+          cancelled_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'bookings_event_id_fkey';
+            columns: ['event_id'];
+            isOneToOne: false;
+            referencedRelation: 'events';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'bookings_company_id_fkey';
+            columns: ['company_id'];
+            isOneToOne: false;
+            referencedRelation: 'companies';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'bookings_vendor_id_fkey';
+            columns: ['vendor_id'];
+            isOneToOne: false;
+            referencedRelation: 'vendors';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'bookings_rfq_id_fkey';
+            columns: ['rfq_id'];
+            isOneToOne: true;
+            referencedRelation: 'rfqs';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'bookings_quotation_id_fkey';
+            columns: ['quotation_id'];
+            isOneToOne: true;
+            referencedRelation: 'quotations';
+            referencedColumns: ['id'];
+          },
         ];
       };
     };
     Views: {
+      company_awarded_events: {
+        Row: {
+          id: string;
+          title: string;
+          description: string;
+          category_id: string;
+          event_date: string;
+          event_end_date: string | null;
+          start_time: string | null;
+          division: string;
+          district: string;
+          venue_name: string | null;
+          address_line: string | null;
+          guest_count: number;
+          agreed_total_amount: number | null;
+          status: EventStatus;
+          created_at: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'events_category_id_fkey';
+            columns: ['category_id'];
+            isOneToOne: false;
+            referencedRelation: 'event_categories';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       company_open_events: {
         Row: {
           id: string;
@@ -1638,6 +1980,91 @@ export type Database = {
           total_count: number;
         }>;
       };
+      calculate_line_items_total: {
+        Args: {
+          p_line_items: Json;
+        };
+        Returns: number;
+      };
+      send_rfq: {
+        Args: {
+          p_event_id: string;
+          p_vendor_id: string;
+          p_vendor_service_id: string | null;
+          p_category_id: string;
+          p_title: string;
+          p_requirements: string;
+          p_service_date: string;
+          p_guest_or_unit_count: number;
+          p_target_budget: number | null;
+          p_delivery_location: string;
+          p_response_deadline: string;
+        };
+        Returns: string;
+      };
+      cancel_rfq: {
+        Args: {
+          p_rfq_id: string;
+          p_note?: string | null;
+        };
+        Returns: RfqStatus;
+      };
+      decline_rfq: {
+        Args: {
+          p_rfq_id: string;
+          p_reason?: string | null;
+        };
+        Returns: RfqStatus;
+      };
+      submit_quotation: {
+        Args: {
+          p_rfq_id: string;
+          p_quoted_amount: number;
+          p_line_items: Json;
+          p_inclusions?: string | null;
+          p_exclusions?: string | null;
+          p_terms?: string | null;
+          p_valid_until?: string | null;
+        };
+        Returns: string;
+      };
+      counter_quotation: {
+        Args: {
+          p_quotation_id: string;
+          p_counter_amount: number;
+          p_note?: string | null;
+        };
+        Returns: QuotationStatus;
+      };
+      revise_quotation: {
+        Args: {
+          p_quotation_id: string;
+          p_revised_amount: number;
+          p_line_items: Json;
+          p_note?: string | null;
+          p_valid_until?: string | null;
+        };
+        Returns: number;
+      };
+      withdraw_quotation: {
+        Args: {
+          p_quotation_id: string;
+          p_note?: string | null;
+        };
+        Returns: QuotationStatus;
+      };
+      get_quotation_commission_rate: {
+        Args: {
+          p_quotation_id: string;
+        };
+        Returns: number;
+      };
+      accept_quotation: {
+        Args: {
+          p_quotation_id: string;
+        };
+        Returns: Json;
+      };
     };
     Enums: {
       user_role: UserRole;
@@ -1654,6 +2081,9 @@ export type Database = {
       milestone_status: MilestoneStatus;
       pricing_unit: PricingUnit;
       availability_status: AvailabilityStatus;
+      rfq_status: RfqStatus;
+      quotation_status: QuotationStatus;
+      booking_status: BookingStatus;
     };
     CompositeTypes: {
       [_ in never]: never;

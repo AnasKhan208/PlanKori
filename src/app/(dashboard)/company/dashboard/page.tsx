@@ -14,9 +14,10 @@ import { JobCard } from '@/features/bidding/components/JobCard';
 import { VerificationRequiredCard } from '@/features/bidding/components/VerificationRequiredCard';
 import { getCompanyDashboardData } from '@/features/bidding/queries';
 import { getCompanyVerificationSummary } from '@/features/profiles/queries';
+import { CompanyRfqQuotaSection } from '@/features/rfq/components/RfqQuotaSections';
+import { getCompanyS7DashboardStats } from '@/features/rfq/queries';
 import { Link } from '@/i18n/navigation';
 import { toBengaliDigits } from '@/lib/utils/currency';
-import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
 import { VerificationStatusBanner } from '@/components/shared/VerificationStatusBanner';
 import { buttonVariants } from '@/components/ui/button';
 import {
@@ -35,11 +36,12 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function CompanyDashboardPage() {
   const session = await requireRoleProfile('company');
-  const [locale, t, summary, data] = await Promise.all([
+  const [locale, t, summary, data, s7Stats] = await Promise.all([
     getLocale(),
     getTranslations('bidding.dashboard'),
     getCompanyVerificationSummary(session.userId),
     getCompanyDashboardData(session.userId),
+    getCompanyS7DashboardStats(session.userId),
   ]);
 
   const fmtNum = (n: number) =>
@@ -147,39 +149,54 @@ export default async function CompanyDashboardPage() {
           </Card>
         </Link>
 
-        <Card className="border-border bg-card shadow-xs">
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center justify-between text-xs font-semibold">
-              <span>{t('kpiAwardedLabel')}</span>
-              <FolderKanbanIcon className="size-4 text-marigold" />
-            </CardDescription>
-            <CardTitle className="font-mono text-2xl font-extrabold text-foreground">
-              {fmtNum(data.awardedBidsCount)}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0 text-xs text-muted-foreground">
-            {t('kpiAwardedHint')}
-          </CardContent>
-        </Card>
+        <Link
+          href="/company/events"
+          data-testid="company-awarded-events-kpi-card"
+          className="block rounded-xl focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <Card className="h-full border-border bg-card shadow-xs transition-colors hover:border-primary/40">
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center justify-between text-xs font-semibold">
+                <span>{t('kpiAwardedLabel')}</span>
+                <FolderKanbanIcon className="size-4 text-marigold" />
+              </CardDescription>
+              <CardTitle className="font-mono text-2xl font-extrabold text-foreground">
+                {fmtNum(s7Stats.activeAwardedEventsCount)}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-0 text-xs text-muted-foreground">
+              {t('kpiAwardedHint')}
+            </CardContent>
+          </Card>
+        </Link>
 
-        <Card className="border-border bg-card shadow-xs">
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center justify-between text-xs font-semibold">
-              <span>{t('kpiPayoutsLabel')}</span>
-              <ShieldCheckIcon className="size-4 text-emerald-600" />
-            </CardDescription>
-            <CardTitle className="text-2xl font-extrabold text-foreground">
-              <CurrencyDisplay amount={0} />
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0 text-xs text-muted-foreground">
-            {t('kpiPayoutsHint')}
-          </CardContent>
-        </Card>
+        <Link
+          href="/company/rfqs?status=quoted"
+          data-testid="company-pending-quotes-kpi-card"
+          className="block rounded-xl focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <Card className="h-full border-border bg-card shadow-xs transition-colors hover:border-primary/40">
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center justify-between text-xs font-semibold">
+                <span>{t('kpiPendingQuotesLabel')}</span>
+                <ShieldCheckIcon className="size-4 text-emerald-600" />
+              </CardDescription>
+              <CardTitle className="font-mono text-2xl font-extrabold text-foreground">
+                {fmtNum(s7Stats.pendingVendorQuotesCount)}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-0 text-xs text-muted-foreground">
+              {t('kpiPendingQuotesHint')}
+            </CardContent>
+          </Card>
+        </Link>
       </div>
 
-      {/* Monthly Bid Quota Meter */}
-      <CompanyDashboardQuotaSection quota={data.quota} />
+      {/* Monthly Bid & RFQ Quota Meters */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <CompanyDashboardQuotaSection quota={data.quota} />
+        <CompanyRfqQuotaSection quota={s7Stats.rfqQuota} />
+      </div>
 
       {/* Newest Matching Open Jobs */}
       {!isVerified && data.context ? (

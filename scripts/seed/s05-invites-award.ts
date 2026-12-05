@@ -313,6 +313,7 @@ export const s05InvitesAwardSeed: SeedSliceModule = {
       .from('escrow_milestones')
       .select('id, bid_id, sequence_order')
       .eq('event_id', event2Id)
+      .eq('track', 'host_to_company')
       .order('sequence_order', { ascending: true });
 
     const hasExact3 =
@@ -321,7 +322,11 @@ export const s05InvitesAwardSeed: SeedSliceModule = {
       existingMilestones.every((m) => m.bid_id === utsabBid.id);
 
     if (!hasExact3) {
-      await admin.from('escrow_milestones').delete().eq('event_id', event2Id);
+      await admin
+        .from('escrow_milestones')
+        .delete()
+        .eq('event_id', event2Id)
+        .eq('track', 'host_to_company');
 
       const schedule = calculateMilestoneSchedule({
         totalAmount: agreedTotal,
