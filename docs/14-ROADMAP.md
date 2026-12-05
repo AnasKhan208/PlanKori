@@ -119,25 +119,25 @@ flowchart TD
 ---
 
 ### Slice 7 (`S7`): Company-to-Vendor RFQs, Quotations & Negotiation
-- **1. Goal:** Build the B2B sourcing loop where awarded Companies send RFQs to Vendors, receive itemized quotations, negotiate counter-offers, and accept a winning quote.
-- **2. Scope:** Single/multi-vendor RFQ dispatch, Vendor RFQ inbox & quotation builder, JSONB `negotiation_history` (max 5 rounds), Company quotation comparison per event, accept quotation transition.
-- **3. Database Changes:** `0007_s07_rfqs_quotations.sql` — `rfq_status`, `quotation_status`, `rfqs`, `quotations`.
-- **4. Pages / Routes:** `/company/events/[id]` (Sourcing/RFQ tab), `/company/rfqs`, `/vendor/rfqs`, `/vendor/rfqs/[id]`.
-- **5. Server Logic:** `sendRfq`, `declineRfq`, `submitQuotation`, `counterQuotation`, `reviseQuotation`, `acceptQuotation`.
-- **6. RLS & Storage Changes:** Enable RLS on `rfqs` and `quotations` (strictly scoped to sending company and target vendor).
-- **7. Acceptance Criteria:** `consume_monthly_quota` gates both RFQs (Company) and initial Quotations (Vendor); revising a quote does not burn extra quota; max 5 rounds enforced; accepting creates a booking record (`S8` completes full booking lifecycle).
-- **8. Test Checklist:** Unit test negotiation round limit & line-item sum validation; integration test cross-vendor RFQ isolation.
+- **1. Goal:** Build the B2B sourcing loop where awarded Companies send RFQs to Vendors, receive itemized quotations, negotiate counter-offers, and atomically accept a winning quote into a `pending_advance` booking with 3 Track 2 escrow milestones.
+- **2. Scope:** Single-vendor RFQ dispatch (`FR-RFQ-002` multi-vendor broadcast out of scope; public `/vendors/[slug]` `"Send RFQ"` CTA for eligible verified companies), Vendor RFQ inbox & quotation builder, JSONB `negotiation_history` (max 5 versions = 4 counters + 4 revisions), cancel/decline/withdraw flows, `company_awarded_events` workspace (`/company/events`, `/company/events/[id]`), atomic `accept_quotation` transition. (Chat & notifications deferred to `S9`.)
+- **3. Database Changes:** `0007_s07_rfqs_quotations_bookings.sql` — `rfq_status`, `quotation_status`, `booking_status`, `booking_ref_seq`, `rfqs` (`+ decline_reason`), `quotations`, `bookings`, deferred FKs (`vendor_availability.booking_id`, `escrow_milestones.booking_id`), owner-rights view `company_awarded_events`, and `SECURITY DEFINER` RPCs (`send_rfq`, `cancel_rfq`, `decline_rfq`, `submit_quotation`, `counter_quotation`, `revise_quotation`, `withdraw_quotation`, `accept_quotation`).
+- **4. Pages / Routes:** `/company/events`, `/company/events/[id]` (Overview & Sourcing tabs), `/company/rfqs`, `/company/rfqs/[id]`, `/vendor/rfqs`, `/vendor/rfqs/[id]`, plus eligible `"Send RFQ"` button on `/vendors/[slug]`.
+- **5. Server Logic:** `sendRfq`, `cancelRfq`, `declineRfq`, `submitQuotation`, `counterQuotation`, `reviseQuotation`, `withdrawQuotation`, `acceptQuotation`.
+- **6. RLS & Storage Changes:** Enable RLS with `SELECT`-only client privileges on `rfqs`, `quotations`, and `bookings` (`ADR-051`); remove Host read access on `bookings` & Track 2 `escrow_milestones` (`ADR-052`); extend `event_attachments` & `event-attachments` storage read policies via `company_awarded_events` (`ADR-055`).
+- **7. Acceptance Criteria:** `consume_monthly_quota` gates both RFQs (Company) and initial Quotations (Vendor); revising a quote does not burn extra quota; max 5 quotation versions enforced; accepting atomically creates `bookings` (`pending_advance`) and 3 Track 2 `escrow_milestones` (`S8` completes booking lifecycle transitions & `'booked'` availability lock).
+- **8. Test Checklist:** Unit tests (`tests/unit/s7-rfq.test.ts`), `docs/sql/tests/s7-verify.sql`, Playwright golden path, security & concurrency suite (`rfq.spec.ts`, `rfq-security.spec.ts`, `layout.spec.ts` desktop & mobile).
 - **9. Dependencies:** `S5`, `S6`.
-- **10. Definition of Done:** Company and Vendor complete full RFQ → Quote → Counter → Revised Quote → Accept loop.
+- **10. Definition of Done:** Company and Vendor complete full RFQ → Quote → Counter → Revised Quote → Accept loop with atomic Track 2 milestones and strict host margin isolation.
 
 ---
 
 ### Slice 8 (`S8`): Vendor Bookings, Date Locking & Execution Checklist
-- **1. Goal:** Formalize confirmed B2B vendor bookings with automatic availability locking and launch the shared `event_tasks` execution checklist.
-- **2. Scope:** `bookings` lifecycle (`pending_advance` → `confirmed` → `in_delivery` → `delivered` → `completed` / `cancelled`), `vendor_availability` `'booked'` lock, `event_tasks` checklist builder for Companies, Host read-only progress view, Vendor task status updates.
-- **3. Database Changes:** `0008_s08_bookings_tasks.sql` — `booking_status`, `task_status`, `bookings`, deferred FK `vendor_availability.booking_id`, `event_tasks`.
+- **1. Goal:** Formalize confirmed B2B vendor bookings with automatic availability locking upon advance funding and launch the shared `event_tasks` execution checklist.
+- **2. Scope:** `bookings` lifecycle transitions (`pending_advance` → `confirmed` → `in_delivery` → `delivered` → `completed` / `cancelled`), `vendor_availability` `'booked'` lock, `event_tasks` checklist builder for Companies, Host read-only progress view, Vendor task status updates.
+- **3. Database Changes:** `0008_s08_bookings_tasks.sql` — `task_status`, `event_tasks`, booking lifecycle RPCs (`in_delivery`, `delivered`, `completed`, `cancel`), and `vendor_availability` `'booked'` lock triggers/RPCs.
 - **4. Pages / Routes:** `/company/bookings`, `/company/events/[id]` (Checklist & Bookings tabs), `/vendor/bookings`, `/vendor/bookings/[id]`, update `/host/events/[id]` (Read-only checklist progress).
-- **5. Server Logic:** `acceptQuotation` booking creation + `updateBookingDeliveryStatus`, `cancelBooking`, `upsertEventTask`, `confirmEventCompleted`.
+- **5. Server Logic:** `updateBookingDeliveryStatus`, `cancelBooking`, `upsertEventTask`, `confirmEventCompleted`.
 - **6. RLS & Storage Changes:** Enable RLS on `bookings` and `event_tasks` (Host sees `is_visible_to_host = true` only; Vendor sees only tasks linked to own `booking_id`).
 - **7. Acceptance Criteria:** Confirming booking locks `vendor_availability` date; Vendor cannot manually unlock `'booked'` dates; Host sees progress bar without seeing internal Company-only tasks.
 - **8. Test Checklist:** Integration test double-booking conflict guard & task visibility RLS; manual QA of delivery progression.

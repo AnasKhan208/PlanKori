@@ -488,6 +488,9 @@ CREATE TABLE public.vendor_availability (
 );
 
 -- 3.9 RFQs, Quotations, Bookings & Tasks
+CREATE SEQUENCE public.booking_ref_seq START 1;
+REVOKE ALL ON SEQUENCE public.booking_ref_seq FROM PUBLIC, anon, authenticated;
+
 CREATE TABLE public.rfqs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   event_id uuid NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
@@ -495,14 +498,15 @@ CREATE TABLE public.rfqs (
   vendor_id uuid NOT NULL REFERENCES public.vendors(id) ON DELETE CASCADE,
   vendor_service_id uuid REFERENCES public.vendor_services(id) ON DELETE SET NULL,
   category_id uuid NOT NULL REFERENCES public.vendor_categories(id),
-  title text NOT NULL,
-  requirements_description text NOT NULL,
+  title text NOT NULL CHECK (char_length(title) BETWEEN 5 AND 120),
+  requirements_description text NOT NULL CHECK (char_length(requirements_description) BETWEEN 20 AND 3000),
   service_date date NOT NULL,
-  guest_or_unit_count int NOT NULL CHECK (guest_or_unit_count > 0),
-  target_budget numeric(12, 2) CHECK (target_budget IS NULL OR target_budget > 0),
-  delivery_location text NOT NULL,
+  guest_or_unit_count int NOT NULL CHECK (guest_or_unit_count BETWEEN 1 AND 100000),
+  target_budget numeric(12, 2) CHECK (target_budget IS NULL OR (target_budget > 0 AND target_budget <= 9999999999.99)),
+  delivery_location text NOT NULL CHECK (char_length(delivery_location) BETWEEN 5 AND 300),
   response_deadline timestamptz NOT NULL,
   status public.rfq_status NOT NULL DEFAULT 'sent',
+  decline_reason text CHECK (decline_reason IS NULL OR char_length(decline_reason) <= 300),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -511,13 +515,21 @@ CREATE TABLE public.quotations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   rfq_id uuid NOT NULL UNIQUE REFERENCES public.rfqs(id) ON DELETE CASCADE,
   vendor_id uuid NOT NULL REFERENCES public.vendors(id) ON DELETE CASCADE,
-  quoted_amount numeric(12, 2) NOT NULL CHECK (quoted_amount > 0),
-  line_items jsonb NOT NULL DEFAULT '[]'::jsonb,
-  inclusions text,
-  exclusions text,
-  terms_and_conditions text,
-  revision_number int NOT NULL DEFAULT 1 CHECK (revision_number >= 1 AND revision_number <= 10),
-  negotiation_history jsonb NOT NULL DEFAULT '[]'::jsonb,
+  quoted_amount numeric(12, 2) NOT NULL CHECK (quoted_amount > 0 AND quoted_amount <= 9999999999.99),
+  line_items jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (
+    jsonb_typeof(line_items) = 'array'
+    AND jsonb_array_length(line_items) BETWEEN 1 AND 30
+    AND char_length(line_items::text) <= 20000
+  ),
+  inclusions text CHECK (inclusions IS NULL OR char_length(inclusions) <= 2000),
+  exclusions text CHECK (exclusions IS NULL OR char_length(exclusions) <= 2000),
+  terms_and_conditions text CHECK (terms_and_conditions IS NULL OR char_length(terms_and_conditions) <= 3000),
+  revision_number int NOT NULL DEFAULT 1 CHECK (revision_number >= 1 AND revision_number <= 5),
+  negotiation_history jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (
+    jsonb_typeof(negotiation_history) = 'array'
+    AND jsonb_array_length(negotiation_history) <= 40
+    AND char_length(negotiation_history::text) <= 20000
+  ),
   valid_until timestamptz NOT NULL,
   status public.quotation_status NOT NULL DEFAULT 'submitted',
   accepted_at timestamptz,
@@ -852,7 +864,17 @@ CREATE INDEX idx_vendor_avail_lookup ON public.vendor_availability (vendor_id, a
 
 CREATE INDEX idx_rfqs_company ON public.rfqs (company_id, status, created_at DESC);
 CREATE INDEX idx_rfqs_vendor ON public.rfqs (vendor_id, status, created_at DESC);
+CREATE INDEX idx_rfqs_event ON public.rfqs (event_id, status);
+CREATE UNIQUE INDEX idx_rfqs_unique_active
+  ON public.rfqs (event_id, vendor_id, category_id)
+  WHERE status IN ('sent', 'quoted', 'negotiating', 'accepted');
+CREATE INDEX idx_quotations_vendor ON public.quotations (vendor_id, status, created_at DESC);
+CREATE INDEX idx_quotations_rfq ON public.quotations (rfq_id);
 CREATE INDEX idx_bookings_parties ON public.bookings (company_id, vendor_id, status, service_date);
+CREATE INDEX idx_bookings_event ON public.bookings (event_id, status);
+CREATE INDEX idx_bookings_service_date
+  ON public.bookings (vendor_id, service_date, service_end_date)
+  WHERE status IN ('confirmed', 'in_delivery', 'delivered');
 CREATE INDEX idx_event_tasks_event ON public.event_tasks (event_id, display_order);
 
 CREATE INDEX idx_messages_convo_time ON public.messages (conversation_id, created_at DESC);
@@ -860,6 +882,9 @@ CREATE INDEX idx_notifications_unread ON public.notifications (recipient_id, is_
 CREATE UNIQUE INDEX idx_escrow_milestones_host_to_company_unique
   ON public.escrow_milestones (bid_id, sequence_order)
   WHERE track = 'host_to_company';
+CREATE UNIQUE INDEX idx_escrow_milestones_company_to_vendor_unique
+  ON public.escrow_milestones (booking_id, sequence_order)
+  WHERE track = 'company_to_vendor';
 CREATE INDEX idx_escrow_event_booking ON public.escrow_milestones (event_id, booking_id, status);
 CREATE INDEX idx_escrow_event_seq ON public.escrow_milestones (event_id, sequence_order);
 CREATE INDEX idx_escrow_payer ON public.escrow_milestones (payer_id, status);
@@ -1262,6 +1287,22 @@ GRANT SELECT ON public.public_vendor_availability TO anon, authenticated, servic
 --   public.archive_vendor_service(p_service_id uuid) RETURNS uuid
 --   public.set_vendor_availability(p_dates date[], p_status public.availability_status, p_note text) RETURNS int
 --   public.search_public_vendors(...) RETURNS TABLE (...)
+
+-- 6.11 Company-to-Vendor RFQs, Quotations, Negotiation & Bookings (S7, ADR-051..ADR-055)
+-- Full definitions maintained in supabase/migrations/0007_s07_rfqs_quotations_bookings.sql:
+--   View: public.company_awarded_events (security_barrier owner-rights view)
+--   Deferred FKs: fk_vendor_avail_booking, fk_escrow_milestones_booking
+--   public.calculate_line_items_total(p_line_items jsonb) RETURNS numeric(12, 2)
+--   public._validate_and_redact_quotation_payload(...)
+--   public.send_rfq(...) RETURNS uuid
+--   public.cancel_rfq(p_rfq_id uuid, p_note text) RETURNS public.rfq_status
+--   public.decline_rfq(p_rfq_id uuid, p_reason text) RETURNS public.rfq_status
+--   public.submit_quotation(...) RETURNS uuid
+--   public.counter_quotation(p_quotation_id uuid, p_counter_amount numeric, p_note text) RETURNS public.quotation_status
+--   public.revise_quotation(...) RETURNS int
+--   public.withdraw_quotation(p_quotation_id uuid, p_note text) RETURNS public.quotation_status
+--   public.get_quotation_commission_rate(p_quotation_id uuid) RETURNS numeric(5, 2)
+--   public.accept_quotation(p_quotation_id uuid) RETURNS jsonb
 
 -- ============================================================================
 -- 7. IDEMPOTENT CATALOG SEED DATA (Plans + Bangladeshi Event & Vendor Categories)

@@ -1,0 +1,110 @@
+[
+  {
+    "name": "single_per_event_item",
+    "items": [
+      {
+        "title": "Marigold Stage Decor",
+        "description": "Full stage setup",
+        "quantity": 1,
+        "unit_price": 85000
+      }
+    ],
+    "expectedTotal": 85000
+  },
+  {
+    "name": "three_item_catering_quote",
+    "items": [
+      {
+        "title": "Kacchi Platter",
+        "description": "Mutton kacchi + borhani",
+        "quantity": 250,
+        "unit_price": 750
+      },
+      {
+        "title": "Shahi Firni Dessert",
+        "description": "Earthen cup firni",
+        "quantity": 250,
+        "unit_price": 65
+      },
+      {
+        "title": "Buffet Setup & Servers",
+        "description": "Chafing dishes & 10 waiters",
+        "quantity": 1,
+        "unit_price": 12500
+      }
+    ],
+    "expectedTotal": 216250
+  },
+  {
+    "name": "decimal_floating_point_edge_0_1_plus_0_2",
+    "items": [
+      {
+        "title": "Item A",
+        "description": "",
+        "quantity": 1,
+        "unit_price": 0.1
+      },
+      {
+        "title": "Item B",
+        "description": "",
+        "quantity": 1,
+        "unit_price": 0.2
+      }
+    ],
+    "expectedTotal": 0.3
+  },
+  {
+    "name": "fractional_qty_multiplication_3_by_333_33",
+    "items": [
+      {
+        "title": "Stage Truss Segment",
+        "description": "",
+        "quantity": 3,
+        "unit_price": 333.33
+      },
+      {
+        "title": "Lighting Rig",
+        "description": "",
+        "quantity": 7,
+        "unit_price": 142.85
+      }
+    ],
+    "expectedTotal": 1999.94
+  },
+  {
+    "name": "per_plate_decimal_250_by_750_55",
+    "items": [
+      {
+        "title": "Premium Menu",
+        "description": "",
+        "quantity": 250,
+        "unit_price": 750.55
+      },
+      {
+        "title": "Complimentary Water",
+        "description": "Included free",
+        "quantity": 250,
+        "unit_price": 0
+      }
+    ],
+    "expectedTotal": 187637.5
+  },
+  {
+    "name": "worked_example_200000_bdt",
+    "items": [
+      {
+        "title": "Banquet Catering",
+        "description": "",
+        "quantity": 200,
+        "unit_price": 850
+      },
+      {
+        "title": "Crockery & Service Crew",
+        "description": "",
+        "quantity": 1,
+        "unit_price": 30000
+      }
+    ],
+    "expectedTotal": 200000
+  }
+]

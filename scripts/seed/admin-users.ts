@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { SupabaseClient, User } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import type {
   CompanyRow,
   ProfileRow,
@@ -8,12 +8,14 @@ import type {
 import type {
   AvailabilityStatus,
   BidStatus,
+  BookingStatus,
   Database,
   DocumentType,
   EventStatus,
   PricingUnit,
   UserRole,
 } from '../../src/lib/supabase/database.types';
+import { getCurrentMonthStartInDhaka } from '../../src/lib/utils/date';
 import { createSeedAdminClient, loadSeedEnv } from './env';
 
 export const PLANKORI_TEST_EMAIL_SUFFIX = '@plankori.test';
@@ -186,16 +188,36 @@ export async function deletePlankoriTestUsers(
     admin.from('events').select('id').in('host_id', userIds),
   ]);
 
-  const entityIds = [
-    ...(compRes.data ?? []).map((c) => c.id),
-    ...(vendRes.data ?? []).map((v) => v.id),
-  ];
+  const companyIds = (compRes.data ?? []).map((c) => c.id);
+  const vendorIds = (vendRes.data ?? []).map((v) => v.id);
+  const entityIds = [...companyIds, ...vendorIds];
   const hostEventIds = (hostEventsRes.data ?? []).map((e) => e.id);
 
   await admin.from('escrow_milestones').delete().in('payer_id', userIds);
   await admin.from('escrow_milestones').delete().in('payee_id', userIds);
   if (hostEventIds.length > 0) {
     await admin.from('escrow_milestones').delete().in('event_id', hostEventIds);
+  }
+
+  // bookings uses ON DELETE RESTRICT on event_id, company_id, vendor_id, rfq_id, quotation_id
+  if (companyIds.length > 0) {
+    await admin.from('bookings').delete().in('company_id', companyIds);
+  }
+  if (vendorIds.length > 0) {
+    await admin.from('bookings').delete().in('vendor_id', vendorIds);
+  }
+  if (hostEventIds.length > 0) {
+    await admin.from('bookings').delete().in('event_id', hostEventIds);
+  }
+
+  if (companyIds.length > 0) {
+    await admin.from('rfqs').delete().in('company_id', companyIds);
+  }
+  if (vendorIds.length > 0) {
+    await admin.from('rfqs').delete().in('vendor_id', vendorIds);
+  }
+  if (hostEventIds.length > 0) {
+    await admin.from('rfqs').delete().in('event_id', hostEventIds);
   }
 
   if (entityIds.length > 0) {
@@ -206,20 +228,26 @@ export async function deletePlankoriTestUsers(
   // Clean up per-user/email rate-limit buckets created by throwaway test accounts
   const rateLimitKeys: string[] = [];
   for (const u of toDelete) {
-    rateLimitKeys.push(`upload:${u.id.toLowerCase()}`);
-    rateLimitKeys.push(`upload:admin:${u.id.toLowerCase()}`);
-    rateLimitKeys.push(`event-draft:${u.id.toLowerCase()}`);
-    rateLimitKeys.push(`event-action:${u.id.toLowerCase()}`);
-    rateLimitKeys.push(`bid-submit:${u.id.toLowerCase()}`);
-    rateLimitKeys.push(`bid-manage:${u.id.toLowerCase()}`);
-    rateLimitKeys.push(`event-invite:${u.id.toLowerCase()}`);
-    rateLimitKeys.push(`invite-decline:${u.id.toLowerCase()}`);
-    rateLimitKeys.push(`bid-decision:${u.id.toLowerCase()}`);
-    rateLimitKeys.push(`bid-notes:${u.id.toLowerCase()}`);
-    rateLimitKeys.push(`event-award:${u.id.toLowerCase()}`);
-    rateLimitKeys.push(`vendor-service:${u.id.toLowerCase()}`);
-    rateLimitKeys.push(`vendor-service-status:${u.id.toLowerCase()}`);
-    rateLimitKeys.push(`vendor-availability:${u.id.toLowerCase()}`);
+    const uid = u.id.toLowerCase();
+    rateLimitKeys.push(`upload:${uid}`);
+    rateLimitKeys.push(`upload:admin:${uid}`);
+    rateLimitKeys.push(`event-draft:${uid}`);
+    rateLimitKeys.push(`event-action:${uid}`);
+    rateLimitKeys.push(`bid-submit:${uid}`);
+    rateLimitKeys.push(`bid-manage:${uid}`);
+    rateLimitKeys.push(`event-invite:${uid}`);
+    rateLimitKeys.push(`invite-decline:${uid}`);
+    rateLimitKeys.push(`bid-decision:${uid}`);
+    rateLimitKeys.push(`bid-notes:${uid}`);
+    rateLimitKeys.push(`event-award:${uid}`);
+    rateLimitKeys.push(`vendor-service:${uid}`);
+    rateLimitKeys.push(`vendor-service-status:${uid}`);
+    rateLimitKeys.push(`vendor-availability:${uid}`);
+    rateLimitKeys.push(`rfq:${uid}`);
+    rateLimitKeys.push(`rfq-manage:${uid}`);
+    rateLimitKeys.push(`quotation-submit:${uid}`);
+    rateLimitKeys.push(`quotation-negotiate:${uid}`);
+    rateLimitKeys.push(`quotation-accept:${uid}`);
     if (u.email) {
       const h = hashEmailForRateLimit(u.email);
       rateLimitKeys.push(`auth:register:email:${h}`);
@@ -1042,5 +1070,462 @@ export async function listVendorAvailabilityWithAdmin(
     .select('*')
     .eq('vendor_id', vendorId)
     .order('available_date', { ascending: true });
+  return data ?? [];
+}
+
+export type RfqRowAdmin = Database['public']['Tables']['rfqs']['Row'];
+export type QuotationRowAdmin =
+  Database['public']['Tables']['quotations']['Row'];
+export type BookingRowAdmin = Database['public']['Tables']['bookings']['Row'];
+
+async function createScopedUserClientForSeedHelper(
+  email: string,
+  password: string
+): Promise<SupabaseClient<Database>> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const signInClient = createClient<Database>(
+    env.supabaseUrl,
+    env.supabaseAnonKey,
+    { auth: { autoRefreshToken: false, persistSession: false } }
+  );
+  const { data, error } = await signInClient.auth.signInWithPassword({
+    email,
+    password,
+  });
+  if (error || !data.session) {
+    throw new Error(
+      `Failed sign-in for seed/E2E helper (${email}): ${error?.message ?? 'no session'}`
+    );
+  }
+  return createClient<Database>(env.supabaseUrl, env.supabaseAnonKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: {
+      headers: { Authorization: `Bearer ${data.session.access_token}` },
+    },
+  });
+}
+
+export async function setUserPlanWithAdmin(
+  subscriberId: string,
+  planCode: string,
+  status: Database['public']['Enums']['subscription_status'] = 'active'
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data: plan, error: planErr } = await admin
+    .from('subscription_plans')
+    .select('id')
+    .eq('code', planCode)
+    .single();
+  if (planErr || !plan) {
+    throw new Error(
+      `Failed finding subscription plan "${planCode}": ${planErr?.message ?? 'none'}`
+    );
+  }
+
+  const now = new Date();
+  const in30Days = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const { error } = await admin
+    .from('subscriptions')
+    .update({
+      plan_id: plan.id,
+      status,
+      current_period_start: now.toISOString(),
+      current_period_end: in30Days.toISOString(),
+      grace_period_end: status === 'past_due' ? in30Days.toISOString() : null,
+    })
+    .eq('subscriber_id', subscriberId);
+
+  if (error) {
+    throw new Error(`Failed setting user plan ${planCode}: ${error.message}`);
+  }
+}
+
+export async function setSubscriptionUsageWithAdmin(
+  subscriberId: string,
+  counts: {
+    events_posted_count?: number;
+    bids_submitted_count?: number;
+    rfqs_sent_count?: number;
+    quotations_submitted_count?: number;
+  },
+  periodMonth: string = getCurrentMonthStartInDhaka()
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { error } = await admin.from('subscription_usage').upsert(
+    {
+      subscriber_id: subscriberId,
+      period_month: periodMonth,
+      ...counts,
+    },
+    { onConflict: 'subscriber_id,period_month' }
+  );
+  if (error) {
+    throw new Error(
+      `Failed setting subscription_usage for ${subscriberId}: ${error.message}`
+    );
+  }
+}
+
+export interface ThrowawayAwardedCompanySetup {
+  host: ThrowawayTestUser;
+  company: ThrowawayVerifiedCompany;
+  event: EventRowAdmin;
+  bidId: string;
+}
+
+/**
+ * Creates a throwaway host + published event + throwaway verified company,
+ * submits a real bid and awards it via real RPCs so Track 1 milestones exist
+ * cleanly before running S7 RFQ tests.
+ */
+export async function createThrowawayAwardedCompanySetup(params: {
+  runId: string;
+  labelPrefix?: string;
+  eventTitle?: string;
+  eventDate: string;
+  eventEndDate?: string | null;
+  awardAmount?: number;
+  companyPlanCode?: 'company_free' | 'company_basic' | 'company_premium';
+  addressLine?: string;
+}): Promise<ThrowawayAwardedCompanySetup> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const prefix = params.labelPrefix ?? 's7';
+  const hostEmail = `e2e.${prefix}.host.${params.runId}${PLANKORI_TEST_EMAIL_SUFFIX}`;
+  const compEmail = `e2e.${prefix}.comp.${params.runId}${PLANKORI_TEST_EMAIL_SUFFIX}`;
+
+  const host = await createThrowawayTestUser({
+    email: hostEmail,
+    role: 'host',
+    fullName: `S7 Host ${params.runId}`,
+  });
+  await setUserPhoneWithAdmin(host.userId, '+8801711900001');
+
+  const company = await createThrowawayVerifiedCompany({
+    email: compEmail,
+    fullName: `S7 Company Lead ${params.runId}`,
+    businessName: `S7 Events Ltd ${params.runId}`,
+  });
+  await setUserPhoneWithAdmin(company.userId, '+8801711900002');
+  if (params.companyPlanCode && params.companyPlanCode !== 'company_free') {
+    await setUserPlanWithAdmin(company.userId, params.companyPlanCode);
+  }
+
+  const biddingDeadline = new Date(
+    Date.now() + 2 * 24 * 60 * 60 * 1000
+  ).toISOString();
+  const validUntil = new Date(
+    Date.now() + 9 * 24 * 60 * 60 * 1000
+  ).toISOString();
+  const awardAmount = params.awardAmount ?? 500_000;
+
+  const publishedEvent = await publishEventForTestHostWithAdmin({
+    hostId: host.userId,
+    title: params.eventTitle ?? `S7 Wedding Celebration ${params.runId}`,
+    eventDate: params.eventDate,
+    biddingDeadline,
+    division: 'Dhaka',
+    district: 'Dhaka',
+    venueName: 'Sena Malancha Hall',
+    addressLine:
+      params.addressLine ?? 'House 45, Road 7, Cantonment, Dhaka 1206',
+    guestCount: 300,
+    budgetMin: Math.round(awardAmount * 0.8),
+    budgetMax: Math.round(awardAmount * 1.4),
+  });
+
+  if (params.eventEndDate) {
+    await setEventDateWithAdmin(
+      publishedEvent.id,
+      params.eventDate,
+      params.eventEndDate
+    );
+  }
+
+  const [hostClient, compClient] = await Promise.all([
+    createScopedUserClientForSeedHelper(host.email, env.seedUserPassword),
+    createScopedUserClientForSeedHelper(company.email, env.seedUserPassword),
+  ]);
+
+  const { data: bidId, error: bidErr } = await compClient.rpc('submit_bid', {
+    p_event_id: publishedEvent.id,
+    p_proposed_amount: awardAmount,
+    p_cover_letter:
+      'Complete turnkey event production covering floral stage, royal catering, sound, and photography.',
+    p_package_details: [
+      {
+        title: 'Turnkey Event Management',
+        description: 'Stage, catering supervision, AV & logistics',
+        quantity: 1,
+        unit_price: awardAmount,
+      },
+    ],
+    p_proposed_timeline: [
+      { title: 'Vendor Sourcing', due_date: null, notes: 'S7 setup' },
+    ],
+    p_valid_until: validUntil,
+  });
+  if (bidErr || !bidId) {
+    throw new Error(`Helper submit_bid failed: ${bidErr?.message ?? 'none'}`);
+  }
+
+  const { error: awardErr } = await hostClient.rpc('award_event_to_bid', {
+    p_event_id: publishedEvent.id,
+    p_bid_id: bidId,
+  });
+  if (awardErr) {
+    throw new Error(`Helper award_event_to_bid failed: ${awardErr.message}`);
+  }
+
+  const { data: awardedEvent, error: reloadErr } = await admin
+    .from('events')
+    .select('*')
+    .eq('id', publishedEvent.id)
+    .single();
+  if (reloadErr || !awardedEvent) {
+    throw new Error(
+      `Failed reloading awarded event ${publishedEvent.id}: ${reloadErr?.message ?? 'none'}`
+    );
+  }
+
+  return {
+    host,
+    company,
+    event: awardedEvent,
+    bidId,
+  };
+}
+
+export async function seedBookingWithAdmin(params: {
+  eventId: string;
+  companyId: string;
+  vendorId: string;
+  vendorServiceId?: string | null;
+  categoryId: string;
+  serviceDate: string;
+  serviceEndDate?: string | null;
+  agreedAmount: number;
+  commissionRatePct?: number;
+  deliveryAddress?: string;
+  status?: BookingStatus;
+  bookingReference?: string;
+}): Promise<{ rfqId: string; quotationId: string; booking: BookingRowAdmin }> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const deadlineIso = new Date(
+    Date.now() + 72 * 60 * 60 * 1000
+  ).toISOString();
+  const validUntilIso = new Date(
+    Date.now() + 7 * 24 * 60 * 60 * 1000
+  ).toISOString();
+
+  const { data: rfq, error: rfqErr } = await admin
+    .from('rfqs')
+    .insert({
+      event_id: params.eventId,
+      company_id: params.companyId,
+      vendor_id: params.vendorId,
+      vendor_service_id: params.vendorServiceId ?? null,
+      category_id: params.categoryId,
+      title: `Seeded Booking Conflict Check (${params.status ?? 'confirmed'})`,
+      requirements_description:
+        'Automated booking seed for S7 conflict and concurrency verification.',
+      service_date: params.serviceDate,
+      guest_or_unit_count: 100,
+      delivery_location: 'Dhaka Convention Hall',
+      response_deadline: deadlineIso,
+      status: 'accepted',
+    })
+    .select('id')
+    .single();
+
+  if (rfqErr || !rfq) {
+    throw new Error(
+      `seedBookingWithAdmin rfq insert failed: ${rfqErr?.message ?? 'unknown'}`
+    );
+  }
+
+  const { data: quote, error: qErr } = await admin
+    .from('quotations')
+    .insert({
+      rfq_id: rfq.id,
+      vendor_id: params.vendorId,
+      quoted_amount: params.agreedAmount,
+      line_items: [
+        {
+          title: 'Seeded Package',
+          description: '',
+          quantity: 1,
+          unit_price: params.agreedAmount,
+        },
+      ],
+      revision_number: 1,
+      negotiation_history: [
+        {
+          seq: 1,
+          actor: 'vendor',
+          action: 'quote',
+          amount: params.agreedAmount,
+          note: null,
+          at: new Date().toISOString(),
+        },
+      ],
+      valid_until: validUntilIso,
+      status: 'accepted',
+      accepted_at: new Date().toISOString(),
+    })
+    .select('id')
+    .single();
+
+  if (qErr || !quote) {
+    throw new Error(
+      `seedBookingWithAdmin quote insert failed: ${qErr?.message ?? 'unknown'}`
+    );
+  }
+
+  const status = params.status ?? 'confirmed';
+  const ref =
+    params.bookingReference ??
+    `BK-TEST-${Math.floor(10000 + Math.random() * 89999)}`;
+
+  const { data: booking, error: bkgErr } = await admin
+    .from('bookings')
+    .insert({
+      booking_reference: ref,
+      event_id: params.eventId,
+      company_id: params.companyId,
+      vendor_id: params.vendorId,
+      rfq_id: rfq.id,
+      quotation_id: quote.id,
+      vendor_service_id: params.vendorServiceId ?? null,
+      service_date: params.serviceDate,
+      service_end_date: params.serviceEndDate ?? null,
+      agreed_amount: params.agreedAmount,
+      commission_rate_pct: params.commissionRatePct ?? 5,
+      delivery_address:
+        params.deliveryAddress ?? 'Banani Road 11, Dhaka 1213',
+      status,
+      confirmed_at: status === 'confirmed' ? new Date().toISOString() : null,
+    })
+    .select('*')
+    .single();
+
+  if (bkgErr || !booking) {
+    throw new Error(
+      `seedBookingWithAdmin booking insert failed: ${bkgErr?.message ?? 'unknown'}`
+    );
+  }
+
+  return { rfqId: rfq.id, quotationId: quote.id, booking };
+}
+
+export async function updateRfqDeadlineWithAdmin(
+  rfqId: string,
+  responseDeadlineIso: string
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { error } = await admin
+    .from('rfqs')
+    .update({ response_deadline: responseDeadlineIso })
+    .eq('id', rfqId);
+  if (error) {
+    throw new Error(`Failed updating rfq deadline: ${error.message}`);
+  }
+}
+
+export async function updateQuotationValidUntilWithAdmin(
+  quotationId: string,
+  validUntilIso: string
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { error } = await admin
+    .from('quotations')
+    .update({ valid_until: validUntilIso })
+    .eq('id', quotationId);
+  if (error) {
+    throw new Error(`Failed updating quotation valid_until: ${error.message}`);
+  }
+}
+
+export async function readRfqByIdWithAdmin(
+  rfqId: string
+): Promise<RfqRowAdmin | null> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('rfqs')
+    .select('*')
+    .eq('id', rfqId)
+    .maybeSingle();
+  return data;
+}
+
+export async function readQuotationByIdWithAdmin(
+  quotationId: string
+): Promise<QuotationRowAdmin | null> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('quotations')
+    .select('*')
+    .eq('id', quotationId)
+    .maybeSingle();
+  return data;
+}
+
+export async function readBookingByRfqIdWithAdmin(
+  rfqId: string
+): Promise<BookingRowAdmin | null> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('bookings')
+    .select('*')
+    .eq('rfq_id', rfqId)
+    .maybeSingle();
+  return data;
+}
+
+export async function readTrack2MilestonesForBookingWithAdmin(
+  bookingId: string
+): Promise<EscrowMilestoneRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('escrow_milestones')
+    .select('*')
+    .eq('booking_id', bookingId)
+    .eq('track', 'company_to_vendor')
+    .order('sequence_order', { ascending: true });
+  return data ?? [];
+}
+
+export async function listRfqsForCompanyWithAdmin(
+  companyId: string
+): Promise<RfqRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('rfqs')
+    .select('*')
+    .eq('company_id', companyId)
+    .order('created_at', { ascending: false });
+  return data ?? [];
+}
+
+export async function listRfqsForVendorWithAdmin(
+  vendorId: string
+): Promise<RfqRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('rfqs')
+    .select('*')
+    .eq('vendor_id', vendorId)
+    .order('created_at', { ascending: false });
   return data ?? [];
 }

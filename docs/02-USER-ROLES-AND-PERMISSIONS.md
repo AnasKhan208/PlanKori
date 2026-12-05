@@ -73,17 +73,17 @@
 | **`vendor_availability`** | **Create/Update/Delete** | None | None | None | **Own** non-suspended strictly via `set_vendor_availability()` RPC (`available`/`tentative`/`blocked`, `today..+365d Asia/Dhaka`; rejects any `'booked'` date; zero direct REST writes) | **All** (system `'booked'` in `S8`) |
 | | **Read (Base Table)** | None (uses `public_vendor_availability` view) | None (uses `public_vendor_availability` view) | None (uses `public_vendor_availability` view) | **Own** only (`vendor_id = current_vendor_id()`, incl. private `note` & `booking_id`) | **All** |
 | | **Read (`public_vendor_availability` View)** | **Public** (`vendor_id`, `available_date`, `status` only; verified non-deleted vendors; `today..+365d Asia/Dhaka`; never `note` or `booking_id`) | **Public** | **Public** | **Public** | **Public** |
-| **`rfqs`** | **Create** | None | None | **Verified-Own** (monthly quota check; must own an awarded/in-progress event or verified company account) | None | None |
+| **`rfqs`** | **Create** | None | None | **Verified-Own** (strictly via `send_rfq()` `SECURITY DEFINER` RPC; owning `awarded`/`in_progress` event, monthly quota check, DB contact redaction) | None | None |
 | | **Read** | None | None | **Own** (`company_id`) | **Own** (`vendor_id`) | **All** |
-| | **Update** | None | None | **Own** (cancel/negotiating via Server Action) | **Own** (decline/quoted via Server Action) | **All** |
-| | **Delete** | None | None | **Own** (only in `draft`) | None | None |
-| **`quotations`** | **Create** | None | None | None | **Verified-Own** (for received `rfqs`, monthly quota check) | None |
+| | **Update** | None | None | **Own** (strictly via `cancel_rfq()` / `counter_quotation()` / `accept_quotation()` RPCs; direct `UPDATE` revoked) | **Own** (strictly via `decline_rfq()` / `revise_quotation()` / `withdraw_quotation()` RPCs; direct `UPDATE` revoked) | **All** |
+| | **Delete** | None | None | None (revoked; no draft RFQs in S7; use `cancel_rfq()`) | None | None |
+| **`quotations`** | **Create** | None | None | None | **Verified-Own** (strictly via `submit_quotation()` RPC; monthly quota check, exact line-item sum check, DB redaction) | None |
 | | **Read** | None | None | **Participant** (on Own `rfqs`) | **Own** (`vendor_id`) | **All** |
-| | **Update** | None | None | **Participant** (`countered_by_company`, `accepted`, `rejected` via Server Action) | **Own** (`revised_by_vendor`, `withdrawn` via Server Action) | **All** |
+| | **Update** | None | None | **Participant** (strictly via `counter_quotation()` / `accept_quotation()` / `cancel_rfq()` RPCs; direct `UPDATE` revoked) | **Own** (strictly via `revise_quotation()` / `withdraw_quotation()` RPCs; direct `UPDATE` revoked) | **All** |
 | | **Delete** | None | None | None | None | None |
-| **`bookings`** | **Create** | None | None | Server Action only (created when Company accepts Quotation) | None | None |
-| | **Read** | None | **Scoped** (bookings tied to Own `events` — summary/vendor status only, financial rates hidden unless needed) | **Participant** (`company_id`) | **Participant** (`vendor_id`) | **All** |
-| | **Update** | None | None | **Participant** (confirm delivery / complete / cancel via Server Action) | **Participant** (mark `in_delivery` / `delivered` / cancel via Server Action) | **All** |
+| **`bookings`** | **Create** | None | None | Strictly via `accept_quotation()` `SECURITY DEFINER` RPC (atomic Track 2 booking + 3 milestones) | None | None |
+| | **Read** | None | **None** (zero access to `bookings` or `rfqs` to prevent vendor-price / margin leaks per `US-HST-05` & `ADR-052`) | **Participant** (`company_id`) | **Participant** (`vendor_id`) | **All** |
+| | **Update** | None | None | **Participant** (`complete` / `cancel` via `S8` RPCs; direct `UPDATE` revoked) | **Participant** (`in_delivery` / `delivered` / `cancel` via `S8` RPCs; direct `UPDATE` revoked) | **All** |
 | | **Delete** | None | None | None | None | None |
 | **`event_tasks`** | **Create/Update/Delete** | None | None (can mark host-assigned tasks or view progress) | **Own** (event's awarded company) | **Scoped** (update own linked booking task status) | **All** |
 | | **Read** | None | **Participant** (where `is_visible_to_host = true`) | **Own** (`company_id`) | **Scoped** (tasks linked to Own `booking_id`) | **All** |

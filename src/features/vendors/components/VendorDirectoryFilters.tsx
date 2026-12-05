@@ -29,6 +29,20 @@ interface VendorDirectoryFiltersProps {
   categories: VendorCategoryItem[];
   minDate: string;
   maxDate: string;
+  onApplyFilters?: (filters: {
+    q: string;
+    category: string;
+    division: string;
+    district: string;
+    priceMin: string;
+    priceMax: string;
+    pricingUnit: string;
+    minRating: string;
+    date: string;
+    sort: VendorDirectorySort;
+  }) => void;
+  onResetFilters?: () => void;
+  externalPending?: boolean;
 }
 
 const ALL_SENTINEL = '__ALL__';
@@ -38,12 +52,16 @@ export function VendorDirectoryFilters({
   categories,
   minDate,
   maxDate,
+  onApplyFilters,
+  onResetFilters,
+  externalPending = false,
 }: VendorDirectoryFiltersProps) {
   const locale = useLocale();
   const router = useRouter();
   const t = useTranslations('vendorsDirectory.filters');
   const tUnits = useTranslations('vendors.pricingUnits');
-  const [isPending, startTransition] = useTransition();
+  const [isPendingTransition, startTransition] = useTransition();
+  const isPending = isPendingTransition || externalPending;
 
   const [q, setQ] = useState(initialFilters.q);
   const [category, setCategory] = useState(initialFilters.category);
@@ -92,6 +110,22 @@ export function VendorDirectoryFilters({
       ...override,
     };
 
+    if (onApplyFilters) {
+      onApplyFilters({
+        q: state.q.trim(),
+        category: state.category,
+        division: state.division,
+        district: state.district,
+        priceMin: state.priceMin.trim(),
+        priceMax: state.priceMax.trim(),
+        pricingUnit: state.pricingUnit,
+        minRating: state.minRating,
+        date: state.date,
+        sort: state.sort,
+      });
+      return;
+    }
+
     const sp = new URLSearchParams();
     if (state.q.trim()) sp.set('q', state.q.trim());
     if (state.category) sp.set('category', state.category);
@@ -126,6 +160,10 @@ export function VendorDirectoryFilters({
     setMinRating('');
     setDate('');
     setSort('relevance');
+    if (onResetFilters) {
+      onResetFilters();
+      return;
+    }
     startTransition(() => {
       router.push('/vendors');
     });

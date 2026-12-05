@@ -13,8 +13,13 @@ import {
   StoreIcon,
 } from 'lucide-react';
 import { getLocale, getTranslations } from 'next-intl/server';
+import { PublicVendorSendRfqButton } from '@/features/rfq/components/PublicVendorSendRfqButton';
+import { getEligibleEventsForPublicVendorRfq } from '@/features/rfq/queries';
 import { PublicVendorCalendar } from '@/features/vendors/components/PublicVendorCalendar';
-import { getPublicVendorBySlug } from '@/features/vendors/queries';
+import {
+  getActiveVendorCategories,
+  getPublicVendorBySlug,
+} from '@/features/vendors/queries';
 import { Link } from '@/i18n/navigation';
 import {
   getDistrictLabel,
@@ -62,11 +67,12 @@ export default async function PublicVendorProfilePage({
   params,
 }: PublicVendorProfilePageProps) {
   const { slug } = await params;
-  const [locale, t, tUnits, detail] = await Promise.all([
+  const [locale, t, tUnits, detail, categories] = await Promise.all([
     getLocale(),
     getTranslations('vendorsDirectory.detail'),
     getTranslations('vendors.pricingUnits'),
     getPublicVendorBySlug(slug),
+    getActiveVendorCategories(),
   ]);
 
   if (!detail) {
@@ -75,6 +81,13 @@ export default async function PublicVendorProfilePage({
 
   const { vendor, services, availability, previewWindowStart, previewWindowEnd } =
     detail;
+
+  const rfqEligibility = await getEligibleEventsForPublicVendorRfq(
+    vendor.id,
+    services,
+    availability,
+    categories
+  );
 
   const fmtNum = (n: number | string) =>
     locale === 'bn' ? toBengaliDigits(String(n)) : String(n);
@@ -168,6 +181,19 @@ export default async function PublicVendorProfilePage({
                 </p>
               )}
             </div>
+
+            {rfqEligibility && (
+              <div className="shrink-0">
+                <PublicVendorSendRfqButton
+                  vendor={{
+                    id: vendor.id,
+                    businessName: vendor.businessName,
+                    primaryCategoryId: vendor.primaryCategoryId,
+                  }}
+                  eligibility={rfqEligibility}
+                />
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-3 gap-3 border-t border-border pt-4">
