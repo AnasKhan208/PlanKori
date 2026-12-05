@@ -2,9 +2,14 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { UserRole } from '../../src/lib/supabase/database.types';
 import {
   listEventsForHostWithAdmin,
+  listRfqsForCompanyWithAdmin,
+  listRfqsForVendorWithAdmin,
+  readCompanyByOwnerWithAdmin,
   readProfileByEmailWithAdmin,
+  readVendorByOwnerWithAdmin,
 } from './fixtures/test-users';
 import { AUTH_STORAGE_PATHS } from './helpers/auth-paths';
+import { attachThrowawaySessionCookies } from './helpers/browser-session';
 
 interface LayoutRouteCheck {
   name: string;
@@ -111,6 +116,20 @@ const LAYOUT_ROUTES: readonly LayoutRouteCheck[] = [
       page.locator('main').getByRole('link', { name: 'Browse Open Jobs' }),
   },
   {
+    name: 'Company /company/events',
+    path: '/company/events',
+    role: 'company',
+    getPrimaryControl: (page) =>
+      page.locator('main').getByRole('link', { name: 'All Company RFQs' }),
+  },
+  {
+    name: 'Company /company/rfqs',
+    path: '/company/rfqs',
+    role: 'company',
+    getPrimaryControl: (page) =>
+      page.locator('main').getByRole('link', { name: 'Awarded Events' }).first(),
+  },
+  {
     name: 'Company /company/profile',
     path: '/company/profile',
     role: 'company',
@@ -123,6 +142,16 @@ const LAYOUT_ROUTES: readonly LayoutRouteCheck[] = [
     role: 'vendor',
     getPrimaryControl: (page) =>
       page.locator('main').getByRole('link', { name: 'Manage Services' }),
+  },
+  {
+    name: 'Vendor /vendor/rfqs',
+    path: '/vendor/rfqs',
+    role: 'vendor',
+    getPrimaryControl: (page) =>
+      page
+        .locator('main')
+        .getByRole('link', { name: 'Manage Services' })
+        .first(),
   },
   {
     name: 'Vendor /vendor/services',
@@ -388,6 +417,104 @@ test.describe('Responsive Layout & Mobile Touch Target Checks', () => {
       expect(awardDim.scrollWidth).toBeLessThanOrEqual(awardDim.clientWidth);
     } finally {
       await context.close();
+    }
+  });
+
+  test('S7 dynamic routes (/company/events/[id], /company/rfqs/[id], /vendor/rfqs/[id]) have zero horizontal overflow and >= 44px mobile controls', async ({
+    browser,
+  }, testInfo) => {
+    const [utsabProfile, nawabProfile] = await Promise.all([
+      readProfileByEmailWithAdmin('company.utsab@plankori.test'),
+      readProfileByEmailWithAdmin('vendor.nawab@plankori.test'),
+    ]);
+    expect(utsabProfile).not.toBeNull();
+    expect(nawabProfile).not.toBeNull();
+
+    const [utsabComp, nawabVendor] = await Promise.all([
+      readCompanyByOwnerWithAdmin(utsabProfile!.id),
+      readVendorByOwnerWithAdmin(nawabProfile!.id),
+    ]);
+    expect(utsabComp).not.toBeNull();
+    expect(nawabVendor).not.toBeNull();
+
+    const [compRfqs, vendRfqs] = await Promise.all([
+      listRfqsForCompanyWithAdmin(utsabComp!.id),
+      listRfqsForVendorWithAdmin(nawabVendor!.id),
+    ]);
+    expect(compRfqs.length).toBeGreaterThan(0);
+    expect(vendRfqs.length).toBeGreaterThan(0);
+
+    const targetCompRfq =
+      compRfqs.find((r) => r.status === 'negotiating') ?? compRfqs[0]!;
+    const targetVendorRfq = vendRfqs[0]!;
+
+    const compContext = await browser.newContext();
+    await attachThrowawaySessionCookies(compContext, 'company.utsab@plankori.test');
+    const compPage = await compContext.newPage();
+
+    try {
+      await compPage.goto(`/company/events/${targetCompRfq.event_id}`);
+      await expect(compPage.getByRole('heading', { level: 1 })).toBeVisible();
+      const evtDim = await compPage.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(evtDim.scrollWidth).toBeLessThanOrEqual(evtDim.clientWidth);
+
+      const evtBtn = compPage.getByTestId('tab-sourcing');
+      await evtBtn.scrollIntoViewIfNeeded();
+      if (testInfo.project.name === 'mobile-chrome') {
+        const box = await evtBtn.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.height).toBeGreaterThanOrEqual(43.8);
+      }
+
+      await compPage.goto(`/company/rfqs/${targetCompRfq.id}`);
+      await expect(compPage.getByRole('heading', { level: 1 })).toBeVisible();
+      const compRfqDim = await compPage.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(compRfqDim.scrollWidth).toBeLessThanOrEqual(compRfqDim.clientWidth);
+
+      const compBack = compPage
+        .locator('main')
+        .getByRole('link', { name: 'Back to Company RFQs' });
+      await compBack.scrollIntoViewIfNeeded();
+      if (testInfo.project.name === 'mobile-chrome') {
+        const box = await compBack.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.height).toBeGreaterThanOrEqual(43.8);
+      }
+    } finally {
+      await compContext.close();
+    }
+
+    const vendContext = await browser.newContext({
+      storageState: AUTH_STORAGE_PATHS.vendor,
+    });
+    const vendPage = await vendContext.newPage();
+
+    try {
+      await vendPage.goto(`/vendor/rfqs/${targetVendorRfq.id}`);
+      await expect(vendPage.getByRole('heading', { level: 1 })).toBeVisible();
+      const vendRfqDim = await vendPage.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(vendRfqDim.scrollWidth).toBeLessThanOrEqual(vendRfqDim.clientWidth);
+
+      const vendBack = vendPage
+        .locator('main')
+        .getByRole('link', { name: 'Back to RFQ Inbox' });
+      await vendBack.scrollIntoViewIfNeeded();
+      if (testInfo.project.name === 'mobile-chrome') {
+        const box = await vendBack.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.height).toBeGreaterThanOrEqual(43.8);
+      }
+    } finally {
+      await vendContext.close();
     }
   });
 });

@@ -21,6 +21,7 @@ interface CompanyUpgradeDialogProps {
   onOpenChange: (open: boolean) => void;
   plans: CompanyPlanSummary[];
   currentPlanCode: string;
+  reason?: 'bidLimit' | 'rfqLimit';
 }
 
 export function CompanyUpgradeDialog({
@@ -28,6 +29,7 @@ export function CompanyUpgradeDialog({
   onOpenChange,
   plans,
   currentPlanCode,
+  reason = 'bidLimit',
 }: CompanyUpgradeDialogProps) {
   const locale = useLocale();
   const t = useTranslations('bidding.upgradeDialog');
@@ -42,9 +44,13 @@ export function CompanyUpgradeDialog({
         <DialogHeader>
           <div className="flex items-center gap-2 text-primary">
             <SparklesIcon className="size-5 shrink-0" />
-            <DialogTitle>{t('quotaTitle')}</DialogTitle>
+            <DialogTitle>
+              {reason === 'rfqLimit' ? t('rfqQuotaTitle') : t('quotaTitle')}
+            </DialogTitle>
           </div>
-          <DialogDescription>{t('quotaDesc')}</DialogDescription>
+          <DialogDescription>
+            {reason === 'rfqLimit' ? t('rfqQuotaDesc') : t('quotaDesc')}
+          </DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-3 sm:grid-cols-3">

@@ -27,7 +27,7 @@ export interface MilestoneStepperItem {
 
 interface EscrowMilestoneStepperProps {
   milestones: readonly MilestoneStepperItem[];
-  perspective: 'host' | 'company';
+  perspective: 'host' | 'company' | 'vendor';
   showDecimals?: boolean;
   showPaymentsNote?: boolean;
   className?: string;

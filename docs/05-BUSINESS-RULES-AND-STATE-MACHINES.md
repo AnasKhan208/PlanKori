@@ -84,25 +84,31 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    [*] --> draft
-    draft --> sent : Company dispatches RFQ (quota check)
-    sent --> quoted : Vendor submits quotation
+    [*] --> sent : Company dispatches RFQ via send_rfq() (quota check; no draft UI in S7)
+    sent --> quoted : Vendor submits quotation (quota check)
     sent --> declined : Vendor declines RFQ
     sent --> cancelled : Company cancels RFQ
     sent --> expired : response_deadline elapsed
     quoted --> negotiating : Company sends counter-offer
     quoted --> accepted : Company accepts quotation
-    quoted --> cancelled : Company rejects/cancels
+    quoted --> declined : Vendor withdraws quotation
+    quoted --> cancelled : Company cancels RFQ (quotation -> rejected)
     quoted --> expired : Quotation valid_until elapsed
     negotiating --> accepted : Company accepts revised quote
-    negotiating --> declined : Vendor withdraws or declines
-    negotiating --> cancelled : Company cancels
-    negotiating --> expired : Deadline elapsed
+    negotiating --> declined : Vendor withdraws quotation
+    negotiating --> cancelled : Company cancels RFQ (quotation -> rejected)
+    negotiating --> expired : Quotation valid_until elapsed
     accepted --> [*]
     declined --> [*]
     cancelled --> [*]
     expired --> [*]
 ```
+
+- **S7 RFQ Window & Anti-Spam Rules (`ADR-054`):**
+  - `service_date` must be `>= today_dhaka` and within the 3-day setup window `[GREATEST(today_dhaka, event_date - 3), COALESCE(event_end_date, event_date)]`.
+  - `response_deadline` must fall within `[now + 24h, now + 14d]` and strictly before `00:00:00 Asia/Dhaka` on `service_date` (UI default `72h`, clamped).
+  - Active RFQs per event (`status IN ('sent', 'quoted', 'negotiating', 'accepted')`) are capped at `30`, and partial unique index enforces at most one active RFQ per `(event_id, vendor_id, category_id)`.
+  - Draft RFQs (`draft`) stay unused in S7; RFQs/quotations past deadline display a derived `"Expired"` badge and reject late actions until S14 cron updates rows.
 
 ---
 
@@ -110,19 +116,20 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    [*] --> submitted : Vendor submits initial quote (rev 1)
-    submitted --> countered_by_company : Company counters (max 5 rounds)
-    submitted --> accepted : Company accepts -> creates Booking
-    submitted --> rejected : Company rejects
-    submitted --> withdrawn : Vendor withdraws
+    [*] --> submitted : Vendor submits initial quote (v1; quota check)
+    submitted --> countered_by_company : Company counters (revision_number < 5)
+    submitted --> accepted : Company accepts -> creates Booking (v1)
+    submitted --> rejected : Company cancels parent RFQ
+    submitted --> withdrawn : Vendor withdraws (RFQ -> declined)
     submitted --> expired : valid_until passed
-    countered_by_company --> revised_by_vendor : Vendor revises price/terms (rev + 1)
-    countered_by_company --> withdrawn : Vendor declines counter
+    countered_by_company --> revised_by_vendor : Vendor revises price/items (rev + 1; 0 quota)
+    countered_by_company --> withdrawn : Vendor withdraws (RFQ -> declined)
+    countered_by_company --> rejected : Company cancels parent RFQ
     countered_by_company --> expired : valid_until passed
-    revised_by_vendor --> countered_by_company : Company counters (if rev < 5)
+    revised_by_vendor --> countered_by_company : Company counters (if revision_number < 5)
     revised_by_vendor --> accepted : Company accepts -> creates Booking
-    revised_by_vendor --> rejected : Company rejects
-    revised_by_vendor --> withdrawn : Vendor withdraws
+    revised_by_vendor --> rejected : Company cancels parent RFQ
+    revised_by_vendor --> withdrawn : Vendor withdraws (RFQ -> declined)
     revised_by_vendor --> expired : valid_until passed
     accepted --> [*]
     rejected --> [*]
@@ -130,14 +137,17 @@ stateDiagram-v2
     expired --> [*]
 ```
 
+- **Max 5 Rounds Interpretation (`ADR-054`):** `revision_number` counts quotation versions (`1..5`), starting at `1` (`submitted`) and allowing at most **4 company counters + 4 vendor revisions** (`v2..v5`). Company can call `counter_quotation` only while `revision_number < 5`; at version `5`, Company can only accept or cancel, and Vendor can only withdraw.
+- **Exact Line-Item Sum:** In `submit_quotation` and `revise_quotation`, `quoted_amount` must strictly equal $\sum \text{ROUND}(\text{quantity} \times \text{unit\_price}, 2)$ over 1–30 itemized entries (`<= 20,000` serialized chars). `valid_until` defaults to `+7 days` (max `+30 days`).
+
 ---
 
 ### 1.5 Booking Lifecycle (`public.booking_status`)
 
 ```mermaid
 stateDiagram-v2
-    [*] --> pending_advance : Quotation accepted
-    pending_advance --> confirmed : Advance milestone funded
+    [*] --> pending_advance : Quotation accepted (Track 2 30/40/30 milestones created)
+    pending_advance --> confirmed : Advance milestone funded (S8/S11 locks date)
     pending_advance --> cancelled : Cancelled before advance paid
     confirmed --> in_delivery : Vendor starts setup / dispatch
     confirmed --> cancelled : Cancelled (policy refund rules)
@@ -153,7 +163,7 @@ stateDiagram-v2
     cancelled --> [*]
 ```
 
-- **Double-Booking Guard:** When transitioning `pending_advance` → `confirmed`, the Server Action locks `vendor_availability` rows for `service_date..COALESCE(service_end_date, service_date)` as `'booked'`. If any date is already `'booked'`, the confirmation fails and prompts refund/reschedule.
+- **Double-Booking & `pending_advance` Rules (`ADR-053`):** Creating a `pending_advance` booking upon quotation acceptance does **not** lock `vendor_availability` (`status = 'booked'`) and does not block other companies from accepting quotations on that date. Another booking conflicts with `accept_quotation()` only when its status is already `'confirmed'`, `'in_delivery'`, or `'delivered'` (first to fund advance wins the `'booked'` lock in `S8`/`S11`).
 
 ---
 

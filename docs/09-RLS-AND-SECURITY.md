@@ -32,9 +32,9 @@
 | 10 | `bids` | Event Host, Bidding Company Own (`company_id`), or Admin — column `SELECT` omits `host_notes` (`ADR-039`) | **None for clients** (strictly `submit_bid()` RPC) | **None for clients** (strictly `update_bid()` / `withdraw_bid()` RPCs) | None (withdraw instead) |
 | 11 | `vendor_services` | Public (`is_active = true`, `deleted_at IS NULL`, verified non-deleted vendor), Vendor Own, or Admin | Vendor Own content columns only (`is_active = false`, non-suspended, max 30 non-deleted, `enforce_vendor_services_rules()` trigger) | Vendor Own content columns only (non-suspended); `is_active` & `deleted_at` strictly via `set_vendor_service_active` / `archive_vendor_service` RPCs | **None** (soft-delete via `archive_vendor_service` RPC) |
 | 12 | `vendor_availability` | **Vendor Own or Admin ONLY** (public reads via `public_vendor_availability` view — no `note` or `booking_id`) | **None for clients** (strictly `set_vendor_availability` RPC) | **None for clients** (strictly `set_vendor_availability` RPC; rejects `'booked'` rows) | **None for clients** (`'available'` deletes via `set_vendor_availability` RPC) |
-| 13 | `rfqs` | Sending Company, Target Vendor, or Admin | Verified Company (`company_id`) | Sending Company, Target Vendor, or Admin | Sending Company (`draft` only) or Admin |
-| 14 | `quotations` | Parent RFQ Company, Owning Vendor, or Admin | Verified Vendor (`vendor_id`) | Owning Vendor, Parent RFQ Company, or Admin | None |
-| 15 | `bookings` | Company, Vendor, Parent Event Host (read-only), or Admin | Server Action / Admin | Company, Vendor, or Admin | None (immutable ledger) |
+| 13 | `rfqs` | Sending Company, Target Vendor, or Admin | **None** (`send_rfq()` RPC only) | **None** (`cancel_rfq()`/`decline_rfq()`/quote RPCs) | **None** (`ADR-051`) |
+| 14 | `quotations` | Parent RFQ Company, Owning Vendor, or Admin | **None** (`submit_quotation()` RPC only) | **None** (`counter_quotation()`/`revise_quotation()`/`withdraw_quotation()`/`accept_quotation()`/`cancel_rfq()` RPCs) | **None** (`ADR-051`) |
+| 15 | `bookings` | Company, Vendor, or Admin (**NO Host access** per `ADR-052`) | **None** (`accept_quotation()` RPC only) | **None** (`S8` lifecycle RPCs / Admin via `service_role`) | **None** (immutable ledger) |
 | 16 | `event_tasks` | Event Company, Host (`is_visible_to_host = true`), Linked Booking Vendor, or Admin | Event Company | Event Company, Linked Vendor (status), or Admin | Event Company or Admin |
 | 17 | `conversations` | `is_conversation_participant(id)` or Admin | Server Action / Participant | Admin (lock) | None |
 | 18 | `conversation_participants` | `is_conversation_participant(conversation_id)` or Admin | Server Action / Admin | Own (`last_read_at`) | Admin |
@@ -43,7 +43,7 @@
 | 21 | `subscription_plans` | Public (`is_active = true`) or Admin | Admin only | Admin only | Admin only |
 | 22 | `subscriptions` | Own (`subscriber_id = auth.uid()`) or Admin | Server Action / Admin | Server Action / Admin | Admin only |
 | 23 | `subscription_usage` | Own (`subscriber_id = auth.uid()`) or Admin | RPC / Admin | RPC / Admin | Admin only |
-| 24 | `escrow_milestones` | `payer_id`, `payee_id`, Parent Event Host, or Admin | **None** (`award_event_to_bid` / booking RPCs only) | **None** (Server/RPC state transitions in S11+) | **None** (immutable) |
+| 24 | `escrow_milestones` | `payer_id`, `payee_id`, Parent Event Host (**Track 1 `host_to_company` only** per `ADR-052`), or Admin | **None** (`award_event_to_bid` / `accept_quotation` RPCs only) | **None** (Server/RPC state transitions in S11+) | **None** (immutable) |
 | 25 | `payments` | `payer_id`, `payee_id`, or Admin | **Service Role / Admin only** | **Service Role / Admin only** | None (immutable) |
 | 26 | `reviews` | Public (`is_public = true`), Reviewer Own, or Admin | Authenticated Participant (`reviewer_id = auth.uid()`) | Reviewer Own (48h window) or Admin | Reviewer Own (48h) or Admin |
 | 27 | `disputes` | `raised_by`, `against_profile_id`, or Admin | `raised_by = auth.uid()` | `raised_by`, `against_profile_id` (rebuttal), or Admin | None |
@@ -58,7 +58,7 @@
 | :--- | :---: | :--- | :--- | :--- |
 | `avatars` | Yes | Public (`anon` + `authenticated`) | Authenticated user into `{auth.uid()}/...` (no upsert) | Owner (`foldername[1] = auth.uid()`) or Admin |
 | `portfolio-media` | Yes | Public (`anon` + `authenticated`) | Authenticated Company/Vendor (`current_user_role() IN ('company','vendor')`) into `{auth.uid()}/...` (no upsert) | Owner (`foldername[1] = auth.uid()`) or Admin |
-| `event-attachments` | No | Host (`foldername[1] = auth.uid()`), Admin, or Verified Company (`foldername[2]` in `company_open_events`) via user-scoped 60s signed URL | Host into `{auth.uid()}/...` | Host (`foldername[1] = auth.uid()`) or Admin |
+| `event-attachments` | No | Host (`foldername[1] = auth.uid()`), Admin, or Verified Company (`foldername[2]` in `company_open_events` or `company_awarded_events`) via user-scoped 60s signed URL | Host into `{auth.uid()}/...` | Host (`foldername[1] = auth.uid()`) or Admin |
 | `verification-docs` | No | **STRICT:** Uploader (`foldername[1] = auth.uid()`) or `is_admin()` only | Company/Vendor into `{auth.uid()}/...` (no upsert) | **Admin only** (no owner delete — `ADR-028`) |
 | `chat-attachments` | No | Conversation participants (`is_conversation_participant(foldername[1]::uuid)`) or Admin | Conversation participants into `{conversation_id}/{auth.uid()}/...` | Admin only |
 | `dispute-evidence` | No | Dispute parties (via signed URL / dispute lookup) or Admin | Dispute participant into `{dispute_id}/{auth.uid()}/...` | Admin only |
@@ -85,7 +85,11 @@ Instead of paying for Upstash/Redis, `public.check_rate_limit(p_key, p_max_reque
 | Vendor Service Save (`upsertVendorService`) | `vendor-service:<user_id>` | `60` | `1 hour` (3600s) |
 | Vendor Service Status / Archive (`setVendorServiceActive` / `archiveVendorService`) | `vendor-service-status:<user_id>` | `60` | `1 hour` (3600s) |
 | Vendor Availability Update (`setVendorAvailability`) | `vendor-availability:<user_id>` | `60` | `1 hour` (3600s) |
-| RFQ Dispatch | `rfq:<user_id>` | `20` | `1 hour` (3600s) |
+| RFQ Dispatch (`sendRfq`) | `rfq:<user_id>` | `20` | `1 hour` (3600s) |
+| Quotation Submit (`submitQuotation`) | `quotation-submit:<user_id>` | `20` | `1 hour` (3600s) |
+| Negotiation Counter / Revise (`counterQuotation` / `reviseQuotation`) | `quotation-negotiate:<user_id>` | `30` | `1 hour` (3600s) |
+| RFQ Cancel / Decline / Quote Withdraw (`cancelRfq` / `declineRfq` / `withdrawQuotation`) | `rfq-manage:<user_id>` | `30` | `1 hour` (3600s) |
+| Quotation Accept (`acceptQuotation`) | `quotation-accept:<user_id>` | `10` | `1 hour` (3600s) |
 | Chat Message Send | `msg:<user_id>` | `30` | `1 minute` (60s) |
 | File Upload / Signed URL | `upload:<user_id>` | `20` | `1 hour` (3600s) |
 | Payment Session Init | `pay:<user_id>` | `10` | `15 minutes` (900s) |

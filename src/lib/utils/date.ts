@@ -492,3 +492,150 @@ export function formatDhakaMonthYear(
   }).format(dt);
   return locale === 'bn' ? toBengaliDigits(formatted) : formatted;
 }
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+export const RFQ_SETUP_ALLOWANCE_DAYS = 3;
+export const RFQ_MIN_DEADLINE_HOURS = 24;
+export const RFQ_MAX_DEADLINE_DAYS = 14;
+export const RFQ_DEFAULT_DEADLINE_HOURS = 72;
+export const QUOTATION_DEFAULT_VALIDITY_DAYS = 7;
+export const QUOTATION_MAX_VALIDITY_DAYS = 30;
+
+/**
+ * Returns `[minDate, maxDate]` (`YYYY-MM-DD` in `Asia/Dhaka`) for RFQ service dates:
+ * `[max(today_dhaka, event_date - 3 days), COALESCE(event_end_date, event_date)]` (D7).
+ */
+export function getRfqServiceDateWindow(
+  eventDate: string,
+  eventEndDate?: string | null,
+  now: Date = new Date()
+): { minDate: string; maxDate: string; hasValidWindow: boolean } {
+  const today = getTodayInDhaka(now);
+  if (!isValidIsoDateString(eventDate)) {
+    return { minDate: today, maxDate: today, hasValidWindow: false };
+  }
+  const setupMin = addDaysToDhakaDate(eventDate, -RFQ_SETUP_ALLOWANCE_DAYS);
+  const minDate = setupMin > today ? setupMin : today;
+  const maxDate =
+    eventEndDate && isValidIsoDateString(eventEndDate) && eventEndDate >= eventDate
+      ? eventEndDate
+      : eventDate;
+
+  return {
+    minDate,
+    maxDate,
+    hasValidWindow: minDate <= maxDate,
+  };
+}
+
+export function isValidRfqServiceDate(
+  serviceDate: string,
+  eventDate: string,
+  eventEndDate?: string | null,
+  now: Date = new Date()
+): boolean {
+  if (!isValidIsoDateString(serviceDate)) {
+    return false;
+  }
+  const win = getRfqServiceDateWindow(eventDate, eventEndDate, now);
+  return win.hasValidWindow && serviceDate >= win.minDate && serviceDate <= win.maxDate;
+}
+
+/**
+ * Computes bounds for RFQ `response_deadline`:
+ * `[now + 24h, min(now + 14d, 00:00 Asia/Dhaka of serviceDate - 1ms)]`,
+ * with UI default `72 hours` clamped into the valid window (D7).
+ */
+export function getRfqResponseDeadlineBounds(
+  serviceDate: string,
+  now: Date = new Date()
+): {
+  minIso: string;
+  maxIso: string;
+  defaultIso: string;
+  hasValidWindow: boolean;
+} {
+  const nowMs = now.getTime();
+  const minMs = nowMs + RFQ_MIN_DEADLINE_HOURS * HOUR_MS;
+  const maxFourteenMs = nowMs + RFQ_MAX_DEADLINE_DAYS * DAY_MS;
+
+  const serviceMidnightMs = isValidIsoDateString(serviceDate)
+    ? Date.parse(`${serviceDate}T00:00:00+06:00`)
+    : Number.NaN;
+
+  const capMs = Number.isNaN(serviceMidnightMs)
+    ? maxFourteenMs
+    : Math.min(maxFourteenMs, serviceMidnightMs - 60_000);
+
+  if (capMs < minMs) {
+    return {
+      minIso: new Date(minMs).toISOString(),
+      maxIso: new Date(minMs).toISOString(),
+      defaultIso: new Date(minMs).toISOString(),
+      hasValidWindow: false,
+    };
+  }
+
+  const defaultTargetMs = nowMs + RFQ_DEFAULT_DEADLINE_HOURS * HOUR_MS;
+  const clampedDefaultMs = Math.min(capMs, Math.max(minMs, defaultTargetMs));
+
+  return {
+    minIso: new Date(minMs).toISOString(),
+    maxIso: new Date(capMs).toISOString(),
+    defaultIso: new Date(clampedDefaultMs).toISOString(),
+    hasValidWindow: true,
+  };
+}
+
+export function isValidRfqResponseDeadline(
+  deadlineIso: string,
+  serviceDate: string,
+  now: Date = new Date()
+): boolean {
+  if (!isValidIsoDateString(serviceDate)) {
+    return false;
+  }
+  const deadlineMs = Date.parse(deadlineIso);
+  if (Number.isNaN(deadlineMs)) {
+    return false;
+  }
+  const nowMs = now.getTime();
+  const minMs = nowMs + RFQ_MIN_DEADLINE_HOURS * HOUR_MS;
+  const maxMs = nowMs + RFQ_MAX_DEADLINE_DAYS * DAY_MS;
+  const serviceMidnightMs = Date.parse(`${serviceDate}T00:00:00+06:00`);
+
+  return (
+    deadlineMs >= minMs &&
+    deadlineMs <= maxMs &&
+    deadlineMs < serviceMidnightMs
+  );
+}
+
+/**
+ * Returns default (`+7 days`) and maximum (`+30 days`) bounds for quotation `valid_until` (D6).
+ */
+export function getQuotationValidUntilBounds(now: Date = new Date()): {
+  minIso: string;
+  maxIso: string;
+  defaultIso: string;
+} {
+  const nowMs = now.getTime();
+  return {
+    minIso: new Date(nowMs + 60 * 60 * 1000).toISOString(),
+    maxIso: new Date(nowMs + QUOTATION_MAX_VALIDITY_DAYS * DAY_MS).toISOString(),
+    defaultIso: new Date(nowMs + QUOTATION_DEFAULT_VALIDITY_DAYS * DAY_MS).toISOString(),
+  };
+}
+
+export function isValidQuotationValidUntil(
+  validUntilIso: string,
+  now: Date = new Date()
+): boolean {
+  const ms = Date.parse(validUntilIso);
+  if (Number.isNaN(ms)) {
+    return false;
+  }
+  const nowMs = now.getTime();
+  return ms > nowMs && ms <= nowMs + QUOTATION_MAX_VALIDITY_DAYS * DAY_MS;
+}

@@ -304,6 +304,7 @@ CREATE POLICY "event_attachments_select" ON public.event_attachments
 CREATE POLICY "event_attachments_select_company" ON public.event_attachments
   FOR SELECT USING (
     EXISTS (SELECT 1 FROM public.company_open_events coe WHERE coe.id = event_attachments.event_id)
+    OR EXISTS (SELECT 1 FROM public.company_awarded_events cae WHERE cae.id = event_attachments.event_id)
   );
 CREATE POLICY "event_attachments_insert" ON public.event_attachments
   FOR INSERT WITH CHECK (
@@ -429,26 +430,16 @@ CREATE POLICY "vendor_availability_select" ON public.vendor_availability
 REVOKE ALL ON TABLE public.vendor_availability FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON TABLE public.vendor_availability TO authenticated;
 
--- 4.12 RFQs & Quotations
+-- 4.12 RFQs & Quotations (SELECT-only for clients; all writes via SECURITY DEFINER RPCs per ADR-051)
 CREATE POLICY "rfqs_select" ON public.rfqs
   FOR SELECT USING (
     public.is_admin()
     OR company_id = public.current_company_id()
     OR vendor_id = public.current_vendor_id()
   );
-CREATE POLICY "rfqs_insert" ON public.rfqs
-  FOR INSERT WITH CHECK (
-    company_id = public.current_company_id()
-    AND EXISTS (SELECT 1 FROM public.companies c WHERE c.id = company_id AND c.verification_status = 'verified')
-  );
-CREATE POLICY "rfqs_update" ON public.rfqs
-  FOR UPDATE USING (
-    public.is_admin()
-    OR company_id = public.current_company_id()
-    OR vendor_id = public.current_vendor_id()
-  );
-CREATE POLICY "rfqs_delete_draft" ON public.rfqs
-  FOR DELETE USING ((company_id = public.current_company_id() AND status = 'draft') OR public.is_admin());
+
+REVOKE ALL ON TABLE public.rfqs FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.rfqs TO authenticated;
 
 CREATE POLICY "quotations_select" ON public.quotations
   FOR SELECT USING (
@@ -456,35 +447,20 @@ CREATE POLICY "quotations_select" ON public.quotations
     OR vendor_id = public.current_vendor_id()
     OR EXISTS (SELECT 1 FROM public.rfqs r WHERE r.id = quotations.rfq_id AND r.company_id = public.current_company_id())
   );
-CREATE POLICY "quotations_insert" ON public.quotations
-  FOR INSERT WITH CHECK (
-    vendor_id = public.current_vendor_id()
-    AND EXISTS (SELECT 1 FROM public.vendors v WHERE v.id = vendor_id AND v.verification_status = 'verified')
-    AND EXISTS (SELECT 1 FROM public.rfqs r WHERE r.id = rfq_id AND r.vendor_id = vendor_id)
-  );
-CREATE POLICY "quotations_update" ON public.quotations
-  FOR UPDATE USING (
-    public.is_admin()
-    OR vendor_id = public.current_vendor_id()
-    OR EXISTS (SELECT 1 FROM public.rfqs r WHERE r.id = quotations.rfq_id AND r.company_id = public.current_company_id())
-  );
 
--- 4.13 Bookings & Event Tasks
+REVOKE ALL ON TABLE public.quotations FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.quotations TO authenticated;
+
+-- 4.13 Bookings (SELECT-only, NO Host access per ADR-052) & Event Tasks
 CREATE POLICY "bookings_select" ON public.bookings
   FOR SELECT USING (
     public.is_admin()
     OR company_id = public.current_company_id()
     OR vendor_id = public.current_vendor_id()
-    OR EXISTS (SELECT 1 FROM public.events e WHERE e.id = bookings.event_id AND e.host_id = auth.uid())
   );
-CREATE POLICY "bookings_insert_company_or_admin" ON public.bookings
-  FOR INSERT WITH CHECK (company_id = public.current_company_id() OR public.is_admin());
-CREATE POLICY "bookings_update_parties" ON public.bookings
-  FOR UPDATE USING (
-    public.is_admin()
-    OR company_id = public.current_company_id()
-    OR vendor_id = public.current_vendor_id()
-  );
+
+REVOKE ALL ON TABLE public.bookings FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.bookings TO authenticated;
 
 CREATE POLICY "event_tasks_select" ON public.event_tasks
   FOR SELECT USING (
@@ -526,7 +502,10 @@ CREATE POLICY "escrow_milestones_select" ON public.escrow_milestones
     public.is_admin()
     OR payer_id = auth.uid()
     OR payee_id = auth.uid()
-    OR EXISTS (SELECT 1 FROM public.events e WHERE e.id = escrow_milestones.event_id AND e.host_id = auth.uid())
+    OR (
+      track = 'host_to_company'
+      AND EXISTS (SELECT 1 FROM public.events e WHERE e.id = escrow_milestones.event_id AND e.host_id = auth.uid())
+    )
   );
 
 REVOKE ALL ON TABLE public.escrow_milestones FROM PUBLIC, anon, authenticated;
@@ -657,9 +636,15 @@ CREATE POLICY "storage_event_attachments_read_company" ON storage.objects
   FOR SELECT USING (
     bucket_id = 'event-attachments'
     AND (storage.foldername(name))[2] IS NOT NULL
-    AND EXISTS (
-      SELECT 1 FROM public.company_open_events coe
-      WHERE coe.id::text = lower((storage.foldername(name))[2])
+    AND (
+      EXISTS (
+        SELECT 1 FROM public.company_open_events coe
+        WHERE coe.id::text = lower((storage.foldername(name))[2])
+      )
+      OR EXISTS (
+        SELECT 1 FROM public.company_awarded_events cae
+        WHERE cae.id::text = lower((storage.foldername(name))[2])
+      )
     )
   );
 
