@@ -28,6 +28,7 @@ export interface MilestoneStepperItem {
 interface EscrowMilestoneStepperProps {
   milestones: readonly MilestoneStepperItem[];
   perspective: 'host' | 'company' | 'vendor';
+  showCommission?: boolean;
   showDecimals?: boolean;
   showPaymentsNote?: boolean;
   className?: string;
@@ -46,6 +47,7 @@ function getMilestoneStatusVariant(
     case 'disputed':
       return 'destructive';
     case 'refunded':
+    case 'cancelled':
       return 'secondary';
     case 'pending':
     default:
@@ -56,12 +58,14 @@ function getMilestoneStatusVariant(
 export function EscrowMilestoneStepper({
   milestones,
   perspective,
+  showCommission,
   showDecimals = true,
   showPaymentsNote = true,
   className,
 }: EscrowMilestoneStepperProps) {
   const locale = useLocale();
   const t = useTranslations('bidding.escrow');
+  const displayCommission = showCommission ?? perspective !== 'host';
 
   const sorted = [...milestones].sort(
     (a, b) => a.sequenceOrder - b.sequenceOrder
@@ -118,7 +122,7 @@ export function EscrowMilestoneStepper({
                 </Badge>
               </div>
 
-              {perspective === 'host' ? (
+              {!displayCommission ? (
                 <div className="space-y-1">
                   <p className="text-[11px] text-muted-foreground">
                     {t('hostAmountLabel')}

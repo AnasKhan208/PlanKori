@@ -132,17 +132,17 @@ flowchart TD
 
 ---
 
-### Slice 8 (`S8`): Vendor Bookings, Date Locking & Execution Checklist
-- **1. Goal:** Formalize confirmed B2B vendor bookings with automatic availability locking upon advance funding and launch the shared `event_tasks` execution checklist.
-- **2. Scope:** `bookings` lifecycle transitions (`pending_advance` → `confirmed` → `in_delivery` → `delivered` → `completed` / `cancelled`), `vendor_availability` `'booked'` lock, `event_tasks` checklist builder for Companies, Host read-only progress view, Vendor task status updates.
-- **3. Database Changes:** `0008_s08_bookings_tasks.sql` — `task_status`, `event_tasks`, booking lifecycle RPCs (`in_delivery`, `delivered`, `completed`, `cancel`), and `vendor_availability` `'booked'` lock triggers/RPCs.
-- **4. Pages / Routes:** `/company/bookings`, `/company/events/[id]` (Checklist & Bookings tabs), `/vendor/bookings`, `/vendor/bookings/[id]`, update `/host/events/[id]` (Read-only checklist progress).
-- **5. Server Logic:** `updateBookingDeliveryStatus`, `cancelBooking`, `upsertEventTask`, `confirmEventCompleted`.
-- **6. RLS & Storage Changes:** Enable RLS on `bookings` and `event_tasks` (Host sees `is_visible_to_host = true` only; Vendor sees only tasks linked to own `booking_id`).
-- **7. Acceptance Criteria:** Confirming booking locks `vendor_availability` date; Vendor cannot manually unlock `'booked'` dates; Host sees progress bar without seeing internal Company-only tasks.
-- **8. Test Checklist:** Integration test double-booking conflict guard & task visibility RLS; manual QA of delivery progression.
+### Slice 8 (`S8`): Vendor Bookings, Date Locking, Execution Checklist & Completion Sign-Off (`Implemented`)
+- **1. Goal:** Formalize booking lifecycle transitions after creation (`confirmed` → `in_delivery` → `delivered` → `completed` / `cancelled`), atomic service-role availability locking (`confirm_booking` / `release_booking_dates`), shared `event_tasks` checklist builder, host-safe masked progress views, and event completion sign-off.
+- **2. Scope:** `bookings` lifecycle RPCs & UI (`delivery_note`, `pending_advance`-only cancel + S11 refund guard), `confirm_booking` overwriting `tentative`/`blocked` availability rows & rejecting conflicting `'booked'` dates atomically, `event_tasks` checklist builder (`100` active task cap), host masked progress views (`host_event_tasks`, `host_event_booking_status`), vendor linked-task updates, and `mark_event_ready` / `confirm_event_completed` sign-off (`ADR-056..ADR-060`).
+- **3. Database Changes:** `0008_s08_tasks_lifecycle.sql` — `milestone_status` `'cancelled'`, `bookings.delivery_note`, `events.ready_for_completion_at`, `task_status`, `event_tasks` (SELECT-only for `authenticated`), masked views (`host_event_tasks`, `host_event_booking_status`, extended `company_awarded_events`), D5 guard trigger fix (`SECURITY INVOKER`), service-role `confirm_booking` / `release_booking_dates`, and `SECURITY DEFINER` lifecycle/checklist/sign-off RPCs.
+- **4. Pages / Routes:** `/company/bookings`, `/company/bookings/[id]`, `/company/events/[id]` (`Checklist` & `Bookings` tabs + readiness panel), `/vendor/bookings`, `/vendor/bookings/[id]`, `/vendor/availability` booked-date booking link, `/host/events/[id]` (`HostProgressSection` + sign-off), `/host/events` progress bars, plus `/vendor/dashboard`, `/company/dashboard`, and `/host/dashboard` S8 widgets.
+- **5. Server Logic:** `startDelivery`, `markDelivered`, `confirmBookingCompleted`, `cancelBooking`, `upsertEventTask`, `setTaskStatus`, `reorderEventTasks`, `markEventReady`, `confirmEventCompleted` in `src/features/bookings/actions.ts`.
+- **6. RLS & Storage Changes:** `REVOKE ALL` / `GRANT SELECT` on `event_tasks` (zero client write policies; NO host branch on base table); hosts read progress strictly through masked `security_barrier` views (`ADR-056`). D5 `protect_*_sensitive_columns` triggers allow trusted `SECURITY DEFINER` RPC counter increments while blocking direct client tampering (`ADR-059`).
+- **7. Acceptance Criteria:** `confirm_booking` locks availability ranges & overwrites `tentative`/`blocked`; Vendor cannot unlock `'booked'` dates; Host sees progress bar & category status badges without vendor IDs, amounts, commissions, or internal tasks; `mark_event_ready` -> `confirm_event_completed` increments `companies.completed_events_count`.
+- **8. Test Checklist:** Unit tests (`tests/unit/s8-bookings.test.ts`), pasteable SQL verification (`docs/sql/tests/s8-verify.sql`), and Playwright E2E + security + 5 concurrency tests (`tests/e2e/bookings.spec.ts`, `tests/e2e/bookings-security.spec.ts`, `tests/e2e/layout.spec.ts`).
 - **9. Dependencies:** `S7`.
-- **10. Definition of Done:** Accepted quotation creates booking, locks vendor date, and Company/Vendor/Host share live checklist progress.
+- **10. Definition of Done:** Full booking lifecycle, atomic date locks, execution checklist, host-safe masked progress, and event completion sign-off verified end-to-end.
 
 ---
 

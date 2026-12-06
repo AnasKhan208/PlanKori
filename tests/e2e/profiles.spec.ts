@@ -85,6 +85,9 @@ test.describe('S2 Role Profiles, Slugs & Media Quotas', () => {
 
     try {
       await page.goto('/settings/profile');
+      await expect(
+        page.getByRole('button', { name: /Upload image|Replace image/ })
+      ).toBeVisible();
 
       await page.getByLabel('Profile Photo').setInputFiles(fixtures.avatarPng);
       await expect(
@@ -215,6 +218,7 @@ test.describe('S2 Role Profiles, Slugs & Media Quotas', () => {
 
     try {
       await page.goto('/company/profile');
+      await expect(page.getByText(/\/ 6 images/)).toBeVisible();
 
       // Clear any leftover portfolio items if present before starting
       while (

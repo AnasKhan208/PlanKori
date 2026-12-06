@@ -12,7 +12,9 @@ import type {
   Database,
   DocumentType,
   EventStatus,
+  MilestoneStatus,
   PricingUnit,
+  TaskStatus,
   UserRole,
 } from '../../src/lib/supabase/database.types';
 import { getCurrentMonthStartInDhaka } from '../../src/lib/utils/date';
@@ -193,21 +195,54 @@ export async function deletePlankoriTestUsers(
   const entityIds = [...companyIds, ...vendorIds];
   const hostEventIds = (hostEventsRes.data ?? []).map((e) => e.id);
 
+  // Collect booking IDs before deletion so linked event_tasks & audit_logs also clean up
+  const bookingIdSet = new Set<string>();
+  if (companyIds.length > 0) {
+    const { data: rows } = await admin
+      .from('bookings')
+      .select('id')
+      .in('company_id', companyIds);
+    for (const r of rows ?? []) bookingIdSet.add(r.id);
+  }
+  if (vendorIds.length > 0) {
+    const { data: rows } = await admin
+      .from('bookings')
+      .select('id')
+      .in('vendor_id', vendorIds);
+    for (const r of rows ?? []) bookingIdSet.add(r.id);
+  }
+  if (hostEventIds.length > 0) {
+    const { data: rows } = await admin
+      .from('bookings')
+      .select('id')
+      .in('event_id', hostEventIds);
+    for (const r of rows ?? []) bookingIdSet.add(r.id);
+  }
+  const bookingIds = Array.from(bookingIdSet);
+
+  // event_tasks first (references events, companies, bookings, profiles)
+  if (companyIds.length > 0) {
+    await admin.from('event_tasks').delete().in('company_id', companyIds);
+  }
+  if (hostEventIds.length > 0) {
+    await admin.from('event_tasks').delete().in('event_id', hostEventIds);
+  }
+  if (bookingIds.length > 0) {
+    await admin.from('event_tasks').delete().in('booking_id', bookingIds);
+  }
+
   await admin.from('escrow_milestones').delete().in('payer_id', userIds);
   await admin.from('escrow_milestones').delete().in('payee_id', userIds);
   if (hostEventIds.length > 0) {
     await admin.from('escrow_milestones').delete().in('event_id', hostEventIds);
   }
+  if (bookingIds.length > 0) {
+    await admin.from('escrow_milestones').delete().in('booking_id', bookingIds);
+  }
 
   // bookings uses ON DELETE RESTRICT on event_id, company_id, vendor_id, rfq_id, quotation_id
-  if (companyIds.length > 0) {
-    await admin.from('bookings').delete().in('company_id', companyIds);
-  }
-  if (vendorIds.length > 0) {
-    await admin.from('bookings').delete().in('vendor_id', vendorIds);
-  }
-  if (hostEventIds.length > 0) {
-    await admin.from('bookings').delete().in('event_id', hostEventIds);
+  if (bookingIds.length > 0) {
+    await admin.from('bookings').delete().in('id', bookingIds);
   }
 
   if (companyIds.length > 0) {
@@ -220,8 +255,9 @@ export async function deletePlankoriTestUsers(
     await admin.from('rfqs').delete().in('event_id', hostEventIds);
   }
 
-  if (entityIds.length > 0) {
-    await admin.from('audit_logs').delete().in('entity_id', entityIds);
+  const auditEntityIds = [...entityIds, ...bookingIds, ...hostEventIds];
+  if (auditEntityIds.length > 0) {
+    await admin.from('audit_logs').delete().in('entity_id', auditEntityIds);
   }
   await admin.from('audit_logs').delete().in('actor_id', userIds);
 
@@ -248,6 +284,10 @@ export async function deletePlankoriTestUsers(
     rateLimitKeys.push(`quotation-submit:${uid}`);
     rateLimitKeys.push(`quotation-negotiate:${uid}`);
     rateLimitKeys.push(`quotation-accept:${uid}`);
+    rateLimitKeys.push(`booking-action:${uid}`);
+    rateLimitKeys.push(`task-write:${uid}`);
+    rateLimitKeys.push(`task-reorder:${uid}`);
+    rateLimitKeys.push(`event-complete:${uid}`);
     if (u.email) {
       const h = hashEmailForRateLimit(u.email);
       rateLimitKeys.push(`auth:register:email:${h}`);
@@ -1529,3 +1569,381 @@ export async function listRfqsForVendorWithAdmin(
     .order('created_at', { ascending: false });
   return data ?? [];
 }
+
+export type EventTaskRowAdmin =
+  Database['public']['Tables']['event_tasks']['Row'];
+export type AuditLogRowAdmin =
+  Database['public']['Tables']['audit_logs']['Row'];
+
+export interface ThrowawayPendingBookingSetup extends ThrowawayAwardedCompanySetup {
+  vendor: ThrowawayVerifiedVendor;
+  categoryId: string;
+  rfqId: string;
+  quotationId: string;
+  booking: BookingRowAdmin;
+}
+
+/**
+ * Creates an awarded event + verified vendor + accepted quotation -> real pending_advance booking
+ * with Track 2 milestones via production RPCs (send_rfq, submit_quotation, accept_quotation).
+ */
+export async function createThrowawayPendingBookingSetup(params: {
+  runId: string;
+  labelPrefix?: string;
+  eventTitle?: string;
+  eventDate: string;
+  serviceDate?: string;
+  serviceEndDate?: string | null;
+  categorySlug?: string;
+  agreedAmount?: number;
+  vendorPlanCode?: 'vendor_free' | 'vendor_basic' | 'vendor_premium';
+  companyPlanCode?: 'company_free' | 'company_basic' | 'company_premium';
+}): Promise<ThrowawayPendingBookingSetup> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const prefix = params.labelPrefix ?? 's8';
+  const categorySlug = params.categorySlug ?? 'catering';
+  const agreedAmount = params.agreedAmount ?? 120_000;
+  const serviceDate = params.serviceDate ?? params.eventDate;
+
+  const awarded = await createThrowawayAwardedCompanySetup({
+    runId: params.runId,
+    labelPrefix: prefix,
+    eventTitle: params.eventTitle ?? `S8 Event ${params.runId}`,
+    eventDate: params.eventDate,
+    eventEndDate: params.serviceEndDate ?? null,
+    awardAmount: Math.max(agreedAmount * 2, 400_000),
+    companyPlanCode: params.companyPlanCode,
+  });
+
+  const vendEmail = `e2e.${prefix}.vend.${params.runId}${PLANKORI_TEST_EMAIL_SUFFIX}`;
+  const vendor = await createThrowawayVerifiedVendor({
+    email: vendEmail,
+    fullName: `S8 Vendor Owner ${params.runId}`,
+    businessName: `S8 Catering Studio ${params.runId}`,
+    primaryCategorySlug: categorySlug,
+  });
+  await setUserPhoneWithAdmin(vendor.userId, '+8801711900003');
+  if (params.vendorPlanCode && params.vendorPlanCode !== 'vendor_free') {
+    await setUserPlanWithAdmin(vendor.userId, params.vendorPlanCode);
+  }
+
+  const categoryId = await getVendorCategoryIdBySlugWithAdmin(categorySlug);
+  const service = await seedVendorServiceWithAdmin({
+    vendorId: vendor.vendorId,
+    categoryId,
+    title: `S8 Package ${params.runId}`,
+    basePrice: agreedAmount,
+    isActive: true,
+  });
+
+  const [compClient, vendClient] = await Promise.all([
+    createScopedUserClientForSeedHelper(awarded.company.email, env.seedUserPassword),
+    createScopedUserClientForSeedHelper(vendor.email, env.seedUserPassword),
+  ]);
+
+  const deadlineIso = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
+  const validUntilIso = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+  const { data: rfqId, error: rfqErr } = await compClient.rpc('send_rfq', {
+    p_event_id: awarded.event.id,
+    p_vendor_id: vendor.vendorId,
+    p_category_id: categoryId,
+    p_vendor_service_id: service.id,
+    p_title: `S8 RFQ ${params.runId}`,
+    p_requirements:
+      'Turnkey service delivery with punctual gate arrival and setup handover.',
+    p_service_date: serviceDate,
+    p_guest_or_unit_count: 150,
+    p_target_budget: agreedAmount,
+    p_delivery_location: 'Gulshan 2, Dhaka',
+    p_response_deadline: deadlineIso,
+  });
+  if (rfqErr || !rfqId) {
+    throw new Error(`Helper send_rfq failed: ${rfqErr?.message ?? 'none'}`);
+  }
+
+  const { data: quoteId, error: qErr } = await vendClient.rpc('submit_quotation', {
+    p_rfq_id: rfqId,
+    p_quoted_amount: agreedAmount,
+    p_line_items: [
+      {
+        title: 'S8 Service Package',
+        description: 'Setup, crew and service',
+        quantity: 1,
+        unit_price: agreedAmount,
+      },
+    ],
+    p_inclusions: 'Setup and full event service crew included.',
+    p_exclusions: 'External generator rental.',
+    p_terms: 'Balance settled on milestone schedule.',
+    p_valid_until: validUntilIso,
+  });
+  if (qErr || !quoteId) {
+    throw new Error(`Helper submit_quotation failed: ${qErr?.message ?? 'none'}`);
+  }
+
+  const { data: acceptData, error: accErr } = await compClient.rpc('accept_quotation', {
+    p_quotation_id: quoteId,
+  });
+  const acceptObj =
+    typeof acceptData === 'object' &&
+    acceptData !== null &&
+    !Array.isArray(acceptData)
+      ? (acceptData as Record<string, unknown>)
+      : null;
+  const bookingId =
+    typeof acceptObj?.booking_id === 'string' ? acceptObj.booking_id : null;
+
+  if (accErr || !bookingId) {
+    throw new Error(`Helper accept_quotation failed: ${accErr?.message ?? 'none'}`);
+  }
+
+  if (params.serviceEndDate !== undefined) {
+    const { error: endDateErr } = await admin
+      .from('bookings')
+      .update({ service_end_date: params.serviceEndDate })
+      .eq('id', bookingId);
+    if (endDateErr) {
+      throw new Error(`Helper set booking service_end_date failed: ${endDateErr.message}`);
+    }
+  }
+
+  const { data: booking, error: bkgErr } = await admin
+    .from('bookings')
+    .select('*')
+    .eq('id', bookingId)
+    .single();
+  if (bkgErr || !booking) {
+    throw new Error(`Helper reload booking failed: ${bkgErr?.message ?? 'none'}`);
+  }
+
+  return {
+    ...awarded,
+    vendor,
+    categoryId,
+    rfqId,
+    quotationId: quoteId,
+    booking,
+  };
+}
+
+export async function confirmBookingWithAdmin(
+  bookingId: string
+): Promise<BookingStatus> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin.rpc('confirm_booking', {
+    p_booking_id: bookingId,
+  });
+  if (error || !data) {
+    throw new Error(`confirm_booking failed: ${error?.message ?? 'none'}`);
+  }
+  return data;
+}
+
+export async function releaseBookingDatesWithAdmin(
+  bookingId: string
+): Promise<number> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin.rpc('release_booking_dates', {
+    p_booking_id: bookingId,
+  });
+  if (error || data === null) {
+    throw new Error(`release_booking_dates failed: ${error?.message ?? 'none'}`);
+  }
+  return data;
+}
+
+/**
+ * S8 T1 helper simulating S11 verified payment funding of Track 1 advance:
+ * sets Track 1 advance milestone to 'funded', transitions event to 'in_progress',
+ * and calls service-role confirm_booking on every pending_advance booking of the event.
+ */
+export async function simulateAdvanceFunded(eventId: string): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+
+  const { error: msErr } = await admin
+    .from('escrow_milestones')
+    .update({ status: 'funded', funded_at: new Date().toISOString() })
+    .eq('event_id', eventId)
+    .eq('track', 'host_to_company')
+    .eq('milestone_type', 'advance');
+  if (msErr) {
+    throw new Error(`simulateAdvanceFunded milestone update failed: ${msErr.message}`);
+  }
+
+  const { error: evtErr } = await admin
+    .from('events')
+    .update({ status: 'in_progress' })
+    .eq('id', eventId);
+  if (evtErr) {
+    throw new Error(`simulateAdvanceFunded event update failed: ${evtErr.message}`);
+  }
+
+  const { data: pendingBookings, error: bkgListErr } = await admin
+    .from('bookings')
+    .select('id')
+    .eq('event_id', eventId)
+    .eq('status', 'pending_advance');
+  if (bkgListErr) {
+    throw new Error(`simulateAdvanceFunded booking list failed: ${bkgListErr.message}`);
+  }
+
+  for (const row of pendingBookings ?? []) {
+    await confirmBookingWithAdmin(row.id);
+  }
+}
+
+export async function shiftBookingServiceDateWithAdmin(
+  bookingId: string,
+  serviceDate: string,
+  serviceEndDate?: string | null
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { error } = await admin
+    .from('bookings')
+    .update({
+      service_date: serviceDate,
+      ...(serviceEndDate !== undefined
+        ? { service_end_date: serviceEndDate }
+        : {}),
+    })
+    .eq('id', bookingId);
+  if (error) {
+    throw new Error(`shiftBookingServiceDateWithAdmin failed: ${error.message}`);
+  }
+}
+
+export async function setEventStatusWithAdmin(
+  eventId: string,
+  status: EventStatus,
+  extra?: {
+    ready_for_completion_at?: string | null;
+    completed_at?: string | null;
+  }
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { error } = await admin
+    .from('events')
+    .update({
+      status,
+      ...(extra ?? {}),
+    })
+    .eq('id', eventId);
+  if (error) {
+    throw new Error(`setEventStatusWithAdmin failed: ${error.message}`);
+  }
+}
+
+export async function readBookingByIdWithAdmin(
+  bookingId: string
+): Promise<BookingRowAdmin | null> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('bookings')
+    .select('*')
+    .eq('id', bookingId)
+    .maybeSingle();
+  return data;
+}
+
+export async function listBookingsForCompanyWithAdmin(
+  companyId: string
+): Promise<BookingRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('bookings')
+    .select('*')
+    .eq('company_id', companyId)
+    .order('created_at', { ascending: false });
+  return data ?? [];
+}
+
+export async function listBookingsForVendorWithAdmin(
+  vendorId: string
+): Promise<BookingRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('bookings')
+    .select('*')
+    .eq('vendor_id', vendorId)
+    .order('created_at', { ascending: false });
+  return data ?? [];
+}
+
+export async function listEventTasksForEventWithAdmin(
+  eventId: string
+): Promise<EventTaskRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('event_tasks')
+    .select('*')
+    .eq('event_id', eventId)
+    .order('display_order', { ascending: true });
+  return data ?? [];
+}
+
+export async function setMilestoneStatusWithAdmin(
+  milestoneId: string,
+  status: MilestoneStatus
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { error } = await admin
+    .from('escrow_milestones')
+    .update({ status })
+    .eq('id', milestoneId);
+  if (error) {
+    throw new Error(`setMilestoneStatusWithAdmin failed: ${error.message}`);
+  }
+}
+
+export async function listAuditLogsForEntityWithAdmin(
+  entityId: string
+): Promise<AuditLogRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('audit_logs')
+    .select('*')
+    .eq('entity_id', entityId)
+    .order('created_at', { ascending: false });
+  return data ?? [];
+}
+
+export async function readCompanyByIdWithAdmin(
+  companyId: string
+): Promise<CompanyRow | null> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('companies')
+    .select('*')
+    .eq('id', companyId)
+    .maybeSingle();
+  return data;
+}
+
+export async function readVendorByIdWithAdmin(
+  vendorId: string
+): Promise<VendorRow | null> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('vendors')
+    .select('*')
+    .eq('id', vendorId)
+    .maybeSingle();
+  return data;
+}
+
+export type { TaskStatus };

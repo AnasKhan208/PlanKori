@@ -15,6 +15,9 @@ import {
 } from 'lucide-react';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { requireRoleProfile } from '@/features/auth/queries';
+import { EventCompletionPanel } from '@/features/bookings/components/EventCompletionPanel';
+import { HostProgressSection } from '@/features/bookings/components/HostProgressSection';
+import { getHostEventProgress } from '@/features/bookings/queries';
 import { EventDetailActions } from '@/features/events/components/EventDetailActions';
 import { EventDetailAttachmentsSection } from '@/features/events/components/EventDetailAttachmentsSection';
 import { EventStatusBadge } from '@/features/events/components/EventStatusBadge';
@@ -28,11 +31,15 @@ import {
   getDistrictLabel,
   getDivisionLabel,
 } from '@/lib/constants/bd-locations';
-import { canHostEditEventContent } from '@/lib/constants/state-transitions';
+import {
+  canHostEditEventContent,
+  evaluateEventCompletionReadiness,
+} from '@/lib/constants/state-transitions';
 import { toBengaliDigits } from '@/lib/utils/currency';
 import {
   formatDhakaDate,
   formatDhakaDateTime,
+  hasEventDatePassedInDhaka,
   normalizeTimeToHHMM,
 } from '@/lib/utils/date';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
@@ -84,6 +91,30 @@ export default async function HostEventDetailPage({
   if (!event) {
     notFound();
   }
+
+  const showHostProgress =
+    event.status === 'awarded' ||
+    event.status === 'in_progress' ||
+    event.status === 'completed' ||
+    event.status === 'disputed';
+
+  const hostProgress = showHostProgress
+    ? await getHostEventProgress(event.id)
+    : null;
+
+  const hostCompletionReadiness = showHostProgress
+    ? evaluateEventCompletionReadiness({
+        eventStatus: event.status,
+        hasEventDatePassed: hasEventDatePassedInDhaka(
+          event.eventDate,
+          event.eventEndDate
+        ),
+        bookingStatuses: (hostProgress?.categoryBookings ?? []).map(
+          (b) => b.status
+        ),
+        readyForCompletionAt: event.readyForCompletionAt,
+      })
+    : null;
 
   const fmtNum = (n: number | string) =>
     locale === 'bn' ? toBengaliDigits(String(n)) : String(n);
@@ -246,6 +277,19 @@ export default async function HostEventDetailPage({
             </CardContent>
           </Card>
         )}
+
+      {/* Event Completion Sign-off (S8, only visible when in_progress) */}
+      {hostCompletionReadiness && event.status === 'in_progress' && (
+        <EventCompletionPanel
+          eventId={event.id}
+          role="host"
+          readiness={hostCompletionReadiness}
+          readyForCompletionAt={event.readyForCompletionAt}
+        />
+      )}
+
+      {/* Host-Safe Execution Progress & Vendor Category Status (S8, D2 masked views) */}
+      {hostProgress && <HostProgressSection data={hostProgress} />}
 
       {/* Direct Invitations (D4, D9) */}
       <InvitationList

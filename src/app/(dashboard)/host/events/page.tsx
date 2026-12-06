@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { requireRoleProfile } from '@/features/auth/queries';
+import { ProgressBar } from '@/features/bookings/components/ProgressBar';
 import { EventStatusBadge } from '@/features/events/components/EventStatusBadge';
 import {
   getHostEventsList,
@@ -244,6 +245,16 @@ export default async function HostEventsPage({
                     </span>
                   )}
                 </div>
+                {evt.checklistProgress && (
+                  <ProgressBar
+                    doneCount={evt.checklistProgress.doneCount}
+                    totalCount={evt.checklistProgress.totalCount}
+                    percentage={evt.checklistProgress.percentage}
+                    label={t('checklistProgressLabel')}
+                    testId={`host-event-progress-${evt.id}`}
+                    className="pt-1"
+                  />
+                )}
               </CardContent>
 
               <CardFooter className="flex flex-wrap gap-2 border-t border-border bg-muted/20 p-3">

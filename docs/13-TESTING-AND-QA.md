@@ -43,7 +43,7 @@
 ### Automated Gate (Must Pass Before Completing Any Slice)
 - [ ] **Types & Lint:** `pnpm typecheck` and `pnpm lint` pass with 0 errors.
 - [ ] **Unit Suite:** `pnpm test` passes all Vitest unit tests.
-- [ ] **Migrations & SQL Verification:** New SQL migrations in `supabase/migrations/` and SQL checks in `docs/sql/tests/` pass in the Hosted Supabase SQL Editor (when DB/RLS changes).
+- [ ] **Migrations & SQL Verification:** New SQL migrations in `supabase/migrations/` and SQL checks in `docs/sql/tests/` pass in the Hosted Supabase SQL Editor (when DB/RLS changes). SQL verify fixtures must satisfy all `CHECK` constraints, `NOT NULL` columns, `UNIQUE`/partial unique indexes, FKs, and triggers across migrations `0001` through the latest slice, clean up by fixed markers before and after execution (including on failure), and be mentally dry-run against the latest migrations before delivery.
 - [ ] **Seed & Playwright E2E (`chromium-desktop` + `mobile-chrome`):** `pnpm seed:dev -- --yes` and `pnpm test:e2e` pass with zero horizontal overflow, `≥ 44px` mobile primary touch targets, golden path coverage, and negative RLS/API security assertions.
 
 ### Manual Developer QA (Strictly Non-Automatable Checks Only)

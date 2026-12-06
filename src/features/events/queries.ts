@@ -11,8 +11,10 @@ import type {
 import { createServerSupabase } from '@/lib/supabase/server';
 import {
   ACTIVE_EVENT_STATUSES,
+  calculateTaskProgress,
   isActiveBidStatus,
   isActiveEventStatus,
+  type TaskProgressSummary,
 } from '@/lib/constants/state-transitions';
 import {
   getAwardWindowDeadlineIso,
@@ -146,6 +148,7 @@ export interface EventListItem {
   budgetMax: number;
   bidsCount: number;
   activeBidsCount: number;
+  checklistProgress: TaskProgressSummary | null;
   createdAt: string;
   updatedAt: string;
   category: {
@@ -175,6 +178,8 @@ export interface HostEventDetail extends EventListItem {
   winningBidId: string | null;
   awardedCompanyId: string | null;
   agreedTotalAmount: number | null;
+  readyForCompletionAt: string | null;
+  completedAt: string | null;
   awardedCompany: AwardedCompanySummary | null;
   invitations: EventInvitationItem[];
   milestones: EscrowMilestoneItem[];
@@ -214,6 +219,7 @@ export interface HostDashboardData {
     eventDate: string;
     daysUntil: number;
     status: EventStatus;
+    checklistProgress: TaskProgressSummary | null;
   } | null;
   quota: HostQuotaSummary;
   eventsWaitingDecision: HostDecisionEventItem[];
@@ -259,7 +265,8 @@ function mapEventRowToListItem(
       | Array<{ id: string; slug: string; name_en: string; name_bn: string }>
       | null;
   },
-  counts?: { total: number; active: number }
+  counts?: { total: number; active: number },
+  checklistProgress: TaskProgressSummary | null = null
 ): EventListItem {
   return {
     id: row.id,
@@ -278,6 +285,7 @@ function mapEventRowToListItem(
     budgetMax: Number(row.budget_max),
     bidsCount: counts?.total ?? 0,
     activeBidsCount: counts?.active ?? 0,
+    checklistProgress,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     category: mapCategoryRelation(row.event_categories ?? null),
@@ -457,13 +465,20 @@ export async function getHostEventsList(
   const pageRows = data ?? [];
   const pageEventIds = pageRows.map((r) => r.id);
   const bidCountsByEventId = new Map<string, { total: number; active: number }>();
+  const progressByEventId = new Map<string, TaskProgressSummary>();
 
   if (pageEventIds.length > 0) {
     // Explicit columns only (never select '*' or host_notes per D1)
-    const { data: bidRows } = await supabase
-      .from('bids')
-      .select('event_id, status')
-      .in('event_id', pageEventIds);
+    const [{ data: bidRows }, { data: hostTaskRows }] = await Promise.all([
+      supabase
+        .from('bids')
+        .select('event_id, status')
+        .in('event_id', pageEventIds),
+      supabase
+        .from('host_event_tasks')
+        .select('event_id, status')
+        .in('event_id', pageEventIds),
+    ]);
 
     for (const bid of bidRows ?? []) {
       const entry = bidCountsByEventId.get(bid.event_id) ?? {
@@ -476,6 +491,32 @@ export async function getHostEventsList(
       }
       bidCountsByEventId.set(bid.event_id, entry);
     }
+
+    const groupedTasks = new Map<
+      string,
+      Array<{ status: Database['public']['Enums']['task_status'] }>
+    >();
+    for (const task of hostTaskRows ?? []) {
+      const list = groupedTasks.get(task.event_id);
+      if (list) {
+        list.push({ status: task.status });
+      } else {
+        groupedTasks.set(task.event_id, [{ status: task.status }]);
+      }
+    }
+    for (const row of pageRows) {
+      if (
+        row.status === 'awarded' ||
+        row.status === 'in_progress' ||
+        row.status === 'completed' ||
+        row.status === 'disputed'
+      ) {
+        progressByEventId.set(
+          row.id,
+          calculateTaskProgress(groupedTasks.get(row.id) ?? [])
+        );
+      }
+    }
   }
 
   const totalCount = count ?? 0;
@@ -483,7 +524,11 @@ export async function getHostEventsList(
 
   return {
     items: pageRows.map((row) =>
-      mapEventRowToListItem(row, bidCountsByEventId.get(row.id))
+      mapEventRowToListItem(
+        row,
+        bidCountsByEventId.get(row.id),
+        progressByEventId.get(row.id) ?? null
+      )
     ),
     totalCount,
     page: Math.min(page, totalPages),
@@ -769,6 +814,8 @@ export async function getHostEventDetail(
       eventRes.data.agreed_total_amount !== null
         ? Number(eventRes.data.agreed_total_amount)
         : null,
+    readyForCompletionAt: eventRes.data.ready_for_completion_at,
+    completedAt: eventRes.data.completed_at,
     awardedCompany,
     invitations,
     milestones,
@@ -796,13 +843,20 @@ export async function getHostDashboardData(
   const rows = eventsRes.data ?? [];
   const eventIds = rows.map((r) => r.id);
   const bidCountsByEventId = new Map<string, { total: number; active: number }>();
+  const progressByEventId = new Map<string, TaskProgressSummary>();
   let bidsAwaitingReviewCount = 0;
 
   if (eventIds.length > 0) {
-    const { data: bidRows } = await supabase
-      .from('bids')
-      .select('event_id, status')
-      .in('event_id', eventIds);
+    const [{ data: bidRows }, { data: hostTaskRows }] = await Promise.all([
+      supabase
+        .from('bids')
+        .select('event_id, status')
+        .in('event_id', eventIds),
+      supabase
+        .from('host_event_tasks')
+        .select('event_id, status')
+        .in('event_id', eventIds),
+    ]);
 
     for (const bid of bidRows ?? []) {
       const entry = bidCountsByEventId.get(bid.event_id) ?? {
@@ -816,6 +870,32 @@ export async function getHostDashboardData(
       }
       bidCountsByEventId.set(bid.event_id, entry);
     }
+
+    const groupedTasks = new Map<
+      string,
+      Array<{ status: Database['public']['Enums']['task_status'] }>
+    >();
+    for (const task of hostTaskRows ?? []) {
+      const list = groupedTasks.get(task.event_id);
+      if (list) {
+        list.push({ status: task.status });
+      } else {
+        groupedTasks.set(task.event_id, [{ status: task.status }]);
+      }
+    }
+    for (const row of rows) {
+      if (
+        row.status === 'awarded' ||
+        row.status === 'in_progress' ||
+        row.status === 'completed' ||
+        row.status === 'disputed'
+      ) {
+        progressByEventId.set(
+          row.id,
+          calculateTaskProgress(groupedTasks.get(row.id) ?? [])
+        );
+      }
+    }
   }
 
   let activeEventsCount = 0;
@@ -826,6 +906,7 @@ export async function getHostDashboardData(
     eventDate: string;
     daysUntil: number;
     status: EventStatus;
+    checklistProgress: TaskProgressSummary | null;
   } | null = null;
 
   for (const row of rows) {
@@ -850,6 +931,7 @@ export async function getHostDashboardData(
           eventDate: row.event_date,
           daysUntil,
           status: row.status,
+          checklistProgress: progressByEventId.get(row.id) ?? null,
         };
       }
     }
@@ -886,7 +968,13 @@ export async function getHostDashboardData(
     eventsWaitingDecision,
     recentEvents: rows
       .slice(0, 5)
-      .map((row) => mapEventRowToListItem(row, bidCountsByEventId.get(row.id))),
+      .map((row) =>
+        mapEventRowToListItem(
+          row,
+          bidCountsByEventId.get(row.id),
+          progressByEventId.get(row.id) ?? null
+        )
+      ),
   };
 }
 

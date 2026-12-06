@@ -131,9 +131,9 @@ export default async function VendorRfqDetailPage({
               quotationValidUntil={rfq.quotation?.validUntil}
             />
           </div>
-          <CardTitle className="text-xl font-extrabold sm:text-2xl">
+          <h1 className="font-heading text-xl leading-snug font-extrabold sm:text-2xl">
             {rfq.title}
-          </CardTitle>
+          </h1>
         </CardHeader>
 
         <CardContent className="space-y-4">

@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { requireRoleProfile } from '@/features/auth/queries';
+import { BookingCard } from '@/features/bookings/components/BookingCard';
+import { getVendorDashboardBookingsStats } from '@/features/bookings/queries';
 import { RfqCard } from '@/features/rfq/components/RfqCard';
 import { VendorQuotationQuotaSection } from '@/features/rfq/components/RfqQuotaSections';
 import { getVendorS7DashboardStats } from '@/features/rfq/queries';
@@ -37,12 +39,13 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function VendorDashboardPage() {
   const session = await requireRoleProfile('vendor');
-  const [locale, t, tCal, data, s7Stats] = await Promise.all([
+  const [locale, t, tCal, data, s7Stats, bookingsStats] = await Promise.all([
     getLocale(),
     getTranslations('vendors.dashboard'),
     getTranslations('vendors.calendar'),
     getVendorDashboardData(session.userId),
     getVendorS7DashboardStats(session.userId),
+    getVendorDashboardBookingsStats(session.userId),
   ]);
 
   const fmtNum = (n: number | string) =>
@@ -181,20 +184,28 @@ export default async function VendorDashboardPage() {
           </Card>
         </Link>
 
-        <Card className="border-border bg-card shadow-xs">
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center justify-between text-xs font-semibold">
-              <span>{t('kpiBookingsLabel')}</span>
-              <ClipboardListIcon className="size-4 text-muted-foreground" />
-            </CardDescription>
-            <CardTitle className="font-mono text-2xl font-extrabold text-foreground">
-              {fmtNum(0)}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0 text-xs text-muted-foreground">
-            {t('kpiBookingsHint')}
-          </CardContent>
-        </Card>
+        <Link
+          href="/vendor/bookings?status=confirmed"
+          className="block rounded-xl focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <Card className="h-full border-border bg-card shadow-xs transition-colors hover:border-primary/40">
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center justify-between text-xs font-semibold">
+                <span>{t('kpiBookingsLabel')}</span>
+                <ClipboardListIcon className="size-4 text-primary" />
+              </CardDescription>
+              <CardTitle
+                data-testid="vendor-upcoming-bookings-kpi"
+                className="font-mono text-2xl font-extrabold text-foreground"
+              >
+                {fmtNum(bookingsStats.upcomingConfirmedCount)}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-0 text-xs text-muted-foreground">
+              {t('kpiBookingsLiveHint')}
+            </CardContent>
+          </Card>
+        </Link>
       </div>
 
       {data.context && (
@@ -207,6 +218,67 @@ export default async function VendorDashboardPage() {
           <VendorQuotationQuotaSection quota={s7Stats.quotationQuota} />
         </div>
       )}
+
+      {/* Upcoming Confirmed Bookings & Ready to Deliver (S8) */}
+      <Card
+        data-testid="vendor-bookings-overview-section"
+        className="border-border bg-card shadow-xs"
+      >
+        <CardHeader className="flex flex-row items-center justify-between gap-2">
+          <div>
+            <CardTitle className="text-base font-bold sm:text-lg">
+              {t('upcomingBookingsTitle')}
+            </CardTitle>
+            <CardDescription>{t('upcomingBookingsDesc')}</CardDescription>
+          </div>
+          <Link
+            href="/vendor/bookings"
+            className={cn(
+              buttonVariants({ variant: 'ghost', size: 'sm' }),
+              'min-h-11 px-3 text-xs font-semibold text-primary sm:text-sm'
+            )}
+          >
+            {t('viewAllBookingsCta')}
+          </Link>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {bookingsStats.readyToDeliverBookings.length > 0 && (
+            <div className="space-y-2.5">
+              <p className="text-xs font-bold tracking-wide text-primary uppercase">
+                {t('readyToDeliverSubheading')}
+              </p>
+              <div className="grid gap-4 md:grid-cols-2">
+                {bookingsStats.readyToDeliverBookings.map((booking) => (
+                  <BookingCard
+                    key={`deliver-${booking.id}`}
+                    booking={booking}
+                    perspective="vendor"
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {bookingsStats.upcomingBookings.length === 0 &&
+          bookingsStats.readyToDeliverBookings.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border bg-muted/20 p-6 text-center text-xs text-muted-foreground sm:text-sm">
+              {t('upcomingBookingsEmpty')}
+            </div>
+          ) : (
+            bookingsStats.upcomingBookings.length > 0 && (
+              <div className="grid gap-4 md:grid-cols-2">
+                {bookingsStats.upcomingBookings.map((booking) => (
+                  <BookingCard
+                    key={booking.id}
+                    booking={booking}
+                    perspective="vendor"
+                  />
+                ))}
+              </div>
+            )
+          )}
+        </CardContent>
+      </Card>
 
       {/* Open RFQs Awaiting Quotation (Urgent First) */}
       <Card

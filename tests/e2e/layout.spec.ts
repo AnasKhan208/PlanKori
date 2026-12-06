@@ -1,6 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { UserRole } from '../../src/lib/supabase/database.types';
 import {
+  listBookingsForCompanyWithAdmin,
+  listBookingsForVendorWithAdmin,
   listEventsForHostWithAdmin,
   listRfqsForCompanyWithAdmin,
   listRfqsForVendorWithAdmin,
@@ -130,6 +132,13 @@ const LAYOUT_ROUTES: readonly LayoutRouteCheck[] = [
       page.locator('main').getByRole('link', { name: 'Awarded Events' }).first(),
   },
   {
+    name: 'Company /company/bookings',
+    path: '/company/bookings',
+    role: 'company',
+    getPrimaryControl: (page) =>
+      page.locator('main').getByRole('link', { name: 'Awarded Events' }).first(),
+  },
+  {
     name: 'Company /company/profile',
     path: '/company/profile',
     role: 'company',
@@ -166,6 +175,13 @@ const LAYOUT_ROUTES: readonly LayoutRouteCheck[] = [
     role: 'vendor',
     getPrimaryControl: (page) =>
       page.locator('main').getByRole('button', { name: 'Select Range' }),
+  },
+  {
+    name: 'Vendor /vendor/bookings',
+    path: '/vendor/bookings',
+    role: 'vendor',
+    getPrimaryControl: (page) =>
+      page.locator('main').getByRole('link', { name: 'RFQ Inbox' }).first(),
   },
   {
     name: 'Vendor /vendor/profile',
@@ -515,6 +531,123 @@ test.describe('Responsive Layout & Mobile Touch Target Checks', () => {
       }
     } finally {
       await vendContext.close();
+    }
+  });
+
+  test('S8 dynamic routes (/company/bookings/[id], /vendor/bookings/[id], /company/events/[id]?tab=checklist|bookings, /host/events/[id] progress) have zero overflow and >= 44px mobile controls', async ({
+    browser,
+  }, testInfo) => {
+    const [hostDhaka, utsabProfile, nawabProfile] = await Promise.all([
+      readProfileByEmailWithAdmin('host.dhaka@plankori.test'),
+      readProfileByEmailWithAdmin('company.utsab@plankori.test'),
+      readProfileByEmailWithAdmin('vendor.nawab@plankori.test'),
+    ]);
+    expect(hostDhaka).not.toBeNull();
+    expect(utsabProfile).not.toBeNull();
+    expect(nawabProfile).not.toBeNull();
+
+    const [utsabComp, nawabVendor, hostEvents] = await Promise.all([
+      readCompanyByOwnerWithAdmin(utsabProfile!.id),
+      readVendorByOwnerWithAdmin(nawabProfile!.id),
+      listEventsForHostWithAdmin(hostDhaka!.id),
+    ]);
+    expect(utsabComp).not.toBeNull();
+    expect(nawabVendor).not.toBeNull();
+
+    const [compBookings, vendBookings] = await Promise.all([
+      listBookingsForCompanyWithAdmin(utsabComp!.id),
+      listBookingsForVendorWithAdmin(nawabVendor!.id),
+    ]);
+    expect(compBookings.length).toBeGreaterThan(0);
+    expect(vendBookings.length).toBeGreaterThan(0);
+
+    const targetCompBkg = compBookings[0]!;
+    const targetVendBkg = vendBookings[0]!;
+    const awardedHostEvent = hostEvents.find(
+      (e) =>
+        e.status === 'awarded' ||
+        e.status === 'in_progress' ||
+        e.status === 'completed'
+    );
+    expect(awardedHostEvent).toBeDefined();
+
+    const assertNoOverflowAndTapHeight = async (
+      page: Page,
+      control: Locator
+    ) => {
+      const dim = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(dim.scrollWidth).toBeLessThanOrEqual(dim.clientWidth);
+      await control.scrollIntoViewIfNeeded();
+      await expect(control).toBeVisible();
+      if (testInfo.project.name === 'mobile-chrome') {
+        const box = await control.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.height).toBeGreaterThanOrEqual(43.8);
+      }
+    };
+
+    const compContext = await browser.newContext();
+    await attachThrowawaySessionCookies(compContext, 'company.utsab@plankori.test');
+    const compPage = await compContext.newPage();
+
+    try {
+      await compPage.goto(`/company/bookings/${targetCompBkg.id}`);
+      await expect(compPage.getByRole('heading', { level: 1 })).toBeVisible();
+      await assertNoOverflowAndTapHeight(
+        compPage,
+        compPage.locator('main').getByRole('link', { name: 'Back to Bookings' })
+      );
+
+      await compPage.goto(`/company/events/${targetCompBkg.event_id}?tab=checklist`);
+      await expect(compPage.getByTestId('checklist-builder')).toBeVisible();
+      await assertNoOverflowAndTapHeight(
+        compPage,
+        compPage.getByTestId('tab-checklist')
+      );
+
+      await compPage.goto(`/company/events/${targetCompBkg.event_id}?tab=bookings`);
+      await expect(
+        compPage.getByTestId('event-bookings-tab-panel')
+      ).toBeVisible();
+      await assertNoOverflowAndTapHeight(
+        compPage,
+        compPage.getByTestId('tab-bookings')
+      );
+    } finally {
+      await compContext.close();
+    }
+
+    const vendContext = await browser.newContext({
+      storageState: AUTH_STORAGE_PATHS.vendor,
+    });
+    const vendPage = await vendContext.newPage();
+    try {
+      await vendPage.goto(`/vendor/bookings/${targetVendBkg.id}`);
+      await expect(vendPage.getByRole('heading', { level: 1 })).toBeVisible();
+      await assertNoOverflowAndTapHeight(
+        vendPage,
+        vendPage.locator('main').getByRole('link', { name: 'Back to Bookings' })
+      );
+    } finally {
+      await vendContext.close();
+    }
+
+    const hostContext = await browser.newContext({
+      storageState: AUTH_STORAGE_PATHS.host,
+    });
+    const hostPage = await hostContext.newPage();
+    try {
+      await hostPage.goto(`/host/events/${awardedHostEvent!.id}`);
+      await expect(hostPage.getByTestId('host-progress-section')).toBeVisible();
+      await assertNoOverflowAndTapHeight(
+        hostPage,
+        hostPage.locator('main').getByRole('link', { name: 'Back to My Events' })
+      );
+    } finally {
+      await hostContext.close();
     }
   });
 });

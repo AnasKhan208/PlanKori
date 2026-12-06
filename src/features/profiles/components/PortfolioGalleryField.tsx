@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
+import { useId, useRef, useState, useSyncExternalStore } from 'react';
 import Image from 'next/image';
 import { ImagePlusIcon, Loader2Icon, Trash2Icon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -15,6 +15,8 @@ import { PORTFOLIO_MAX_BYTES } from '@/lib/utils/storage-safety';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+
+const emptySubscribe = () => () => {};
 
 interface PortfolioGalleryFieldProps {
   userId: string;
@@ -40,6 +42,11 @@ export function PortfolioGalleryField({
   const [isUploading, setIsUploading] = useState(false);
   const [lastSizeNote, setLastSizeNote] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const isHydrated = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
 
   const isAtQuota = value.length >= maxImages;
 
@@ -153,7 +160,7 @@ export function PortfolioGalleryField({
         id={inputId}
         type="file"
         accept="image/jpeg,image/png,image/webp"
-        disabled={disabled || isUploading || isAtQuota}
+        disabled={disabled || isUploading || isAtQuota || !isHydrated}
         onChange={handleFileSelected}
         className="sr-only"
       />
@@ -192,7 +199,7 @@ export function PortfolioGalleryField({
         <Button
           type="button"
           variant="outline"
-          disabled={disabled || isUploading || isAtQuota}
+          disabled={disabled || isUploading || isAtQuota || !isHydrated}
           onClick={() => fileInputRef.current?.click()}
           className="min-h-11 gap-2 px-4 text-xs font-semibold sm:text-sm"
         >

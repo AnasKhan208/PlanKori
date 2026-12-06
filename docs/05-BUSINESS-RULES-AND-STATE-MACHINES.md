@@ -42,7 +42,7 @@ stateDiagram-v2
 | `published` / `bidding_closed` | Accept Winning Bid | Host | Target bid `status IN ('submitted', 'shortlisted')` | Reject other bids, set `winning_bid_id`, create 3 `host_to_company` milestones, open chat | `awarded` |
 | `published` / `bidding_closed` | Award Window Expired | Cron | `now() > bidding_deadline + interval '7 days'` and no `winning_bid_id` | Expire remaining open bids, notify Host | `expired` |
 | `awarded` | Advance Milestone Funded | Payment IPN | `advance` milestone `status = 'funded'` | Unlock Host/Company contact info, enable RFQ workspace | `in_progress` |
-| `in_progress` | Confirm Completion | Host (or Cron +14d post-event if no open disputes) | `current_date >= event_date` & no active unresolved bookings | Unlock two-way `reviews`, increment `completed_events_count` | `completed` |
+| `in_progress` | Mark Ready & Confirm Completion | Awarded Company (`mark_event_ready`) → Host (`confirm_event_completed`) (or Cron +14d in `S14`) | `COALESCE(event_end_date, event_date) <= today_dhaka`, all bookings `completed`/`cancelled`, `ready_for_completion_at IS NOT NULL` | Set `completed_at`, increment `companies.completed_events_count` (`ADR-060`); unlock reviews (`S12`) | `completed` |
 | `awarded` / `in_progress` | Open Dispute | Host / Company | Linked milestone funded | Freeze targeted milestone (`disputed`) | `disputed` |
 
 ---
@@ -163,7 +163,8 @@ stateDiagram-v2
     cancelled --> [*]
 ```
 
-- **Double-Booking & `pending_advance` Rules (`ADR-053`):** Creating a `pending_advance` booking upon quotation acceptance does **not** lock `vendor_availability` (`status = 'booked'`) and does not block other companies from accepting quotations on that date. Another booking conflicts with `accept_quotation()` only when its status is already `'confirmed'`, `'in_delivery'`, or `'delivered'` (first to fund advance wins the `'booked'` lock in `S8`/`S11`).
+- **Double-Booking & `pending_advance` Rules (`ADR-053`, `ADR-058`):** Creating a `pending_advance` booking upon quotation acceptance does **not** lock `vendor_availability` (`status = 'booked'`) and does not block other companies from accepting quotations on that date. Another booking conflicts with `accept_quotation()` only when its status is already `'confirmed'`, `'in_delivery'`, or `'delivered'`. When `confirm_booking()` (service-role only; wired into `S11` payment handler) runs, it locks the booking & vendor row, overwrites existing `'tentative'` or `'blocked'` availability rows across `service_date .. COALESCE(service_end_date, service_date)` (clearing their private notes), and raises `DATE_UNAVAILABLE` atomically if any date is already `'booked'` by another booking.
+- **S8 Lifecycle Transitions & Cancel Scope (`ADR-057`):** `start_delivery()` opens when `today_dhaka >= service_date - 1`. `mark_delivered()` stores contact-redacted `bookings.delivery_note` (max 1,000 chars). `confirm_booking_completed()` blocks if any Track 2 milestone is `disputed` and increments `vendors.completed_bookings_count`. `cancel_booking()` in `S8` supports `pending_advance` only (cancelling Track 2 milestones and writing `audit_logs`; RFQ remains `accepted`), while cancelling `confirmed`/`in_delivery`/`delivered` raises `INVALID_STATE_TRANSITION` pointing to `S11` refunds.
 
 ---
 

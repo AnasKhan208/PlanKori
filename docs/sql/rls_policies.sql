@@ -87,11 +87,10 @@ $$;
 CREATE OR REPLACE FUNCTION public.protect_profile_sensitive_columns()
 RETURNS trigger
 LANGUAGE plpgsql
-SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  IF auth.uid() IS NOT NULL AND NOT public.is_admin() THEN
+  IF current_user IN ('authenticated', 'anon') AND NOT public.is_admin() THEN
     IF NEW.role IS DISTINCT FROM OLD.role THEN
       RAISE EXCEPTION 'Only admin may change profile role';
     END IF;
@@ -451,7 +450,7 @@ CREATE POLICY "quotations_select" ON public.quotations
 REVOKE ALL ON TABLE public.quotations FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON TABLE public.quotations TO authenticated;
 
--- 4.13 Bookings (SELECT-only, NO Host access per ADR-052) & Event Tasks
+-- 4.13 Bookings (SELECT-only, NO Host access per ADR-052) & Event Tasks (SELECT-only, NO Host access per ADR-056)
 CREATE POLICY "bookings_select" ON public.bookings
   FOR SELECT USING (
     public.is_admin()
@@ -462,23 +461,21 @@ CREATE POLICY "bookings_select" ON public.bookings
 REVOKE ALL ON TABLE public.bookings FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON TABLE public.bookings TO authenticated;
 
+-- S8 D1/D2: No host branch on base event_tasks table; zero client INSERT/UPDATE/DELETE privileges.
+-- Hosts read strictly through owner-rights masked views public.host_event_tasks & public.host_event_booking_status.
 CREATE POLICY "event_tasks_select" ON public.event_tasks
   FOR SELECT USING (
     public.is_admin()
     OR company_id = public.current_company_id()
-    OR (is_visible_to_host = true AND EXISTS (SELECT 1 FROM public.events e WHERE e.id = event_tasks.event_id AND e.host_id = auth.uid()))
     OR (booking_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.bookings bk WHERE bk.id = event_tasks.booking_id AND bk.vendor_id = public.current_vendor_id()))
   );
-CREATE POLICY "event_tasks_insert_company" ON public.event_tasks
-  FOR INSERT WITH CHECK (company_id = public.current_company_id() OR public.is_admin());
-CREATE POLICY "event_tasks_update" ON public.event_tasks
-  FOR UPDATE USING (
-    public.is_admin()
-    OR company_id = public.current_company_id()
-    OR (booking_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.bookings bk WHERE bk.id = event_tasks.booking_id AND bk.vendor_id = public.current_vendor_id()))
-  );
-CREATE POLICY "event_tasks_delete" ON public.event_tasks
-  FOR DELETE USING (company_id = public.current_company_id() OR public.is_admin());
+
+REVOKE ALL ON TABLE public.event_tasks FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.event_tasks TO authenticated;
+
+-- Owner-rights masked views for hosts (SELECT granted to authenticated + service_role; see 0008_s08_tasks_lifecycle.sql)
+--   public.host_event_tasks (id, event_id, title, description, due_at, status, display_order, completed_at)
+--   public.host_event_booking_status (event_id, vendor_category_id, status, service_date)
 
 -- 4.14 Subscriptions & Plans
 CREATE POLICY "subscription_plans_select" ON public.subscription_plans
