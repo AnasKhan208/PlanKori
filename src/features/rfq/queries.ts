@@ -193,6 +193,8 @@ export interface CompanyAwardedEventDetail {
   event: CompanyAwardedEventListItem & {
     description: string;
     createdAt: string;
+    readyForCompletionAt: string | null;
+    completedAt: string | null;
   };
   attachments: EventAttachmentWithSignedUrl[];
   track1Milestones: EscrowMilestoneItem[];
@@ -731,7 +733,7 @@ export async function getCompanyAwardedEventDetail(
   const { data: eventRow } = await supabase
     .from('company_awarded_events')
     .select(
-      'id, title, description, category_id, event_date, event_end_date, start_time, division, district, venue_name, address_line, guest_count, agreed_total_amount, status, created_at'
+      'id, title, description, category_id, event_date, event_end_date, start_time, division, district, venue_name, address_line, guest_count, agreed_total_amount, status, created_at, ready_for_completion_at, completed_at'
     )
     .eq('id', eventId)
     .maybeSingle();
@@ -842,6 +844,8 @@ export async function getCompanyAwardedEventDetail(
       agreedTotalAmount: agreedTotal,
       status: eventRow.status,
       createdAt: eventRow.created_at,
+      readyForCompletionAt: eventRow.ready_for_completion_at,
+      completedAt: eventRow.completed_at,
       rfqCount: rfqsWithTitle.length,
       bookingCount: bookings.length,
     },

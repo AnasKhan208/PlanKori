@@ -1,10 +1,11 @@
 'use client';
 
+import type { ComponentPropsWithoutRef } from 'react';
 import { useLocale } from 'next-intl';
 import { formatBdt, formatBdtRange } from '@/lib/utils/currency';
 import { cn } from '@/lib/utils';
 
-interface CurrencyDisplayProps {
+interface CurrencyDisplayProps extends ComponentPropsWithoutRef<'span'> {
   amount?: number | string | null;
   minAmount?: number | string | null;
   maxAmount?: number | string | null;
@@ -18,6 +19,7 @@ export function CurrencyDisplay({
   maxAmount,
   showDecimals = false,
   className,
+  ...props
 }: CurrencyDisplayProps) {
   const locale = useLocale();
 
@@ -30,6 +32,8 @@ export function CurrencyDisplay({
       : formatBdt(amount ?? 0, { locale, showDecimals });
 
   return (
-    <span className={cn('font-mono tabular-nums', className)}>{text}</span>
+    <span className={cn('font-mono tabular-nums', className)} {...props}>
+      {text}
+    </span>
   );
 }

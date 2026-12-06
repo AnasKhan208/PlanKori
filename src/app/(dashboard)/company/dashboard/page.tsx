@@ -13,11 +13,15 @@ import { CompanyDashboardQuotaSection } from '@/features/bidding/components/Comp
 import { JobCard } from '@/features/bidding/components/JobCard';
 import { VerificationRequiredCard } from '@/features/bidding/components/VerificationRequiredCard';
 import { getCompanyDashboardData } from '@/features/bidding/queries';
+import { ProgressBar } from '@/features/bookings/components/ProgressBar';
+import { getCompanyDashboardActiveEventsProgress } from '@/features/bookings/queries';
+import { EventStatusBadge } from '@/features/events/components/EventStatusBadge';
 import { getCompanyVerificationSummary } from '@/features/profiles/queries';
 import { CompanyRfqQuotaSection } from '@/features/rfq/components/RfqQuotaSections';
 import { getCompanyS7DashboardStats } from '@/features/rfq/queries';
 import { Link } from '@/i18n/navigation';
 import { toBengaliDigits } from '@/lib/utils/currency';
+import { formatDhakaDate } from '@/lib/utils/date';
 import { VerificationStatusBanner } from '@/components/shared/VerificationStatusBanner';
 import { buttonVariants } from '@/components/ui/button';
 import {
@@ -36,13 +40,15 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function CompanyDashboardPage() {
   const session = await requireRoleProfile('company');
-  const [locale, t, summary, data, s7Stats] = await Promise.all([
-    getLocale(),
-    getTranslations('bidding.dashboard'),
-    getCompanyVerificationSummary(session.userId),
-    getCompanyDashboardData(session.userId),
-    getCompanyS7DashboardStats(session.userId),
-  ]);
+  const [locale, t, summary, data, s7Stats, activeEventsProgress] =
+    await Promise.all([
+      getLocale(),
+      getTranslations('bidding.dashboard'),
+      getCompanyVerificationSummary(session.userId),
+      getCompanyDashboardData(session.userId),
+      getCompanyS7DashboardStats(session.userId),
+      getCompanyDashboardActiveEventsProgress(session.userId),
+    ]);
 
   const fmtNum = (n: number) =>
     locale === 'bn' ? toBengaliDigits(String(n)) : String(n);
@@ -197,6 +203,66 @@ export default async function CompanyDashboardPage() {
         <CompanyDashboardQuotaSection quota={data.quota} />
         <CompanyRfqQuotaSection quota={s7Stats.rfqQuota} />
       </div>
+
+      {/* Active Awarded Events — Checklist Progress (S8) */}
+      <Card
+        data-testid="company-active-events-progress-section"
+        className="border-border bg-card shadow-xs"
+      >
+        <CardHeader className="flex flex-row items-center justify-between gap-2">
+          <div>
+            <CardTitle className="text-base font-bold sm:text-lg">
+              {t('activeEventsProgressTitle')}
+            </CardTitle>
+            <CardDescription>{t('activeEventsProgressDesc')}</CardDescription>
+          </div>
+          <Link
+            href="/company/bookings"
+            className={cn(
+              buttonVariants({ variant: 'ghost', size: 'sm' }),
+              'min-h-11 px-3 text-xs font-semibold text-primary sm:text-sm'
+            )}
+          >
+            {t('viewBookingsCta')}
+          </Link>
+        </CardHeader>
+        <CardContent>
+          {activeEventsProgress.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border bg-muted/20 p-6 text-center text-xs text-muted-foreground sm:text-sm">
+              {t('activeEventsProgressEmpty')}
+            </div>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {activeEventsProgress.map((evt) => (
+                <Link
+                  key={evt.id}
+                  href={`/company/events/${evt.id}?tab=checklist`}
+                  className="block space-y-3 rounded-xl border border-border bg-background/60 p-4 transition-colors hover:border-primary/40"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-foreground">
+                        {evt.title}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatDhakaDate(evt.eventDate, locale)}
+                      </p>
+                    </div>
+                    <EventStatusBadge status={evt.status} />
+                  </div>
+                  <ProgressBar
+                    doneCount={evt.progress.doneCount}
+                    totalCount={evt.progress.totalCount}
+                    percentage={evt.progress.percentage}
+                    label={t('activeEventProgressBarLabel')}
+                    testId={`company-dashboard-event-progress-${evt.id}`}
+                  />
+                </Link>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Newest Matching Open Jobs */}
       {!isVerified && data.context ? (

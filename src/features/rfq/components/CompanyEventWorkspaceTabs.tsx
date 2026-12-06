@@ -11,6 +11,10 @@ import {
   WalletIcon,
 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
+import { BookingCard } from '@/features/bookings/components/BookingCard';
+import { ChecklistBuilder } from '@/features/bookings/components/ChecklistBuilder';
+import { EventCompletionPanel } from '@/features/bookings/components/EventCompletionPanel';
+import type { CompanyEventExecutionData } from '@/features/bookings/queries';
 import { EventDetailAttachmentsSection } from '@/features/events/components/EventDetailAttachmentsSection';
 import { EventStatusBadge } from '@/features/events/components/EventStatusBadge';
 import { BookingSummaryCard } from '@/features/rfq/components/BookingSummaryCard';
@@ -38,18 +42,21 @@ import { cn } from '@/lib/utils';
 
 interface CompanyEventWorkspaceTabsProps {
   detail: CompanyAwardedEventDetail;
-  initialTab?: 'overview' | 'sourcing';
+  execution: CompanyEventExecutionData;
+  initialTab?: 'overview' | 'sourcing' | 'checklist' | 'bookings';
 }
 
 export function CompanyEventWorkspaceTabs({
   detail,
+  execution,
   initialTab = 'sourcing',
 }: CompanyEventWorkspaceTabsProps) {
   const locale = useLocale();
   const t = useTranslations('rfq.eventWorkspace');
-  const [activeTab, setActiveTab] = useState<'overview' | 'sourcing'>(
-    initialTab
-  );
+  const tBkg = useTranslations('bookings.eventTabs');
+  const [activeTab, setActiveTab] = useState<
+    'overview' | 'sourcing' | 'checklist' | 'bookings'
+  >(initialTab);
   const [pickerOpen, setPickerOpen] = useState(false);
 
   const {
@@ -168,6 +175,40 @@ export function CompanyEventWorkspaceTabs({
           >
             {t('sourcingTab', { count: fmtNum(event.rfqCount) })}
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'checklist'}
+            data-testid="tab-checklist"
+            onClick={() => setActiveTab('checklist')}
+            className={cn(
+              'min-h-11 rounded-lg px-4 text-xs font-semibold transition-colors sm:text-sm',
+              activeTab === 'checklist'
+                ? 'bg-primary text-primary-foreground'
+                : 'border border-border bg-background text-foreground hover:bg-muted'
+            )}
+          >
+            {tBkg('checklistTab', {
+              count: fmtNum(execution.allProgress.totalCount),
+            })}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'bookings'}
+            data-testid="tab-bookings"
+            onClick={() => setActiveTab('bookings')}
+            className={cn(
+              'min-h-11 rounded-lg px-4 text-xs font-semibold transition-colors sm:text-sm',
+              activeTab === 'bookings'
+                ? 'bg-primary text-primary-foreground'
+                : 'border border-border bg-background text-foreground hover:bg-muted'
+            )}
+          >
+            {tBkg('bookingsTab', {
+              count: fmtNum(execution.bookings.length),
+            })}
+          </button>
         </div>
       </div>
 
@@ -228,6 +269,59 @@ export function CompanyEventWorkspaceTabs({
               />
             </CardContent>
           </Card>
+        </div>
+      ) : activeTab === 'checklist' ? (
+        <ChecklistBuilder
+          eventId={event.id}
+          eventStatus={event.status}
+          initialTasks={execution.tasks}
+          bookings={execution.bookings}
+          assignees={execution.assignees}
+          initialAllProgress={execution.allProgress}
+          initialHostVisibleProgress={execution.hostVisibleProgress}
+        />
+      ) : activeTab === 'bookings' ? (
+        <div data-testid="event-bookings-tab-panel" className="space-y-6">
+          {event.status === 'in_progress' && (
+            <EventCompletionPanel
+              eventId={event.id}
+              role="company"
+              readiness={execution.readiness}
+              readyForCompletionAt={event.readyForCompletionAt}
+            />
+          )}
+
+          {execution.bookings.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border bg-muted/20 p-10 text-center">
+              <div className="space-y-1">
+                <h2 className="text-base font-bold text-foreground">
+                  {tBkg('emptyBookingsTitle')}
+                </h2>
+                <p className="max-w-md text-xs text-muted-foreground sm:text-sm">
+                  {tBkg('emptyBookingsBody')}
+                </p>
+              </div>
+              <Button
+                type="button"
+                onClick={() => setActiveTab('sourcing')}
+                className="min-h-11 px-5 font-semibold"
+              >
+                {tBkg('goToSourcingCta')}
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {execution.bookings.map((bk) => (
+                <BookingCard
+                  key={bk.id}
+                  booking={bk}
+                  perspective="company"
+                  showMilestones={true}
+                  showActions={true}
+                />
+              ))}
+            </div>
+          )}
         </div>
       ) : (
         <div className="space-y-6">

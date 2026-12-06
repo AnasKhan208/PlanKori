@@ -1,0 +1,39 @@
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import { getTranslations } from 'next-intl/server';
+import { requireRoleProfile } from '@/features/auth/queries';
+import { BookingDetailView } from '@/features/bookings/components/BookingDetailView';
+import { getVendorBookingDetail } from '@/features/bookings/queries';
+
+interface VendorBookingDetailPageProps {
+  params: Promise<{ id: string }>;
+}
+
+export async function generateMetadata({
+  params,
+}: VendorBookingDetailPageProps): Promise<Metadata> {
+  const { id } = await params;
+  const session = await requireRoleProfile('vendor');
+  const [t, detail] = await Promise.all([
+    getTranslations('bookings.detail'),
+    getVendorBookingDetail(session.userId, id),
+  ]);
+  if (!detail) {
+    return { title: t('metaTitle') };
+  }
+  return { title: `${detail.booking.bookingReference} | PlanKori` };
+}
+
+export default async function VendorBookingDetailPage({
+  params,
+}: VendorBookingDetailPageProps) {
+  const { id } = await params;
+  const session = await requireRoleProfile('vendor');
+  const detail = await getVendorBookingDetail(session.userId, id);
+
+  if (!detail) {
+    notFound();
+  }
+
+  return <BookingDetailView detail={detail} perspective="vendor" />;
+}

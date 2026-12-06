@@ -85,8 +85,8 @@
 | | **Read** | None | **None** (zero access to `bookings` or `rfqs` to prevent vendor-price / margin leaks per `US-HST-05` & `ADR-052`) | **Participant** (`company_id`) | **Participant** (`vendor_id`) | **All** |
 | | **Update** | None | None | **Participant** (`complete` / `cancel` via `S8` RPCs; direct `UPDATE` revoked) | **Participant** (`in_delivery` / `delivered` / `cancel` via `S8` RPCs; direct `UPDATE` revoked) | **All** |
 | | **Delete** | None | None | None | None | None |
-| **`event_tasks`** | **Create/Update/Delete** | None | None (can mark host-assigned tasks or view progress) | **Own** (event's awarded company) | **Scoped** (update own linked booking task status) | **All** |
-| | **Read** | None | **Participant** (where `is_visible_to_host = true`) | **Own** (`company_id`) | **Scoped** (tasks linked to Own `booking_id`) | **All** |
+| **`event_tasks`** | **Create/Update/Delete** | None | **None** (`ADR-056`: direct writes revoked; reads masked progress only via views) | **Own** (awarded company strictly via `upsert_event_task()` / `set_task_status()` / `reorder_event_tasks()` RPCs; zero direct REST writes) | **Scoped** (`set_task_status()` on active linked booking tasks for `todo`/`in_progress`/`blocked`/`done`; cannot cancel/edit details) | **All** |
+| | **Read** | None | **Masked Views Only** (`public.host_event_tasks` visible non-cancelled items & `public.host_event_booking_status`; zero base-table access per `ADR-056`) | **Own** (`company_id`) | **Scoped** (tasks linked to Own `booking_id`) | **All** |
 | **`conversations` & `messages`** | **Create** | None | **Participant** (only in joined conversations) | **Participant** | **Participant** | **Participant** (dispute mediation threads) |
 | | **Read** | None | **Participant** (`conversation_participants`) | **Participant** | **Participant** | **All** (read-only audit & active dispute threads) |
 | | **Update/Delete** | None | None (messages are immutable) | None | None | Update `conversations.is_locked` / `messages.is_redacted` |

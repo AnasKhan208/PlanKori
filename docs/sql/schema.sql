@@ -152,7 +152,8 @@ CREATE TYPE public.milestone_status AS ENUM (
   'approved_for_release',
   'released',
   'disputed',
-  'refunded'
+  'refunded',
+  'cancelled'
 );
 
 CREATE TYPE public.dispute_status AS ENUM (
@@ -381,6 +382,7 @@ CREATE TABLE public.events (
   cancellation_reason text,
   cancelled_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
   cancelled_at timestamptz,
+  ready_for_completion_at timestamptz,
   completed_at timestamptz,
   deleted_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -552,6 +554,7 @@ CREATE TABLE public.bookings (
   commission_rate_pct numeric(5, 2) NOT NULL CHECK (commission_rate_pct >= 0 AND commission_rate_pct <= 100),
   delivery_address text NOT NULL,
   special_instructions text,
+  delivery_note text CHECK (delivery_note IS NULL OR char_length(delivery_note) <= 1000),
   status public.booking_status NOT NULL DEFAULT 'pending_advance',
   confirmed_at timestamptz,
   delivered_at timestamptz,
@@ -574,8 +577,8 @@ CREATE TABLE public.event_tasks (
   company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
   booking_id uuid REFERENCES public.bookings(id) ON DELETE SET NULL,
   assigned_to_profile_id uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
-  title text NOT NULL,
-  description text,
+  title text NOT NULL CHECK (char_length(btrim(title)) BETWEEN 3 AND 150),
+  description text CHECK (description IS NULL OR char_length(description) <= 1000),
   due_at timestamptz,
   status public.task_status NOT NULL DEFAULT 'todo',
   is_visible_to_host boolean NOT NULL DEFAULT true,
@@ -876,6 +879,8 @@ CREATE INDEX idx_bookings_service_date
   ON public.bookings (vendor_id, service_date, service_end_date)
   WHERE status IN ('confirmed', 'in_delivery', 'delivered');
 CREATE INDEX idx_event_tasks_event ON public.event_tasks (event_id, display_order);
+CREATE INDEX idx_event_tasks_company ON public.event_tasks (company_id, event_id, display_order);
+CREATE INDEX idx_event_tasks_booking ON public.event_tasks (booking_id) WHERE booking_id IS NOT NULL;
 
 CREATE INDEX idx_messages_convo_time ON public.messages (conversation_id, created_at DESC);
 CREATE INDEX idx_notifications_unread ON public.notifications (recipient_id, is_read, created_at DESC);
@@ -1290,7 +1295,7 @@ GRANT SELECT ON public.public_vendor_availability TO anon, authenticated, servic
 
 -- 6.11 Company-to-Vendor RFQs, Quotations, Negotiation & Bookings (S7, ADR-051..ADR-055)
 -- Full definitions maintained in supabase/migrations/0007_s07_rfqs_quotations_bookings.sql:
---   View: public.company_awarded_events (security_barrier owner-rights view)
+--   View: public.company_awarded_events (security_barrier owner-rights view; S8 adds ready_for_completion_at, completed_at)
 --   Deferred FKs: fk_vendor_avail_booking, fk_escrow_milestones_booking
 --   public.calculate_line_items_total(p_line_items jsonb) RETURNS numeric(12, 2)
 --   public._validate_and_redact_quotation_payload(...)
@@ -1303,6 +1308,22 @@ GRANT SELECT ON public.public_vendor_availability TO anon, authenticated, servic
 --   public.withdraw_quotation(p_quotation_id uuid, p_note text) RETURNS public.quotation_status
 --   public.get_quotation_commission_rate(p_quotation_id uuid) RETURNS numeric(5, 2)
 --   public.accept_quotation(p_quotation_id uuid) RETURNS jsonb
+
+-- 6.12 Booking Lifecycle, Date Locking, Checklist & Sign-Off (S8, ADR-056..ADR-060)
+-- Full definitions maintained in supabase/migrations/0008_s08_tasks_lifecycle.sql:
+--   Views: public.host_event_tasks, public.host_event_booking_status (security_barrier owner-rights views)
+--   D5 Fixed Guard Triggers (SECURITY INVOKER): protect_profile/company/vendor_sensitive_columns
+--   public.confirm_booking(p_booking_id uuid) RETURNS public.booking_status (service_role ONLY)
+--   public.release_booking_dates(p_booking_id uuid) RETURNS int (service_role ONLY)
+--   public.start_delivery(p_booking_id uuid) RETURNS public.booking_status
+--   public.mark_delivered(p_booking_id uuid, p_note text) RETURNS public.booking_status
+--   public.confirm_booking_completed(p_booking_id uuid) RETURNS public.booking_status
+--   public.cancel_booking(p_booking_id uuid, p_reason text) RETURNS public.booking_status
+--   public.mark_event_ready(p_event_id uuid) RETURNS timestamptz
+--   public.confirm_event_completed(p_event_id uuid) RETURNS public.event_status
+--   public.upsert_event_task(...) RETURNS uuid
+--   public.set_task_status(p_task_id uuid, p_status public.task_status, p_note text) RETURNS public.task_status
+--   public.reorder_event_tasks(p_event_id uuid, p_task_ids uuid[]) RETURNS int
 
 -- ============================================================================
 -- 7. IDEMPOTENT CATALOG SEED DATA (Plans + Bangladeshi Event & Vendor Categories)

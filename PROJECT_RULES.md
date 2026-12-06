@@ -86,7 +86,7 @@
 
 - **Docs Sync Rule:** If a requirement, schema column, enum, state transition, or API contract must change during implementation, update the corresponding `/docs/*.md` + `/docs/sql/*.sql` files **in the same commit/PR** and append an ADR entry in `docs/15-GLOSSARY-AND-DECISIONS.md`.
 - **Secrets Rule:** Never commit `.env`, `.env.local`, sandbox merchant passwords, `SEED_USER_PASSWORD`, or real user PII. Never print secrets, tokens, or passwords in terminal output or logs. Only commit `.env.example` with placeholder keys.
-- **Testing Rule:** Every slice must include Vitest unit tests (Zod/business math/state helpers), SQL/RLS verification (when DB changes), Playwright E2E golden-path + negative security specs (`pnpm test:e2e` on `chromium-desktop` and `mobile-chrome`), and passing `pnpm typecheck` + `pnpm lint`. Never weaken or disable rate limiters for tests; reuse cached `tests/e2e/.auth/` storage states (`< 30m` old).
+- **Testing Rule:** Every slice must include Vitest unit tests (Zod/business math/state helpers), SQL/RLS verification (when DB changes), Playwright E2E golden-path + negative security specs (`pnpm test:e2e` on `chromium-desktop` and `mobile-chrome`), and passing `pnpm typecheck` + `pnpm lint`. Never weaken or disable rate limiters for tests; reuse cached `tests/e2e/.auth/` storage states (`< 30m` old). Every SQL verify script in `docs/sql/tests/` must satisfy all `CHECK` constraints, `NOT NULL` columns, `UNIQUE`/partial unique indexes, FKs, and triggers across migrations `0001` through the latest slice, clean up by fixed markers both before and after execution (including on error/failure), and be mentally dry-run against the latest migrations before delivery.
 
 ---
 

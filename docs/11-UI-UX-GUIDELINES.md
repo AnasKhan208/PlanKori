@@ -46,7 +46,7 @@
 | | `/company/events` | List of Company's awarded/active events (`company_awarded_events`) |
 | | `/company/events/[id]` | Awarded Event Workspace: Host milestones, Vendor directory picker & RFQs, Bookings summary, Execution Checklist (S8) |
 | | `/company/rfqs` & `/company/rfqs/[id]` | Sent RFQs table & itemized quotation counter-offer / acceptance detail |
-| | `/company/bookings` | Confirmed vendor bookings & company→vendor milestone funding |
+| | `/company/bookings` & `/company/bookings/[id]` | Vendor bookings list (tabs/filters), lifecycle status, delivery confirmation, pending-advance cancel, linked tasks |
 | | `/company/analytics` | Bid conversion funnel, revenue & vendor spend breakdown (`Basic`/`Premium`) |
 | **`vendor`** | `/vendor/dashboard` | Verification banner, incoming RFQs, upcoming 30d bookings, quota meter |
 | | `/vendor/profile` | Business profile, primary category, service areas |

@@ -1,8 +1,10 @@
 import type {
   BidStatus,
+  BookingStatus,
   EventStatus,
   QuotationStatus,
   RfqStatus,
+  TaskStatus,
 } from '@/lib/supabase/database.types';
 
 /**
@@ -270,4 +272,177 @@ export function canCompanyAcceptQuotation(
     return false;
   }
   return !isQuotationDerivedExpired(quotationStatus, validUntilIso, now);
+}
+
+// ============================================================================
+// Slice S8: Booking Lifecycle, Task Permissions, Progress & Completion Sign-Off
+// ============================================================================
+
+export type BookingActorRole = 'company' | 'vendor' | 'system';
+
+export const BOOKING_STATE_TRANSITIONS: Readonly<
+  Record<BookingStatus, readonly BookingStatus[]>
+> = {
+  pending_advance: ['confirmed', 'cancelled'],
+  confirmed: ['in_delivery', 'cancelled', 'disputed'],
+  in_delivery: ['delivered', 'disputed'],
+  delivered: ['completed', 'disputed'],
+  disputed: ['confirmed', 'completed', 'cancelled'],
+  completed: [],
+  cancelled: [],
+};
+
+export function canTransitionBookingStatus(
+  from: BookingStatus,
+  to: BookingStatus
+): boolean {
+  return BOOKING_STATE_TRANSITIONS[from].includes(to);
+}
+
+export function canActorTransitionBooking(
+  from: BookingStatus,
+  to: BookingStatus,
+  actor: BookingActorRole
+): boolean {
+  if (!canTransitionBookingStatus(from, to)) {
+    return false;
+  }
+  if (from === 'pending_advance' && to === 'confirmed') {
+    return actor === 'system';
+  }
+  if (from === 'pending_advance' && to === 'cancelled') {
+    return actor === 'company' || actor === 'vendor';
+  }
+  if (from === 'confirmed' && to === 'in_delivery') {
+    return actor === 'vendor';
+  }
+  if (from === 'confirmed' && to === 'cancelled') {
+    // S8 only permits pending_advance cancellation; confirmed+ requires S11 refunds
+    return false;
+  }
+  if (from === 'in_delivery' && to === 'delivered') {
+    return actor === 'vendor';
+  }
+  if (from === 'delivered' && to === 'completed') {
+    return actor === 'company';
+  }
+  return false;
+}
+
+export function canCancelBookingInS8(status: BookingStatus): boolean {
+  return status === 'pending_advance';
+}
+
+export const COMPANY_ALLOWED_TASK_STATUSES: readonly TaskStatus[] = [
+  'todo',
+  'in_progress',
+  'blocked',
+  'done',
+  'cancelled',
+];
+
+export const VENDOR_ALLOWED_TASK_STATUSES: readonly TaskStatus[] = [
+  'todo',
+  'in_progress',
+  'blocked',
+  'done',
+];
+
+export function canRoleSetTaskStatus(
+  role: 'company' | 'vendor' | 'host',
+  currentStatus: TaskStatus,
+  nextStatus: TaskStatus,
+  hasLinkedOwnBooking: boolean
+): boolean {
+  if (role === 'company') {
+    return COMPANY_ALLOWED_TASK_STATUSES.includes(nextStatus);
+  }
+  if (role === 'vendor') {
+    if (!hasLinkedOwnBooking || currentStatus === 'cancelled') {
+      return false;
+    }
+    return VENDOR_ALLOWED_TASK_STATUSES.includes(nextStatus);
+  }
+  return false;
+}
+
+export interface TaskProgressSummary {
+  totalCount: number;
+  doneCount: number;
+  percentage: number;
+}
+
+/**
+ * Computes checklist completion progress excluding `cancelled` tasks (and optionally
+ * internal tasks when `hostVisibleOnly` is true).
+ */
+export function calculateTaskProgress(
+  tasks: ReadonlyArray<{ status: TaskStatus; isVisibleToHost?: boolean }>,
+  options?: { hostVisibleOnly?: boolean }
+): TaskProgressSummary {
+  const hostOnly = options?.hostVisibleOnly ?? false;
+  const activeTasks = tasks.filter((t) => {
+    if (t.status === 'cancelled') {
+      return false;
+    }
+    if (hostOnly && t.isVisibleToHost === false) {
+      return false;
+    }
+    return true;
+  });
+
+  const totalCount = activeTasks.length;
+  if (totalCount === 0) {
+    return { totalCount: 0, doneCount: 0, percentage: 0 };
+  }
+
+  const doneCount = activeTasks.filter((t) => t.status === 'done').length;
+  const percentage = Math.round((doneCount / totalCount) * 100);
+  return { totalCount, doneCount, percentage };
+}
+
+export interface EventCompletionReadiness {
+  isEventInProgress: boolean;
+  hasEventDatePassed: boolean;
+  allBookingsClosed: boolean;
+  openBookingsCount: number;
+  isReadyMarked: boolean;
+  canCompanyMarkReady: boolean;
+  canHostConfirmCompleted: boolean;
+}
+
+export function evaluateEventCompletionReadiness(params: {
+  eventStatus: EventStatus;
+  hasEventDatePassed: boolean;
+  bookingStatuses: readonly BookingStatus[];
+  readyForCompletionAt: string | null;
+}): EventCompletionReadiness {
+  const isEventInProgress = params.eventStatus === 'in_progress';
+  const openBookingsCount = params.bookingStatuses.filter(
+    (s) => s !== 'completed' && s !== 'cancelled'
+  ).length;
+  const allBookingsClosed = openBookingsCount === 0;
+  const isReadyMarked = params.readyForCompletionAt !== null;
+
+  const canCompanyMarkReady =
+    isEventInProgress &&
+    params.hasEventDatePassed &&
+    allBookingsClosed &&
+    !isReadyMarked;
+
+  const canHostConfirmCompleted =
+    isEventInProgress &&
+    params.hasEventDatePassed &&
+    allBookingsClosed &&
+    isReadyMarked;
+
+  return {
+    isEventInProgress,
+    hasEventDatePassed: params.hasEventDatePassed,
+    allBookingsClosed,
+    openBookingsCount,
+    isReadyMarked,
+    canCompanyMarkReady,
+    canHostConfirmCompleted,
+  };
 }

@@ -119,10 +119,24 @@ export default async function HostDashboardPage() {
                 : t('kpiCountdownNone')}
             </CardTitle>
           </CardHeader>
-          <CardContent className="truncate pt-0 text-xs text-muted-foreground">
-            {data.upcomingEvent
-              ? `${data.upcomingEvent.title} · ${formatDhakaDate(data.upcomingEvent.eventDate, locale)}`
-              : t('kpiCountdownNoneHint')}
+          <CardContent className="space-y-1 pt-0 text-xs text-muted-foreground">
+            <p className="truncate">
+              {data.upcomingEvent
+                ? `${data.upcomingEvent.title} · ${formatDhakaDate(data.upcomingEvent.eventDate, locale)}`
+                : t('kpiCountdownNoneHint')}
+            </p>
+            {data.upcomingEvent?.checklistProgress && (
+              <p
+                data-testid="host-dashboard-upcoming-progress"
+                className="font-mono font-semibold text-primary"
+              >
+                {t('upcomingProgressLine', {
+                  pct: fmtNum(data.upcomingEvent.checklistProgress.percentage),
+                  done: fmtNum(data.upcomingEvent.checklistProgress.doneCount),
+                  total: fmtNum(data.upcomingEvent.checklistProgress.totalCount),
+                })}
+              </p>
+            )}
           </CardContent>
         </Card>
 
@@ -288,12 +302,19 @@ export default async function HostDashboardPage() {
                       </div>
                     </div>
 
-                    <div className="shrink-0 text-left sm:text-right">
+                    <div className="shrink-0 space-y-1 text-left sm:text-right">
                       <CurrencyDisplay
                         minAmount={evt.budgetMin}
                         maxAmount={evt.budgetMax}
                         className="text-sm font-bold text-foreground"
                       />
+                      {evt.checklistProgress && (
+                        <p className="font-mono text-xs font-semibold text-primary">
+                          {t('recentEventProgressBadge', {
+                            pct: fmtNum(evt.checklistProgress.percentage),
+                          })}
+                        </p>
+                      )}
                     </div>
                   </div>
                 </Link>

@@ -45,7 +45,7 @@ export function NegotiationTimeline({
           className="font-mono text-xs"
         >
           {t('roundIndicator', {
-            current: fmtNum(revisionNumber),
+            rev: fmtNum(revisionNumber),
             max: fmtNum(MAX_QUOTATION_REVISIONS),
           })}
         </Badge>

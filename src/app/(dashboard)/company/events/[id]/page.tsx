@@ -3,6 +3,8 @@ import { notFound } from 'next/navigation';
 import { ArrowLeftIcon } from 'lucide-react';
 import { getTranslations } from 'next-intl/server';
 import { requireRoleProfile } from '@/features/auth/queries';
+import { getCompanyBiddingContext } from '@/features/bidding/queries';
+import { getCompanyEventExecutionData } from '@/features/bookings/queries';
 import { CompanyEventWorkspaceTabs } from '@/features/rfq/components/CompanyEventWorkspaceTabs';
 import { getCompanyAwardedEventDetail } from '@/features/rfq/queries';
 import { Link } from '@/i18n/navigation';
@@ -35,16 +37,34 @@ export default async function CompanyAwardedEventDetailPage({
 }: CompanyAwardedEventDetailPageProps) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const session = await requireRoleProfile('company');
-  const [t, detail] = await Promise.all([
+  const [t, detail, compContext] = await Promise.all([
     getTranslations('rfq.eventWorkspace'),
     getCompanyAwardedEventDetail(session.userId, id),
+    getCompanyBiddingContext(session.userId),
   ]);
 
-  if (!detail) {
+  if (!detail || !compContext) {
     notFound();
   }
 
-  const initialTab = sp.tab === 'overview' ? 'overview' : 'sourcing';
+  const execution = await getCompanyEventExecutionData({
+    userId: session.userId,
+    companyId: compContext.companyId,
+    eventId: detail.event.id,
+    eventStatus: detail.event.status,
+    eventDate: detail.event.eventDate,
+    eventEndDate: detail.event.eventEndDate,
+    readyForCompletionAt: detail.event.readyForCompletionAt,
+  });
+
+  const initialTab =
+    sp.tab === 'overview'
+      ? 'overview'
+      : sp.tab === 'checklist'
+        ? 'checklist'
+        : sp.tab === 'bookings'
+          ? 'bookings'
+          : 'sourcing';
 
   return (
     <div className="space-y-6">
@@ -61,7 +81,11 @@ export default async function CompanyAwardedEventDetailPage({
         </Link>
       </div>
 
-      <CompanyEventWorkspaceTabs detail={detail} initialTab={initialTab} />
+      <CompanyEventWorkspaceTabs
+        detail={detail}
+        execution={execution}
+        initialTab={initialTab}
+      />
     </div>
   );
 }

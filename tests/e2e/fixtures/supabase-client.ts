@@ -1,6 +1,9 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { loadSeedEnv } from '../../../scripts/seed/env';
-import type { Database } from '../../../src/lib/supabase/database.types';
+import type {
+  Database,
+  TaskStatus,
+} from '../../../src/lib/supabase/database.types';
 
 export interface PublicSupabaseTestConfig {
   supabaseUrl: string;
@@ -271,5 +274,114 @@ export async function acceptQuotationViaCompanyClient(
 ) {
   return client.rpc('accept_quotation', {
     p_quotation_id: quotationId,
+  });
+}
+
+export async function startDeliveryViaVendorClient(
+  client: SupabaseClient<Database>,
+  bookingId: string
+) {
+  return client.rpc('start_delivery', {
+    p_booking_id: bookingId,
+  });
+}
+
+export async function markDeliveredViaVendorClient(
+  client: SupabaseClient<Database>,
+  bookingId: string,
+  note?: string | null
+) {
+  return client.rpc('mark_delivered', {
+    p_booking_id: bookingId,
+    p_note: note ?? null,
+  });
+}
+
+export async function confirmBookingCompletedViaCompanyClient(
+  client: SupabaseClient<Database>,
+  bookingId: string
+) {
+  return client.rpc('confirm_booking_completed', {
+    p_booking_id: bookingId,
+  });
+}
+
+export async function cancelBookingViaClient(
+  client: SupabaseClient<Database>,
+  bookingId: string,
+  reason: string
+) {
+  return client.rpc('cancel_booking', {
+    p_booking_id: bookingId,
+    p_reason: reason,
+  });
+}
+
+export async function upsertEventTaskViaCompanyClient(
+  client: SupabaseClient<Database>,
+  params: {
+    eventId: string;
+    taskId?: string | null;
+    title: string;
+    description?: string | null;
+    dueAt?: string | null;
+    bookingId?: string | null;
+    assignedToProfileId?: string | null;
+    isVisibleToHost?: boolean;
+    status?: TaskStatus;
+  }
+) {
+  return client.rpc('upsert_event_task', {
+    p_event_id: params.eventId,
+    p_task_id: params.taskId ?? null,
+    p_title: params.title,
+    p_description: params.description ?? null,
+    p_due_at: params.dueAt ?? null,
+    p_booking_id: params.bookingId ?? null,
+    p_assigned_to_profile_id: params.assignedToProfileId ?? null,
+    p_is_visible_to_host: params.isVisibleToHost ?? true,
+    p_status: params.status ?? 'todo',
+  });
+}
+
+export async function setTaskStatusViaClient(
+  client: SupabaseClient<Database>,
+  taskId: string,
+  status: TaskStatus,
+  note?: string | null
+) {
+  return client.rpc('set_task_status', {
+    p_task_id: taskId,
+    p_status: status,
+    p_note: note ?? null,
+  });
+}
+
+export async function reorderEventTasksViaCompanyClient(
+  client: SupabaseClient<Database>,
+  eventId: string,
+  taskIds: string[]
+) {
+  return client.rpc('reorder_event_tasks', {
+    p_event_id: eventId,
+    p_task_ids: taskIds,
+  });
+}
+
+export async function markEventReadyViaCompanyClient(
+  client: SupabaseClient<Database>,
+  eventId: string
+) {
+  return client.rpc('mark_event_ready', {
+    p_event_id: eventId,
+  });
+}
+
+export async function confirmEventCompletedViaHostClient(
+  client: SupabaseClient<Database>,
+  eventId: string
+) {
+  return client.rpc('confirm_event_completed', {
+    p_event_id: eventId,
   });
 }

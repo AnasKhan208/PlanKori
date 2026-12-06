@@ -639,3 +639,57 @@ export function isValidQuotationValidUntil(
   const nowMs = now.getTime();
   return ms > nowMs && ms <= nowMs + QUOTATION_MAX_VALIDITY_DAYS * DAY_MS;
 }
+
+/**
+ * Returns true when `today_dhaka >= service_date - 1 day` (D3 delivery start window).
+ */
+export function canVendorStartDeliveryInDhaka(
+  serviceDate: string,
+  now: Date = new Date()
+): boolean {
+  if (!isValidIsoDateString(serviceDate)) {
+    return false;
+  }
+  const today = getTodayInDhaka(now);
+  const windowStart = addDaysToDhakaDate(serviceDate, -1);
+  return today >= windowStart;
+}
+
+/**
+ * Returns true when `COALESCE(event_end_date, event_date) <= today_dhaka` (D6).
+ */
+export function hasEventDatePassedInDhaka(
+  eventDate: string,
+  eventEndDate?: string | null,
+  now: Date = new Date()
+): boolean {
+  if (!isValidIsoDateString(eventDate)) {
+    return false;
+  }
+  const effectiveEnd =
+    eventEndDate && isValidIsoDateString(eventEndDate) && eventEndDate >= eventDate
+      ? eventEndDate
+      : eventDate;
+  return effectiveEnd <= getTodayInDhaka(now);
+}
+
+/**
+ * Expands `service_date .. COALESCE(service_end_date, service_date)` into sorted
+ * `YYYY-MM-DD` strings for multi-day booking availability locking (D4).
+ */
+export function expandBookingServiceDates(
+  serviceDate: string,
+  serviceEndDate?: string | null
+): string[] {
+  if (!isValidIsoDateString(serviceDate)) {
+    throw new Error(`Invalid booking service_date: ${serviceDate}`);
+  }
+  const end =
+    serviceEndDate && isValidIsoDateString(serviceEndDate)
+      ? serviceEndDate
+      : serviceDate;
+  if (end < serviceDate) {
+    throw new Error('service_end_date cannot be earlier than service_date');
+  }
+  return expandDateRange(serviceDate, end, AVAILABILITY_MAX_BULK_DATES);
+}

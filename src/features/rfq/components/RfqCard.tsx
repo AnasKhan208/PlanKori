@@ -69,7 +69,7 @@ export function RfqCard({ rfq, perspective, href }: RfqCardProps) {
               {rfq.quotation && (
                 <Badge variant="secondary" className="font-mono text-[11px]">
                   {t('roundShort', {
-                    current: fmtNum(rfq.quotation.revisionNumber),
+                    rev: fmtNum(rfq.quotation.revisionNumber),
                     max: fmtNum(MAX_QUOTATION_REVISIONS),
                   })}
                 </Badge>

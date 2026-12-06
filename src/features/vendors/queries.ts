@@ -70,6 +70,8 @@ export interface VendorAvailabilityItem {
   availableDate: string;
   status: AvailabilityStatus;
   note: string | null;
+  bookingId?: string | null;
+  bookingReference?: string | null;
 }
 
 export interface PublicVendorAvailabilityItem {
@@ -360,16 +362,35 @@ export async function getVendorOwnAvailability(
 
   const { data } = await supabase
     .from('vendor_availability')
-    .select('available_date, status, note')
+    .select('available_date, status, note, booking_id')
     .eq('vendor_id', vendorId)
     .gte('available_date', from)
     .lte('available_date', to)
     .order('available_date', { ascending: true });
 
-  return (data ?? []).map((row) => ({
+  const rows = data ?? [];
+  const bookingIds = Array.from(
+    new Set(rows.map((r) => r.booking_id).filter((id): id is string => Boolean(id)))
+  );
+  const bookingRefById = new Map<string, string>();
+  if (bookingIds.length > 0) {
+    const { data: bookingRows } = await supabase
+      .from('bookings')
+      .select('id, booking_reference')
+      .in('id', bookingIds);
+    for (const bk of bookingRows ?? []) {
+      bookingRefById.set(bk.id, bk.booking_reference);
+    }
+  }
+
+  return rows.map((row) => ({
     availableDate: row.available_date,
     status: row.status,
     note: row.note,
+    bookingId: row.booking_id,
+    bookingReference: row.booking_id
+      ? (bookingRefById.get(row.booking_id) ?? null)
+      : null,
   }));
 }
 

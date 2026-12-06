@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { useRouter } from '@/i18n/navigation';
+import { Link, useRouter } from '@/i18n/navigation';
 import { AlertTriangleIcon, LockIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
@@ -178,6 +178,15 @@ export function VendorAvailabilityManager({
                       )}
                       <span>{tCal(`statuses.${entry.status}`)}</span>
                     </span>
+                    {entry.status === 'booked' && entry.bookingId && (
+                      <Link
+                        href={`/vendor/bookings/${entry.bookingId}`}
+                        data-testid={`booked-date-link-${entry.availableDate}`}
+                        className="inline-flex min-h-8 items-center rounded-md border border-sky-600/35 bg-sky-50 px-2.5 py-0.5 font-mono text-xs font-semibold text-sky-900 hover:bg-sky-100"
+                      >
+                        {entry.bookingReference ?? t('viewBookingLink')}
+                      </Link>
+                    )}
                   </div>
                   {entry.note && (
                     <span className="text-xs text-muted-foreground">

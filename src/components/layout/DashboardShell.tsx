@@ -96,7 +96,7 @@ const SIDEBAR_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
     { key: 'bids', href: '/company/bids', icon: GavelIcon },
     { key: 'companyEvents', href: '/company/events', icon: FolderKanbanIcon },
     { key: 'rfqs', href: '/company/rfqs', icon: FileSpreadsheetIcon },
-    { key: 'bookings', icon: ClipboardListIcon, comingSoon: true },
+    { key: 'bookings', href: '/company/bookings', icon: ClipboardListIcon },
     { key: 'messages', icon: MessageSquareIcon, comingSoon: true },
     { key: 'analytics', icon: BarChart3Icon, comingSoon: true },
   ],
@@ -107,7 +107,7 @@ const SIDEBAR_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
     { key: 'services', href: '/vendor/services', icon: PackageIcon },
     { key: 'calendar', href: '/vendor/availability', icon: CalendarDaysIcon },
     { key: 'rfqs', href: '/vendor/rfqs', icon: FileSpreadsheetIcon },
-    { key: 'bookings', icon: ClipboardListIcon, comingSoon: true },
+    { key: 'bookings', href: '/vendor/bookings', icon: ClipboardListIcon },
     { key: 'messages', icon: MessageSquareIcon, comingSoon: true },
     { key: 'analytics', icon: BarChart3Icon, comingSoon: true },
   ],
@@ -138,8 +138,8 @@ const MOBILE_PRIMARY_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
   vendor: [
     { key: 'home', href: '/vendor/dashboard', icon: HomeIcon },
     { key: 'rfqs', href: '/vendor/rfqs', icon: FileSpreadsheetIcon },
-    { key: 'services', href: '/vendor/services', icon: PackageIcon },
     { key: 'calendar', href: '/vendor/availability', icon: CalendarDaysIcon },
+    { key: 'bookings', href: '/vendor/bookings', icon: ClipboardListIcon },
   ],
   admin: [
     { key: 'home', href: '/admin/dashboard', icon: HomeIcon },
@@ -209,6 +209,18 @@ export function DashboardShell({ session, children }: DashboardShellProps) {
     if (
       item.href === '/vendor/rfqs' &&
       pathname.startsWith('/vendor/rfqs/')
+    ) {
+      return true;
+    }
+    if (
+      item.href === '/company/bookings' &&
+      pathname.startsWith('/company/bookings/')
+    ) {
+      return true;
+    }
+    if (
+      item.href === '/vendor/bookings' &&
+      pathname.startsWith('/vendor/bookings/')
     ) {
       return true;
     }

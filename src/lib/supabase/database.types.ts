@@ -69,7 +69,8 @@ export type MilestoneStatus =
   | 'approved_for_release'
   | 'released'
   | 'disputed'
-  | 'refunded';
+  | 'refunded'
+  | 'cancelled';
 
 export type PricingUnit =
   | 'per_event'
@@ -112,8 +113,15 @@ export type BookingStatus =
   | 'cancelled'
   | 'disputed';
 
+export type TaskStatus =
+  | 'todo'
+  | 'in_progress'
+  | 'blocked'
+  | 'done'
+  | 'cancelled';
+
 /**
- * Hand-maintained Supabase Database type covering Slices S1–S7 objects.
+ * Hand-maintained Supabase Database type covering Slices S1–S8 objects.
  * Can be regenerated via `supabase gen types typescript --project-id <ref>` against hosted DB.
  */
 export type Database = {
@@ -762,6 +770,7 @@ export type Database = {
           cancellation_reason: string | null;
           cancelled_by: string | null;
           cancelled_at: string | null;
+          ready_for_completion_at: string | null;
           completed_at: string | null;
           deleted_at: string | null;
           created_at: string;
@@ -792,6 +801,7 @@ export type Database = {
           cancellation_reason?: string | null;
           cancelled_by?: string | null;
           cancelled_at?: string | null;
+          ready_for_completion_at?: string | null;
           completed_at?: string | null;
           deleted_at?: string | null;
           created_at?: string;
@@ -822,6 +832,7 @@ export type Database = {
           cancellation_reason?: string | null;
           cancelled_by?: string | null;
           cancelled_at?: string | null;
+          ready_for_completion_at?: string | null;
           completed_at?: string | null;
           deleted_at?: string | null;
           created_at?: string;
@@ -1475,6 +1486,7 @@ export type Database = {
           commission_rate_pct: number;
           delivery_address: string;
           special_instructions: string | null;
+          delivery_note: string | null;
           status: BookingStatus;
           confirmed_at: string | null;
           delivered_at: string | null;
@@ -1500,6 +1512,7 @@ export type Database = {
           commission_rate_pct: number;
           delivery_address: string;
           special_instructions?: string | null;
+          delivery_note?: string | null;
           status?: BookingStatus;
           confirmed_at?: string | null;
           delivered_at?: string | null;
@@ -1525,6 +1538,7 @@ export type Database = {
           commission_rate_pct?: number;
           delivery_address?: string;
           special_instructions?: string | null;
+          delivery_note?: string | null;
           status?: BookingStatus;
           confirmed_at?: string | null;
           delivered_at?: string | null;
@@ -1573,6 +1587,96 @@ export type Database = {
           },
         ];
       };
+      event_tasks: {
+        Row: {
+          id: string;
+          event_id: string;
+          company_id: string;
+          booking_id: string | null;
+          assigned_to_profile_id: string | null;
+          title: string;
+          description: string | null;
+          due_at: string | null;
+          status: TaskStatus;
+          is_visible_to_host: boolean;
+          display_order: number;
+          completed_at: string | null;
+          completed_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          event_id: string;
+          company_id: string;
+          booking_id?: string | null;
+          assigned_to_profile_id?: string | null;
+          title: string;
+          description?: string | null;
+          due_at?: string | null;
+          status?: TaskStatus;
+          is_visible_to_host?: boolean;
+          display_order?: number;
+          completed_at?: string | null;
+          completed_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          event_id?: string;
+          company_id?: string;
+          booking_id?: string | null;
+          assigned_to_profile_id?: string | null;
+          title?: string;
+          description?: string | null;
+          due_at?: string | null;
+          status?: TaskStatus;
+          is_visible_to_host?: boolean;
+          display_order?: number;
+          completed_at?: string | null;
+          completed_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'event_tasks_event_id_fkey';
+            columns: ['event_id'];
+            isOneToOne: false;
+            referencedRelation: 'events';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'event_tasks_company_id_fkey';
+            columns: ['company_id'];
+            isOneToOne: false;
+            referencedRelation: 'companies';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'event_tasks_booking_id_fkey';
+            columns: ['booking_id'];
+            isOneToOne: false;
+            referencedRelation: 'bookings';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'event_tasks_assigned_to_profile_id_fkey';
+            columns: ['assigned_to_profile_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'event_tasks_completed_by_fkey';
+            columns: ['completed_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
     };
     Views: {
       company_awarded_events: {
@@ -1592,6 +1696,8 @@ export type Database = {
           agreed_total_amount: number | null;
           status: EventStatus;
           created_at: string;
+          ready_for_completion_at: string | null;
+          completed_at: string | null;
         };
         Relationships: [
           {
@@ -1728,6 +1834,51 @@ export type Database = {
             columns: ['vendor_id'];
             isOneToOne: false;
             referencedRelation: 'vendors';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      host_event_tasks: {
+        Row: {
+          id: string;
+          event_id: string;
+          title: string;
+          description: string | null;
+          due_at: string | null;
+          status: TaskStatus;
+          display_order: number;
+          completed_at: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'event_tasks_event_id_fkey';
+            columns: ['event_id'];
+            isOneToOne: false;
+            referencedRelation: 'events';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      host_event_booking_status: {
+        Row: {
+          event_id: string;
+          vendor_category_id: string;
+          status: BookingStatus;
+          service_date: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'bookings_event_id_fkey';
+            columns: ['event_id'];
+            isOneToOne: false;
+            referencedRelation: 'events';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'rfqs_category_id_fkey';
+            columns: ['vendor_category_id'];
+            isOneToOne: false;
+            referencedRelation: 'vendor_categories';
             referencedColumns: ['id'];
           },
         ];
@@ -2065,6 +2216,85 @@ export type Database = {
         };
         Returns: Json;
       };
+      confirm_booking: {
+        Args: {
+          p_booking_id: string;
+        };
+        Returns: BookingStatus;
+      };
+      release_booking_dates: {
+        Args: {
+          p_booking_id: string;
+        };
+        Returns: number;
+      };
+      start_delivery: {
+        Args: {
+          p_booking_id: string;
+        };
+        Returns: BookingStatus;
+      };
+      mark_delivered: {
+        Args: {
+          p_booking_id: string;
+          p_note?: string | null;
+        };
+        Returns: BookingStatus;
+      };
+      confirm_booking_completed: {
+        Args: {
+          p_booking_id: string;
+        };
+        Returns: BookingStatus;
+      };
+      cancel_booking: {
+        Args: {
+          p_booking_id: string;
+          p_reason: string;
+        };
+        Returns: BookingStatus;
+      };
+      mark_event_ready: {
+        Args: {
+          p_event_id: string;
+        };
+        Returns: string;
+      };
+      confirm_event_completed: {
+        Args: {
+          p_event_id: string;
+        };
+        Returns: EventStatus;
+      };
+      upsert_event_task: {
+        Args: {
+          p_event_id: string;
+          p_task_id?: string | null;
+          p_title?: string | null;
+          p_description?: string | null;
+          p_due_at?: string | null;
+          p_booking_id?: string | null;
+          p_assigned_to_profile_id?: string | null;
+          p_is_visible_to_host?: boolean;
+          p_status?: TaskStatus;
+        };
+        Returns: string;
+      };
+      set_task_status: {
+        Args: {
+          p_task_id: string;
+          p_status: TaskStatus;
+          p_note?: string | null;
+        };
+        Returns: TaskStatus;
+      };
+      reorder_event_tasks: {
+        Args: {
+          p_event_id: string;
+          p_task_ids: string[];
+        };
+        Returns: number;
+      };
     };
     Enums: {
       user_role: UserRole;
@@ -2084,6 +2314,7 @@ export type Database = {
       rfq_status: RfqStatus;
       quotation_status: QuotationStatus;
       booking_status: BookingStatus;
+      task_status: TaskStatus;
     };
     CompositeTypes: {
       [_ in never]: never;

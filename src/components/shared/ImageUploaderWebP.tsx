@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
+import { useId, useRef, useState, useSyncExternalStore } from 'react';
 import Image from 'next/image';
 import { ImagePlusIcon, Loader2Icon, Trash2Icon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -15,6 +15,8 @@ import type { S2PublicImageBucket } from '@/lib/utils/storage-safety';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
+
+const emptySubscribe = () => () => {};
 
 interface ImageUploaderWebPProps {
   userId: string;
@@ -56,6 +58,11 @@ export function ImageUploaderWebP({
     height: number;
   } | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const isHydrated = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
 
   async function handleFileSelected(
     event: React.ChangeEvent<HTMLInputElement>
@@ -153,7 +160,7 @@ export function ImageUploaderWebP({
         id={inputId}
         type="file"
         accept="image/jpeg,image/png,image/webp"
-        disabled={disabled || isUploading}
+        disabled={disabled || isUploading || !isHydrated}
         onChange={handleFileSelected}
         className="sr-only"
       />
@@ -181,7 +188,7 @@ export function ImageUploaderWebP({
             <Button
               type="button"
               variant="outline"
-              disabled={disabled || isUploading}
+              disabled={disabled || isUploading || !isHydrated}
               onClick={() => fileInputRef.current?.click()}
               className="min-h-11 gap-2 px-3.5 text-xs font-semibold sm:text-sm"
             >
@@ -203,7 +210,7 @@ export function ImageUploaderWebP({
               <Button
                 type="button"
                 variant="ghost"
-                disabled={disabled || isUploading}
+                disabled={disabled || isUploading || !isHydrated}
                 onClick={handleRemove}
                 className="min-h-11 gap-1.5 px-3 text-xs font-medium text-destructive hover:bg-destructive/10 hover:text-destructive sm:text-sm"
               >
@@ -238,7 +245,7 @@ export function ImageUploaderWebP({
             <Button
               type="button"
               variant="outline"
-              disabled={disabled || isUploading}
+              disabled={disabled || isUploading || !isHydrated}
               onClick={() => fileInputRef.current?.click()}
               className="min-h-11 gap-2 px-3.5 text-xs font-semibold sm:text-sm"
             >
@@ -260,7 +267,7 @@ export function ImageUploaderWebP({
               <Button
                 type="button"
                 variant="ghost"
-                disabled={disabled || isUploading}
+                disabled={disabled || isUploading || !isHydrated}
                 onClick={handleRemove}
                 className="min-h-11 gap-1.5 px-3 text-xs font-medium text-destructive hover:bg-destructive/10 hover:text-destructive sm:text-sm"
               >

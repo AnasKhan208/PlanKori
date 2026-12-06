@@ -35,7 +35,7 @@
 | 13 | `rfqs` | Sending Company, Target Vendor, or Admin | **None** (`send_rfq()` RPC only) | **None** (`cancel_rfq()`/`decline_rfq()`/quote RPCs) | **None** (`ADR-051`) |
 | 14 | `quotations` | Parent RFQ Company, Owning Vendor, or Admin | **None** (`submit_quotation()` RPC only) | **None** (`counter_quotation()`/`revise_quotation()`/`withdraw_quotation()`/`accept_quotation()`/`cancel_rfq()` RPCs) | **None** (`ADR-051`) |
 | 15 | `bookings` | Company, Vendor, or Admin (**NO Host access** per `ADR-052`) | **None** (`accept_quotation()` RPC only) | **None** (`S8` lifecycle RPCs / Admin via `service_role`) | **None** (immutable ledger) |
-| 16 | `event_tasks` | Event Company, Host (`is_visible_to_host = true`), Linked Booking Vendor, or Admin | Event Company | Event Company, Linked Vendor (status), or Admin | Event Company or Admin |
+| 16 | `event_tasks` | Event Company, Linked Booking Vendor, or Admin (**NO Host base-table access** per `ADR-056`; Hosts use `host_event_tasks` & `host_event_booking_status`) | **None** (`upsert_event_task()` RPC only) | **None** (`upsert_event_task()` / `set_task_status()` / `reorder_event_tasks()` RPCs only) | **None** (`ADR-056`: soft-cancel via RPC) |
 | 17 | `conversations` | `is_conversation_participant(id)` or Admin | Server Action / Participant | Admin (lock) | None |
 | 18 | `conversation_participants` | `is_conversation_participant(conversation_id)` or Admin | Server Action / Admin | Own (`last_read_at`) | Admin |
 | 19 | `messages` | `is_conversation_participant(conversation_id)` or Admin | Participant (`sender_id = auth.uid()`, thread not locked) | Admin (`is_redacted`) | None (immutable) |
@@ -90,6 +90,10 @@ Instead of paying for Upstash/Redis, `public.check_rate_limit(p_key, p_max_reque
 | Negotiation Counter / Revise (`counterQuotation` / `reviseQuotation`) | `quotation-negotiate:<user_id>` | `30` | `1 hour` (3600s) |
 | RFQ Cancel / Decline / Quote Withdraw (`cancelRfq` / `declineRfq` / `withdrawQuotation`) | `rfq-manage:<user_id>` | `30` | `1 hour` (3600s) |
 | Quotation Accept (`acceptQuotation`) | `quotation-accept:<user_id>` | `10` | `1 hour` (3600s) |
+| Booking Delivery & Lifecycle (`startDelivery` / `markDelivered` / `confirmBookingCompleted` / `cancelBooking`) | `booking-action:<user_id>` | `40` | `1 hour` (3600s) |
+| Checklist Task Save / Status (`upsertEventTask` / `setTaskStatus`) | `task-write:<user_id>` | `60` | `1 hour` (3600s) |
+| Checklist Reorder (`reorderEventTasks`) | `task-reorder:<user_id>` | `40` | `1 hour` (3600s) |
+| Event Completion Sign-Off (`markEventReady` / `confirmEventCompleted`) | `event-complete:<user_id>` | `20` | `1 hour` (3600s) |
 | Chat Message Send | `msg:<user_id>` | `30` | `1 minute` (60s) |
 | File Upload / Signed URL | `upload:<user_id>` | `20` | `1 hour` (3600s) |
 | Payment Session Init | `pay:<user_id>` | `10` | `15 minutes` (900s) |
@@ -123,7 +127,7 @@ Daily cron deletes stale rows in `rate_limit_buckets` where `window_started_at <
 
 | OWASP Category | PlanKori Control |
 | :--- | :--- |
-| **A01 Broken Access Control** | RLS on all 29 tables; Server Actions verify `auth.getUser()`, role, ownership, and `verification_status`; column-protection triggers block privilege escalation. |
+| **A01 Broken Access Control** | RLS on all 29 tables; Server Actions verify `auth.getUser()`, role, ownership, and `verification_status`; `SECURITY INVOKER` column-protection triggers (`current_user IN ('authenticated','anon') AND NOT is_admin()`, `ADR-059`) block direct privilege/counter tampering while allowing trusted `SECURITY DEFINER` RPCs; masked views protect host/company privacy (`ADR-052`, `ADR-055`, `ADR-056`). |
 | **A02 Cryptographic Failures** | HTTPS enforced by Vercel/Supabase; no raw card/MFS PINs ever touch PlanKori (hosted SSLCommerz/bKash); secrets kept in server-only env vars. |
 | **A03 Injection** | Parameterized Supabase/PostgreSQL queries only; Zod schema validation on all inputs; React automatic JSX escaping; zero `dangerouslySetInnerHTML`. |
 | **A04 Insecure Design** | Explicit state machines (`05-BUSINESS-RULES`); pre-award contact redaction; atomic quota consumption RPC (`consume_monthly_quota`). |

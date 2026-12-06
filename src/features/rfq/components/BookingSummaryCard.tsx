@@ -9,9 +9,12 @@ import {
 import { useLocale, useTranslations } from 'next-intl';
 import { BookingStatusBadge } from '@/features/rfq/components/RfqStatusBadge';
 import type { BookingSummaryItem } from '@/features/rfq/queries';
+import { Link } from '@/i18n/navigation';
 import { formatDhakaDate } from '@/lib/utils/date';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
 import { EscrowMilestoneStepper } from '@/components/shared/EscrowMilestoneStepper';
+import { buttonVariants } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import {
   Card,
   CardContent,
@@ -35,6 +38,10 @@ export function BookingSummaryCard({
 }: BookingSummaryCardProps) {
   const locale = useLocale();
   const t = useTranslations('rfq.bookingSummary');
+  const detailHref =
+    perspective === 'company'
+      ? `/company/bookings/${booking.id}`
+      : `/vendor/bookings/${booking.id}`;
 
   return (
     <Card
@@ -100,12 +107,24 @@ export function BookingSummaryCard({
         </div>
 
         <div className="space-y-2 border-t border-border pt-4">
-          <p className="text-xs font-bold tracking-wide text-foreground uppercase">
-            {t('scheduleTitle')}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-bold tracking-wide text-foreground uppercase">
+              {t('scheduleTitle')}
+            </p>
+            <Link
+              href={detailHref}
+              className={cn(
+                buttonVariants({ variant: 'outline', size: 'sm' }),
+                'min-h-11 px-3 text-xs font-semibold'
+              )}
+            >
+              {t('viewBookingDetail')}
+            </Link>
+          </div>
           <EscrowMilestoneStepper
             milestones={booking.milestones}
             perspective={perspective}
+            showCommission={perspective === 'vendor'}
             showDecimals={true}
             showPaymentsNote={true}
           />
