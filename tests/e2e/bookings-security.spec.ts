@@ -292,27 +292,28 @@ test.describe('S8 RLS Security, Guard Triggers & Database Concurrency Tests', ()
     const released = await releaseBookingDatesWithAdmin(winnerId);
     expect(released).toBe(2);
 
-    // Concurrency Test 2: confirm_booking(A) vs vendor set_vendor_availability('available') on d1
+    // Concurrency Test 2: confirm_booking(loserId) (still pending_advance, covers d2) vs vendor set_vendor_availability('available') on d2
+    const loserId = winnerId === setupA.booking.id ? bkgBId : setupA.booking.id;
     const [confRace, vendRace] = await Promise.allSettled([
-      confirmBookingWithAdmin(setupA.booking.id),
+      confirmBookingWithAdmin(loserId),
       vendSession.client.rpc('set_vendor_availability', {
-        p_dates: [d1],
+        p_dates: [d2],
         p_status: 'available',
         p_note: null,
       }),
     ]);
     expect(confRace.status).toBe('fulfilled');
-    // Regardless of which acquired the vendor row lock first, d1 ends up 'booked' or vendor edit failed with DATE_UNAVAILABLE
+    // Regardless of which acquired the vendor row lock first, d2 ends up 'booked'
     const availAfterRace2 = await listVendorAvailabilityWithAdmin(
       setupA.vendor.vendorId
     );
-    const d1After = availAfterRace2.find((r) => r.available_date === d1);
+    const d2After = availAfterRace2.find((r) => r.available_date === d2);
     if (vendRace.status === 'fulfilled' && !vendRace.value.error) {
       // Vendor ran before confirm_booking -> confirm_booking overwrote it to booked!
-      expect(d1After?.status).toBe('booked');
+      expect(d2After?.status).toBe('booked');
     } else {
-      // Confirm ran first -> vendor got DATE_UNAVAILABLE -> d1 remained booked!
-      expect(d1After?.status).toBe('booked');
+      // Confirm ran first -> vendor got DATE_UNAVAILABLE -> d2 remained booked!
+      expect(d2After?.status).toBe('booked');
     }
   });
 

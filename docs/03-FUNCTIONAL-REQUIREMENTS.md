@@ -113,12 +113,12 @@
 
 | ID | Title | Actor(s) | Requirement Specification | Priority |
 | :--- | :--- | :--- | :--- | :---: |
-| `FR-CHAT-001` | Scoped Conversation Creation | System | Conversations are created automatically on key triggers: Host shortlists/awards a bid (`host_company`), Company sends/accepts an RFQ (`company_vendor`), or a Dispute opens (`dispute_mediation`). Users cannot arbitrarily DM uninvolved users. | **Must** |
-| `FR-CHAT-002` | Real-Time Messaging via Supabase Realtime | Host, Company, Vendor, Admin | Active chat window subscribes to `postgres_changes` (`INSERT` on `messages` filtered by `conversation_id`), delivering messages immediately and unsubscribing on page unmount. | **Must** |
-| `FR-CHAT-003` | Chat File & Image Attachments | Participants | Participants can attach images or PDFs (≤ 3 MB) uploaded to private `chat-attachments` bucket and rendered via signed URLs. | **Should** |
-| `FR-CHAT-004` | Pre-Contract Contact Redaction | System | Before `events.status = 'awarded'` (for `host_company`) or before `bookings` creation (for `company_vendor`), server-side message validation strips/masks Bangladesh phone numbers (`01[3-9]...`), emails, and WhatsApp/Facebook links (`is_redacted = true`) with an explanatory system notice. | **Must** |
-| `FR-CHAT-005` | Unread Counts & Read Receipts | Participants | `conversation_participants.last_read_at` updates when opening/viewing a thread to drive unread badge counters in the sidebar/bottom nav. | **Must** |
-| `FR-CHAT-006` | System Event Log Messages | System | Key workflow transitions (e.g., `"Bid accepted"`, `"Advance milestone funded"`, `"Dispute opened"`) append an immutable `is_system_message = true` bubble into the relevant thread. | **Should** |
+| `FR-CHAT-001` | Scoped Conversation Creation | System | Conversations are created automatically by DB triggers: Host shortlists/awards a bid (`host_company`), Company sends an RFQ (`company_vendor`, attaching `booking_id` on accept), or a Dispute opens (`dispute_mediation` in `S12`). Users cannot arbitrarily DM uninvolved users. | **Must** |
+| `FR-CHAT-002` | Real-Time Messaging via Supabase Realtime | Host, Company, Vendor, Admin | Active chat thread (`/messages/[conversationId]`) subscribes to `postgres_changes` (`INSERT` on `messages` filtered by `conversation_id`), delivering messages immediately and unsubscribing on route unmount (`S9` D8). | **Must** |
+| `FR-CHAT-003` | Chat File & Image Attachments | Participants | Participants can attach WebP/JPEG/PNG images (client-compressed to WebP) or PDFs (<= 3 MB) uploaded to private `chat-attachments` bucket and rendered via 300s user-scoped signed URLs. | **Should** |
+| `FR-CHAT-004` | Pre-Contract Contact Redaction | System | Following the stricter `docs/05` escrow-unlock rule (`S9` Decision D4), before `events.status IN ('in_progress', 'completed')` (for `host_company`) or before `bookings.status IN ('confirmed', 'in_delivery', 'delivered', 'completed')` (for `company_vendor`), `send_chat_message()` runs DB contact redaction on `body` and `attachment_name` (`is_redacted = true`) with a pre-unlock banner. | **Must** |
+| `FR-CHAT-005` | Unread Counts & Read Receipts | Participants | `mark_conversation_read()` updates `conversation_participants.last_read_at` and clears unread `chat_message` notifications for that conversation, driving unread badge counters via `my_conversations`. | **Must** |
+| `FR-CHAT-006` | System Event Log Messages | System | Key workflow triggers (e.g., bid shortlisted/accepted/rejected, RFQ created, quotation submitted/countered/revised/accepted, booking delivered/completed/cancelled) append an immutable `is_system_message = true` bubble (`system_key`, `system_params`) into the thread. | **Should** |
 
 ---
 

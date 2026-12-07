@@ -25,6 +25,7 @@ import {
 } from '@/lib/constants/state-transitions';
 import { formatDhakaDate, formatDhakaDateTime } from '@/lib/utils/date';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
+import { OpenChatButton } from '@/features/chat/components/OpenChatButton';
 import { EscrowMilestoneStepper } from '@/components/shared/EscrowMilestoneStepper';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -39,9 +40,13 @@ import { cn } from '@/lib/utils';
 
 interface CompanyBidTrackerCardProps {
   bid: CompanyBidTrackerItem;
+  conversationId?: string;
 }
 
-export function CompanyBidTrackerCard({ bid }: CompanyBidTrackerCardProps) {
+export function CompanyBidTrackerCard({
+  bid,
+  conversationId,
+}: CompanyBidTrackerCardProps) {
   const locale = useLocale();
   const t = useTranslations('bidding.bidsList');
   const [withdrawOpen, setWithdrawOpen] = useState(false);
@@ -191,6 +196,13 @@ export function CompanyBidTrackerCard({ bid }: CompanyBidTrackerCardProps) {
               <BanIcon className="size-4" />
               <span>{t('withdrawButton')}</span>
             </Button>
+          )}
+
+          {conversationId && (
+            <OpenChatButton
+              conversationId={conversationId}
+              testId={`open-chat-btn-${bid.eventId}`}
+            />
           )}
         </CardFooter>
       </Card>

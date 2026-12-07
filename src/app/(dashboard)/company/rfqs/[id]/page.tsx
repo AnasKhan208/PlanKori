@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { requireRoleProfile } from '@/features/auth/queries';
+import { OpenChatButton } from '@/features/chat/components/OpenChatButton';
+import { getConversationIdByRfqId } from '@/features/chat/queries';
 import { BookingSummaryCard } from '@/features/rfq/components/BookingSummaryCard';
 import { CompanyRfqDetailActions } from '@/features/rfq/components/CompanyRfqDetailActions';
 import { NegotiationTimeline } from '@/features/rfq/components/NegotiationTimeline';
@@ -63,10 +65,11 @@ export default async function CompanyRfqDetailPage({
 }: CompanyRfqDetailPageProps) {
   const { id } = await params;
   const session = await requireRoleProfile('company');
-  const [locale, t, data] = await Promise.all([
+  const [locale, t, data, conversationId] = await Promise.all([
     getLocale(),
     getTranslations('rfq.companyDetail'),
     getCompanyRfqDetail(session.userId, id),
+    getConversationIdByRfqId(id),
   ]);
 
   if (!data) {
@@ -93,17 +96,20 @@ export default async function CompanyRfqDetailPage({
           <span>{t('backToRfqs')}</span>
         </Link>
 
-        {event && (
-          <Link
-            href={`/company/events/${event.id}`}
-            className={cn(
-              buttonVariants({ variant: 'outline', size: 'sm' }),
-              'min-h-11 px-3 text-xs font-semibold'
-            )}
-          >
-            {t('openEventWorkspace')}
-          </Link>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {conversationId && <OpenChatButton conversationId={conversationId} />}
+          {event && (
+            <Link
+              href={`/company/events/${event.id}`}
+              className={cn(
+                buttonVariants({ variant: 'outline', size: 'sm' }),
+                'min-h-11 px-3 text-xs font-semibold'
+              )}
+            >
+              {t('openEventWorkspace')}
+            </Link>
+          )}
+        </div>
       </div>
 
       {/* RFQ Facts */}

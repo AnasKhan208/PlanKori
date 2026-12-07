@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   BarChart3Icon,
   BellIcon,
@@ -30,7 +30,11 @@ import {
 import { useLocale, useTranslations } from 'next-intl';
 import type { AuthenticatedSessionData } from '@/features/auth/queries';
 import { LogoutButton } from '@/features/auth/components/LogoutButton';
+import { UnreadBadge } from '@/features/chat/components/UnreadBadge';
+import { NotificationBell } from '@/features/notifications/components/NotificationBell';
+import type { NotificationItemData } from '@/features/notifications/queries';
 import { Link, usePathname } from '@/i18n/navigation';
+import { getRealtimeChannelCount } from '@/lib/supabase/client';
 import type { UserRole } from '@/lib/supabase/database.types';
 import { LocaleSwitcher } from '@/components/layout/LocaleSwitcher';
 import { UserAccountDropdown } from '@/components/layout/UserAccountDropdown';
@@ -83,8 +87,8 @@ const SIDEBAR_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
     { key: 'home', href: '/host/dashboard', icon: HomeIcon },
     { key: 'events', href: '/host/events', icon: CalendarDaysIcon },
     { key: 'postEvent', href: '/host/events/new', icon: CalendarPlusIcon },
-    { key: 'messages', icon: MessageSquareIcon, comingSoon: true },
-    { key: 'notifications', icon: BellIcon, comingSoon: true },
+    { key: 'messages', href: '/messages', icon: MessageSquareIcon },
+    { key: 'notifications', href: '/notifications', icon: BellIcon },
     { key: 'payments', icon: CreditCardIcon, comingSoon: true },
     { key: 'disputes', icon: ShieldAlertIcon, comingSoon: true },
   ],
@@ -97,7 +101,8 @@ const SIDEBAR_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
     { key: 'companyEvents', href: '/company/events', icon: FolderKanbanIcon },
     { key: 'rfqs', href: '/company/rfqs', icon: FileSpreadsheetIcon },
     { key: 'bookings', href: '/company/bookings', icon: ClipboardListIcon },
-    { key: 'messages', icon: MessageSquareIcon, comingSoon: true },
+    { key: 'messages', href: '/messages', icon: MessageSquareIcon },
+    { key: 'notifications', href: '/notifications', icon: BellIcon },
     { key: 'analytics', icon: BarChart3Icon, comingSoon: true },
   ],
   vendor: [
@@ -108,12 +113,15 @@ const SIDEBAR_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
     { key: 'calendar', href: '/vendor/availability', icon: CalendarDaysIcon },
     { key: 'rfqs', href: '/vendor/rfqs', icon: FileSpreadsheetIcon },
     { key: 'bookings', href: '/vendor/bookings', icon: ClipboardListIcon },
-    { key: 'messages', icon: MessageSquareIcon, comingSoon: true },
+    { key: 'messages', href: '/messages', icon: MessageSquareIcon },
+    { key: 'notifications', href: '/notifications', icon: BellIcon },
     { key: 'analytics', icon: BarChart3Icon, comingSoon: true },
   ],
   admin: [
     { key: 'home', href: '/admin/dashboard', icon: HomeIcon },
     { key: 'kycQueue', href: '/admin/verifications', icon: FileCheck2Icon },
+    { key: 'messages', href: '/messages', icon: MessageSquareIcon },
+    { key: 'notifications', href: '/notifications', icon: BellIcon },
     { key: 'disputes', icon: ShieldAlertIcon, comingSoon: true },
     { key: 'users', icon: UsersIcon, comingSoon: true },
     { key: 'moderation', icon: ClipboardListIcon, comingSoon: true },
@@ -127,7 +135,7 @@ const MOBILE_PRIMARY_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
     { key: 'home', href: '/host/dashboard', icon: HomeIcon },
     { key: 'events', href: '/host/events', icon: CalendarDaysIcon },
     { key: 'postEvent', href: '/host/events/new', icon: CalendarPlusIcon },
-    { key: 'messages', icon: MessageSquareIcon, comingSoon: true },
+    { key: 'messages', href: '/messages', icon: MessageSquareIcon },
   ],
   company: [
     { key: 'home', href: '/company/dashboard', icon: HomeIcon },
@@ -156,16 +164,44 @@ const ACCOUNT_ITEMS: NavItemConfig[] = [
 
 interface DashboardShellProps {
   session: AuthenticatedSessionData;
+  initialUnreadNotifications?: number;
+  initialRecentNotifications?: NotificationItemData[];
+  initialUnreadMessages?: number;
   children: React.ReactNode;
 }
 
-export function DashboardShell({ session, children }: DashboardShellProps) {
+export function DashboardShell({
+  session,
+  initialUnreadNotifications = 0,
+  initialRecentNotifications = [],
+  initialUnreadMessages = 0,
+  children,
+}: DashboardShellProps) {
   const pathname = usePathname();
   const locale = useLocale();
   const tCommon = useTranslations('common');
   const tNav = useTranslations('dashboard.nav');
   const tRoles = useTranslations('roles');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+
+  // Test-only Realtime connection hygiene hook (D8: strictly behind NEXT_PUBLIC_E2E=true)
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_E2E !== 'true' || typeof window === 'undefined') {
+      return;
+    }
+    const existingDesc = Object.getOwnPropertyDescriptor(
+      window,
+      '__plankoriRealtimeChannelCount'
+    );
+    if (!existingDesc) {
+      Object.defineProperty(window, '__plankoriRealtimeChannelCount', {
+        configurable: true,
+        get() {
+          return getRealtimeChannelCount();
+        },
+      });
+    }
+  }, []);
 
   const sidebarItems = SIDEBAR_ITEMS_BY_ROLE[session.role];
   const mobilePrimaryItems = MOBILE_PRIMARY_ITEMS_BY_ROLE[session.role];
@@ -224,6 +260,9 @@ export function DashboardShell({ session, children }: DashboardShellProps) {
     ) {
       return true;
     }
+    if (item.href === '/messages' && pathname.startsWith('/messages/')) {
+      return true;
+    }
     return false;
   }
 
@@ -252,6 +291,10 @@ export function DashboardShell({ session, children }: DashboardShellProps) {
       );
     }
 
+    const showMsgBadge = item.key === 'messages' && initialUnreadMessages > 0;
+    const showNotifBadge =
+      item.key === 'notifications' && initialUnreadNotifications > 0;
+
     return (
       <Link
         key={item.key}
@@ -259,14 +302,28 @@ export function DashboardShell({ session, children }: DashboardShellProps) {
         onClick={onNavigate}
         aria-current={isActive ? 'page' : undefined}
         className={cn(
-          'flex min-h-11 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
+          'flex min-h-11 items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
           isActive
             ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
             : 'text-sidebar-foreground hover:bg-muted/70'
         )}
       >
-        <Icon className="size-4 shrink-0" />
-        <span className="truncate">{tNav(item.key)}</span>
+        <span className="flex min-w-0 items-center gap-2.5">
+          <Icon className="size-4 shrink-0" />
+          <span className="truncate">{tNav(item.key)}</span>
+        </span>
+        {showMsgBadge && (
+          <UnreadBadge
+            count={initialUnreadMessages}
+            testId="sidebar-messages-unread-badge"
+          />
+        )}
+        {showNotifBadge && (
+          <UnreadBadge
+            count={initialUnreadNotifications}
+            testId="sidebar-notifications-unread-badge"
+          />
+        )}
       </Link>
     );
   }
@@ -359,6 +416,10 @@ export function DashboardShell({ session, children }: DashboardShellProps) {
           </div>
 
           <div className="flex items-center gap-2">
+            <NotificationBell
+              initialUnreadCount={initialUnreadNotifications}
+              initialRecent={initialRecentNotifications}
+            />
             <LocaleSwitcher isAuthenticated={true} />
             <UserAccountDropdown
               fullName={session.fullName}
@@ -407,7 +468,7 @@ export function DashboardShell({ session, children }: DashboardShellProps) {
                   href={item.href}
                   aria-current={isActive ? 'page' : undefined}
                   className={cn(
-                    'flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[11px] font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
+                    'relative flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[11px] font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
                     isActive
                       ? 'bg-primary/10 font-semibold text-primary'
                       : 'text-muted-foreground hover:text-foreground'
@@ -415,6 +476,13 @@ export function DashboardShell({ session, children }: DashboardShellProps) {
                 >
                   <Icon className="size-4 shrink-0" />
                   <span className="max-w-full truncate">{tNav(item.key)}</span>
+                  {item.key === 'messages' && initialUnreadMessages > 0 && (
+                    <UnreadBadge
+                      count={initialUnreadMessages}
+                      testId="mobile-messages-unread-badge"
+                      className="absolute top-0.5 right-2 h-4 min-w-4 px-1 text-[10px]"
+                    />
+                  )}
                 </Link>
               );
             })}
@@ -423,14 +491,23 @@ export function DashboardShell({ session, children }: DashboardShellProps) {
             <Sheet open={mobileMoreOpen} onOpenChange={setMobileMoreOpen}>
               <SheetTrigger
                 className={cn(
-                  'flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[11px] font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
-                  pathname.startsWith('/settings')
+                  'relative flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[11px] font-medium transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
+                  pathname.startsWith('/settings') ||
+                    pathname.startsWith('/messages') ||
+                    pathname.startsWith('/notifications')
                     ? 'bg-primary/10 font-semibold text-primary'
                     : 'text-muted-foreground hover:text-foreground'
                 )}
               >
                 <MoreHorizontalIcon className="size-4 shrink-0" />
                 <span className="max-w-full truncate">{tCommon('more')}</span>
+                {session.role !== 'host' && initialUnreadMessages > 0 && (
+                  <UnreadBadge
+                    count={initialUnreadMessages}
+                    testId="mobile-more-messages-unread-badge"
+                    className="absolute top-0.5 right-2 h-4 min-w-4 px-1 text-[10px]"
+                  />
+                )}
               </SheetTrigger>
 
               <SheetContent

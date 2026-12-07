@@ -13,6 +13,7 @@ import {
   getCompanyBidsList,
   type CompanyBidStatusFilter,
 } from '@/features/bidding/queries';
+import { getCompanyEventConversationMap } from '@/features/chat/queries';
 import { Link } from '@/i18n/navigation';
 import { toBengaliDigits } from '@/lib/utils/currency';
 import { buttonVariants } from '@/components/ui/button';
@@ -87,6 +88,10 @@ export default async function CompanyBidsPage({
         },
       };
 
+  const conversationIdByEventId = await getCompanyEventConversationMap(
+    result.items.map((bid) => bid.eventId)
+  );
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -117,6 +122,7 @@ export default async function CompanyBidsPage({
       >
         {BID_STATUS_TABS.map((tab) => {
           const isActive = result.statusFilter === tab;
+
           return (
             <Link
               key={tab}
@@ -175,7 +181,11 @@ export default async function CompanyBidsPage({
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {result.items.map((bid) => (
-            <CompanyBidTrackerCard key={bid.id} bid={bid} />
+            <CompanyBidTrackerCard
+              key={bid.id}
+              bid={bid}
+              conversationId={conversationIdByEventId[bid.eventId]}
+            />
           ))}
         </div>
       )}

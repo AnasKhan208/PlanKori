@@ -183,15 +183,23 @@ CREATE TYPE public.conversation_type AS ENUM (
 
 CREATE TYPE public.notification_type AS ENUM (
   'event_invited',
+  'invitation_declined',
   'bid_received',
+  'bid_withdrawn',
   'bid_shortlisted',
   'bid_accepted',
   'bid_rejected',
+  'event_cancelled',
+  'event_completed',
   'rfq_received',
+  'rfq_updated',
   'quotation_received',
   'quotation_updated',
+  'booking_created',
   'booking_confirmed',
   'booking_delivered',
+  'booking_completed',
+  'booking_cancelled',
   'milestone_funded',
   'milestone_release_requested',
   'milestone_released',
@@ -762,19 +770,25 @@ CREATE TABLE public.disputes (
   CONSTRAINT chk_dispute_different_parties CHECK (raised_by <> against_profile_id)
 );
 
--- 3.13 Chat & Notifications
+-- 3.13 Chat & Notifications (Updated in S9 per D1-D6, ADR-061..ADR-065)
 CREATE TABLE public.conversations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   type public.conversation_type NOT NULL,
   event_id uuid REFERENCES public.events(id) ON DELETE CASCADE,
+  company_id uuid REFERENCES public.companies(id) ON DELETE CASCADE,
   rfq_id uuid REFERENCES public.rfqs(id) ON DELETE CASCADE,
   booking_id uuid REFERENCES public.bookings(id) ON DELETE CASCADE,
-  dispute_id uuid REFERENCES public.disputes(id) ON DELETE CASCADE,
+  dispute_id uuid, -- Plain nullable uuid until S12 adds FK to disputes
   title text,
   last_message_at timestamptz,
   is_locked boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT chk_conversations_type_refs CHECK (
+    (type = 'host_company' AND event_id IS NOT NULL AND company_id IS NOT NULL AND rfq_id IS NULL AND booking_id IS NULL AND dispute_id IS NULL)
+    OR (type = 'company_vendor' AND rfq_id IS NOT NULL AND dispute_id IS NULL)
+    OR (type = 'dispute_mediation' AND dispute_id IS NOT NULL)
+  )
 );
 
 CREATE TABLE public.conversation_participants (
@@ -794,7 +808,15 @@ CREATE TABLE public.messages (
   attachment_name text,
   is_system_message boolean NOT NULL DEFAULT false,
   is_redacted boolean NOT NULL DEFAULT false,
-  created_at timestamptz NOT NULL DEFAULT now()
+  system_key text,
+  system_params jsonb,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT chk_messages_body_or_attachment CHECK (
+    (is_system_message = true AND char_length(body) BETWEEN 1 AND 2000)
+    OR (is_system_message = false AND (char_length(btrim(body)) BETWEEN 1 AND 2000 OR (attachment_path IS NOT NULL AND char_length(body) <= 2000)))
+  ),
+  CONSTRAINT chk_messages_attachment_name_len CHECK (attachment_name IS NULL OR char_length(attachment_name) <= 120),
+  CONSTRAINT chk_messages_system_sender CHECK (NOT is_system_message OR sender_id IS NULL)
 );
 
 CREATE TABLE public.notifications (
@@ -803,13 +825,23 @@ CREATE TABLE public.notifications (
   type public.notification_type NOT NULL,
   title text NOT NULL,
   body text NOT NULL,
+  params jsonb NOT NULL DEFAULT '{}'::jsonb,
   action_url text,
   entity_type text,
   entity_id uuid,
   is_read boolean NOT NULL DEFAULT false,
   read_at timestamptz,
+  email_required boolean NOT NULL DEFAULT false,
   email_sent boolean NOT NULL DEFAULT false,
-  created_at timestamptz NOT NULL DEFAULT now()
+  email_attempts int NOT NULL DEFAULT 0 CHECK (email_attempts >= 0),
+  email_last_error text,
+  emailed_at timestamptz,
+  email_claimed_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT chk_notifications_action_url CHECK (
+    action_url IS NULL
+    OR (action_url ~ '^/([^/]|$)' AND action_url !~ '[\r\n\\]' AND action_url !~* '://')
+  )
 );
 
 -- 3.14 Audit Logs & Zero-Cost Rate Limiting
@@ -882,8 +914,22 @@ CREATE INDEX idx_event_tasks_event ON public.event_tasks (event_id, display_orde
 CREATE INDEX idx_event_tasks_company ON public.event_tasks (company_id, event_id, display_order);
 CREATE INDEX idx_event_tasks_booking ON public.event_tasks (booking_id) WHERE booking_id IS NOT NULL;
 
+CREATE UNIQUE INDEX idx_conversations_host_company_unique
+  ON public.conversations (event_id, company_id) WHERE type = 'host_company';
+CREATE UNIQUE INDEX idx_conversations_company_vendor_unique
+  ON public.conversations (rfq_id) WHERE type = 'company_vendor';
+CREATE UNIQUE INDEX idx_conversations_dispute_unique
+  ON public.conversations (dispute_id) WHERE type = 'dispute_mediation';
+CREATE INDEX idx_conversations_last_msg ON public.conversations (last_message_at DESC NULLS LAST, created_at DESC);
+CREATE INDEX idx_conversations_booking ON public.conversations (booking_id) WHERE booking_id IS NOT NULL;
+CREATE INDEX idx_conversation_participants_profile ON public.conversation_participants (profile_id, conversation_id);
 CREATE INDEX idx_messages_convo_time ON public.messages (conversation_id, created_at DESC);
 CREATE INDEX idx_notifications_unread ON public.notifications (recipient_id, is_read, created_at DESC);
+CREATE INDEX idx_notifications_email_pending
+  ON public.notifications (created_at ASC) WHERE email_required = true AND email_sent = false AND email_attempts < 3;
+CREATE INDEX idx_notifications_emailed_at
+  ON public.notifications (emailed_at) WHERE email_sent = true AND emailed_at IS NOT NULL;
+CREATE INDEX idx_notifications_dedupe ON public.notifications (recipient_id, type, entity_id, created_at DESC);
 CREATE UNIQUE INDEX idx_escrow_milestones_host_to_company_unique
   ON public.escrow_milestones (bid_id, sequence_order)
   WHERE track = 'host_to_company';
@@ -1324,6 +1370,15 @@ GRANT SELECT ON public.public_vendor_availability TO anon, authenticated, servic
 --   public.upsert_event_task(...) RETURNS uuid
 --   public.set_task_status(p_task_id uuid, p_status public.task_status, p_note text) RETURNS public.task_status
 --   public.reorder_event_tasks(p_event_id uuid, p_task_ids uuid[]) RETURNS int
+
+-- 6.13 Context-Scoped Chat, System Messages, Notifications & Email Queue (S9, ADR-061..ADR-065)
+-- Full definitions maintained in supabase/migrations/0009_s09_chat_notifications.sql:
+--   View: public.my_conversations (security_barrier owner-rights view hiding PII & pre-award host names)
+--   Internal helpers (service_role ONLY): notification_requires_email, conversation_contacts_unlocked,
+--     ensure_host_company_conversation, ensure_company_vendor_conversation, append_system_message,
+--     create_notification, claim_pending_email_notifications, mark_notification_emailed, backfill_s09_conversations
+--   Client RPCs (authenticated): is_conversation_participant, send_chat_message, mark_conversation_read, mark_notifications_read
+--   AFTER INSERT/UPDATE Triggers on: event_invitations, bids, events, rfqs, quotations, bookings, companies, vendors
 
 -- ============================================================================
 -- 7. IDEMPOTENT CATALOG SEED DATA (Plans + Bangladeshi Event & Vendor Categories)

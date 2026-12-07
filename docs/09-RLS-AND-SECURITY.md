@@ -36,10 +36,10 @@
 | 14 | `quotations` | Parent RFQ Company, Owning Vendor, or Admin | **None** (`submit_quotation()` RPC only) | **None** (`counter_quotation()`/`revise_quotation()`/`withdraw_quotation()`/`accept_quotation()`/`cancel_rfq()` RPCs) | **None** (`ADR-051`) |
 | 15 | `bookings` | Company, Vendor, or Admin (**NO Host access** per `ADR-052`) | **None** (`accept_quotation()` RPC only) | **None** (`S8` lifecycle RPCs / Admin via `service_role`) | **None** (immutable ledger) |
 | 16 | `event_tasks` | Event Company, Linked Booking Vendor, or Admin (**NO Host base-table access** per `ADR-056`; Hosts use `host_event_tasks` & `host_event_booking_status`) | **None** (`upsert_event_task()` RPC only) | **None** (`upsert_event_task()` / `set_task_status()` / `reorder_event_tasks()` RPCs only) | **None** (`ADR-056`: soft-cancel via RPC) |
-| 17 | `conversations` | `is_conversation_participant(id)` or Admin | Server Action / Participant | Admin (lock) | None |
-| 18 | `conversation_participants` | `is_conversation_participant(conversation_id)` or Admin | Server Action / Admin | Own (`last_read_at`) | Admin |
-| 19 | `messages` | `is_conversation_participant(conversation_id)` or Admin | Participant (`sender_id = auth.uid()`, thread not locked) | Admin (`is_redacted`) | None (immutable) |
-| 20 | `notifications` | Own (`recipient_id = auth.uid()`) or Admin | Server Action / Admin | Own (`is_read`, `read_at`) or Admin | Own or Admin |
+| 17 | `conversations` | `is_conversation_participant(id)` or Admin (**masked `my_conversations` view for UI**) | **None** (DB Triggers / internal `ensure_*` RPCs only) | **None** (DB Triggers only) | **None** (`ADR-061`) |
+| 18 | `conversation_participants` | `is_conversation_participant(conversation_id)` or Admin | **None** (DB Triggers / internal `ensure_*` RPCs only) | **None** (`mark_conversation_read()` RPC updates own `last_read_at`) | **None** (`ADR-061`) |
+| 19 | `messages` | `is_conversation_participant(conversation_id)` or Admin (**Realtime enabled**) | **None** (`send_chat_message()` RPC & system triggers only) | **None** (immutable) | **None** (`ADR-061`) |
+| 20 | `notifications` | Own (`recipient_id = auth.uid()`) or Admin (**column-scoped**: omits `email_attempts`, `email_last_error`, `emailed_at`, `email_claimed_at`) | **None** (DB Triggers / internal `create_notification()` only) | **None** (`mark_notifications_read()` / `mark_conversation_read()` / service-role email RPCs only) | **None** (`ADR-061`) |
 | 21 | `subscription_plans` | Public (`is_active = true`) or Admin | Admin only | Admin only | Admin only |
 | 22 | `subscriptions` | Own (`subscriber_id = auth.uid()`) or Admin | Server Action / Admin | Server Action / Admin | Admin only |
 | 23 | `subscription_usage` | Own (`subscriber_id = auth.uid()`) or Admin | RPC / Admin | RPC / Admin | Admin only |
@@ -60,7 +60,7 @@
 | `portfolio-media` | Yes | Public (`anon` + `authenticated`) | Authenticated Company/Vendor (`current_user_role() IN ('company','vendor')`) into `{auth.uid()}/...` (no upsert) | Owner (`foldername[1] = auth.uid()`) or Admin |
 | `event-attachments` | No | Host (`foldername[1] = auth.uid()`), Admin, or Verified Company (`foldername[2]` in `company_open_events` or `company_awarded_events`) via user-scoped 60s signed URL | Host into `{auth.uid()}/...` | Host (`foldername[1] = auth.uid()`) or Admin |
 | `verification-docs` | No | **STRICT:** Uploader (`foldername[1] = auth.uid()`) or `is_admin()` only | Company/Vendor into `{auth.uid()}/...` (no upsert) | **Admin only** (no owner delete — `ADR-028`) |
-| `chat-attachments` | No | Conversation participants (`is_conversation_participant(foldername[1]::uuid)`) or Admin | Conversation participants into `{conversation_id}/{auth.uid()}/...` | Admin only |
+| `chat-attachments` | No | Conversation participants (`is_conversation_participant(foldername[1]::uuid)`) or Admin (300s signed URL) | Participants into `{conversation_id}/{auth.uid()}/...` while `is_locked = false` (3 MB, WebP/JPEG/PNG/PDF) | Admin only |
 | `dispute-evidence` | No | Dispute parties (via signed URL / dispute lookup) or Admin | Dispute participant into `{dispute_id}/{auth.uid()}/...` | Admin only |
 
 ---
@@ -94,8 +94,9 @@ Instead of paying for Upstash/Redis, `public.check_rate_limit(p_key, p_max_reque
 | Checklist Task Save / Status (`upsertEventTask` / `setTaskStatus`) | `task-write:<user_id>` | `60` | `1 hour` (3600s) |
 | Checklist Reorder (`reorderEventTasks`) | `task-reorder:<user_id>` | `40` | `1 hour` (3600s) |
 | Event Completion Sign-Off (`markEventReady` / `confirmEventCompleted`) | `event-complete:<user_id>` | `20` | `1 hour` (3600s) |
-| Chat Message Send | `msg:<user_id>` | `30` | `1 minute` (60s) |
-| File Upload / Signed URL | `upload:<user_id>` | `20` | `1 hour` (3600s) |
+| Chat Message Send (DB + Action) | `msg:<user_id>` (DB) & `msg-action:<user_id>` (Action) | `30` | `1 minute` (60s) |
+| Chat Mark-Read (`markConversationRead` / `markNotificationsRead`) | `mark-read:<user_id>` | `120` | `1 hour` (3600s) |
+| File Upload / Signed URL (`sendChatMessage` w/ attachment, `getChatAttachmentUrl`, uploads) | `upload:<user_id>` | `20` | `1 hour` (3600s) |
 | Payment Session Init | `pay:<user_id>` | `10` | `15 minutes` (900s) |
 
 Daily cron deletes stale rows in `rate_limit_buckets` where `window_started_at < now() - interval '24 hours'`.

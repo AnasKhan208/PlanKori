@@ -542,40 +542,20 @@ CREATE POLICY "disputes_update" ON public.disputes
     public.is_admin() OR raised_by = auth.uid() OR against_profile_id = auth.uid()
   );
 
--- 4.17 Chat (Conversations, Participants, Messages) & Notifications
+-- 4.17 Chat (Conversations, Participants, Messages) & Notifications (S9, ADR-061)
+-- Zero client INSERT / UPDATE / DELETE privileges or policies; all writes use SECURITY DEFINER RPCs/triggers.
+-- SELECT on notifications is column-scoped (omits email_attempts, email_last_error, emailed_at, email_claimed_at).
 CREATE POLICY "conversations_select" ON public.conversations
   FOR SELECT USING (public.is_admin() OR public.is_conversation_participant(id));
-CREATE POLICY "conversations_insert_auth" ON public.conversations
-  FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
-CREATE POLICY "conversations_update_admin" ON public.conversations
-  FOR UPDATE USING (public.is_admin());
 
 CREATE POLICY "conversation_participants_select" ON public.conversation_participants
   FOR SELECT USING (public.is_admin() OR public.is_conversation_participant(conversation_id));
-CREATE POLICY "conversation_participants_insert" ON public.conversation_participants
-  FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
-CREATE POLICY "conversation_participants_update_own" ON public.conversation_participants
-  FOR UPDATE USING (profile_id = auth.uid() OR public.is_admin());
 
 CREATE POLICY "messages_select" ON public.messages
   FOR SELECT USING (public.is_admin() OR public.is_conversation_participant(conversation_id));
-CREATE POLICY "messages_insert" ON public.messages
-  FOR INSERT WITH CHECK (
-    sender_id = auth.uid()
-    AND public.is_conversation_participant(conversation_id)
-    AND EXISTS (SELECT 1 FROM public.conversations c WHERE c.id = conversation_id AND c.is_locked = false)
-  );
-CREATE POLICY "messages_update_admin" ON public.messages
-  FOR UPDATE USING (public.is_admin());
 
 CREATE POLICY "notifications_select_own" ON public.notifications
   FOR SELECT USING (recipient_id = auth.uid() OR public.is_admin());
-CREATE POLICY "notifications_update_own" ON public.notifications
-  FOR UPDATE USING (recipient_id = auth.uid() OR public.is_admin());
-CREATE POLICY "notifications_delete_own" ON public.notifications
-  FOR DELETE USING (recipient_id = auth.uid() OR public.is_admin());
-CREATE POLICY "notifications_insert_auth" ON public.notifications
-  FOR INSERT WITH CHECK (auth.uid() IS NOT NULL);
 
 -- 4.18 Audit Logs & Rate Limit Buckets
 CREATE POLICY "audit_logs_select_admin" ON public.audit_logs
@@ -678,13 +658,16 @@ CREATE POLICY "storage_verification_docs_delete_admin" ON storage.objects
     AND public.is_admin()
   );
 
--- Strictly Private: chat-attachments (folder[1] = conversation_id, folder[2] = sender_id)
+-- Strictly Private: chat-attachments (3 MB, WebP/JPEG/PNG/PDF; folder[1] = conversation_id, folder[2] = sender_id)
 CREATE POLICY "storage_chat_attachments_read" ON storage.objects
   FOR SELECT USING (
     bucket_id = 'chat-attachments'
     AND (
       public.is_admin()
-      OR public.is_conversation_participant(((storage.foldername(name))[1])::uuid)
+      OR (
+        (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        AND public.is_conversation_participant(((storage.foldername(name))[1])::uuid)
+      )
     )
   );
 
@@ -692,7 +675,19 @@ CREATE POLICY "storage_chat_attachments_write" ON storage.objects
   FOR INSERT WITH CHECK (
     bucket_id = 'chat-attachments'
     AND (storage.foldername(name))[2] = auth.uid()::text
+    AND (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
     AND public.is_conversation_participant(((storage.foldername(name))[1])::uuid)
+    AND EXISTS (
+      SELECT 1 FROM public.conversations c
+      WHERE c.id = ((storage.foldername(name))[1])::uuid
+        AND c.is_locked = false
+    )
+  );
+
+CREATE POLICY "storage_chat_attachments_delete_admin" ON storage.objects
+  FOR DELETE USING (
+    bucket_id = 'chat-attachments'
+    AND public.is_admin()
   );
 
 -- Strictly Private: dispute-evidence (folder[1] = dispute_id, folder[2] = uploader_id)

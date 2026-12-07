@@ -20,6 +20,7 @@ import type {
   UserRole,
 } from '@/lib/supabase/database.types';
 import { createServerSupabase } from '@/lib/supabase/server';
+import { scheduleEmailDispatch } from '@/lib/email/dispatcher';
 import {
   actionError,
   actionSuccess,
@@ -650,6 +651,7 @@ export async function awardEventToBid(
 
     const payload = data as Record<string, unknown>;
     revalidateBiddingPaths(parsed.data.eventId);
+    scheduleEmailDispatch();
 
     return actionSuccess({
       eventId: parsed.data.eventId,

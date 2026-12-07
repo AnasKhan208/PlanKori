@@ -147,16 +147,16 @@ flowchart TD
 ---
 
 ### Slice 9 (`S9`): Context-Scoped Realtime Chat & Notifications
-- **1. Goal:** Enable real-time contextual messaging (`host_company`, `company_vendor`) with pre-award contact redaction, plus in-app notifications and critical Resend emails.
-- **2. Scope:** Auto-created conversations on shortlist/award/RFQ, `/messages` inbox & `/messages/[conversationId]` Realtime view (with strict unmount cleanup), private `chat-attachments`, regex contact redaction, `notifications` bell + Resend email helper.
-- **3. Database Changes:** `0009_s09_chat_notifications.sql` — `conversation_type`, `notification_type`, `conversations`, `conversation_participants`, `messages`, `notifications`.
-- **4. Pages / Routes:** `/messages`, `/messages/[conversationId]`, `/notifications`, header `NotificationBell`.
-- **5. Server Logic:** `sendChatMessage`, `markConversationRead`, `markNotificationsRead`, `sendTransactionalEmail()` (Resend wrapper with daily quota guard).
-- **6. RLS & Storage Changes:** Enable RLS on `conversations`, `conversation_participants`, `messages`, `notifications`; create `chat-attachments` private bucket & policies.
-- **7. Acceptance Criteria:** Realtime messages appear without page refresh; channel unsubscribes on route leave; BD phones/emails redacted in pre-award threads; non-participants get 0 rows.
-- **8. Test Checklist:** Unit test BD phone/email sanitizer; RLS test for conversation participant isolation; 2-browser Realtime delivery test.
+- **1. Goal:** Enable real-time contextual messaging (`host_company`, `company_vendor`) with advance-funded contact unlock redaction, plus trigger-driven in-app notifications and critical Resend REST emails.
+- **2. Scope:** Trigger-created conversations on shortlist/award/RFQ with masked `my_conversations` view, `/messages` inbox & `/messages/[conversationId]` Realtime view (with strict unmount cleanup), private `chat-attachments` (3 MB, 300s signed URLs), regex contact redaction until `in_progress`/`confirmed`+, `NotificationBell` (visibility polling), `/notifications` center, critical email dispatcher (`after()` + `/api/internal/dispatch-emails`).
+- **3. Database Changes:** `0009_s09_chat_notifications.sql` — `conversation_type`, 27-value `notification_type`, `conversations` (`company_id`, partial unique indexes), `conversation_participants`, `messages`, `notifications` (`params`, email queue columns), `my_conversations` view, `SECURITY DEFINER` RPCs + AFTER triggers.
+- **4. Pages / Routes:** `/messages`, `/messages/[conversationId]`, `/notifications`, header `NotificationBell`, `"Open chat"` CTAs on bid/event/RFQ/booking screens, `/api/notifications/unread-count`, `POST /api/internal/dispatch-emails`.
+- **5. Server Logic:** `sendChatMessage`, `loadOlderMessagesAction`, `getChatAttachmentUrl`, `markConversationRead`, `markNotificationsRead`, `dispatchPendingEmails` / `scheduleEmailDispatch` (Resend REST `fetch` with `EMAIL_DAILY_CAP=60` in `Asia/Dhaka` and `EMAIL_DRY_RUN`).
+- **6. RLS & Storage Changes:** `SELECT`-only RLS/privileges on all 4 tables (column-scoped on `notifications`, zero client DML), `public.messages` in `supabase_realtime`, private `chat-attachments` bucket & policies (`3 MB`, WebP/JPEG/PNG/PDF).
+- **7. Acceptance Criteria:** Realtime messages appear without page refresh; channel unsubscribes on route leave (`__plankoriRealtimeChannelCount = 0`); BD phones/emails/links redacted until `in_progress`/`confirmed`+; non-participants get 0 rows; client DML denied.
+- **8. Test Checklist:** Unit test sanitizer, attachment validation, schemas, EN/BN parity & email dispatcher; SQL verify script (`s9-verify.sql`); Playwright E2E for chat, Realtime, redaction, notifications, RLS isolation, and concurrency.
 - **9. Dependencies:** `S5`, `S8`.
-- **10. Definition of Done:** Contextual chat and Resend notifications work reliably across Host↔Company and Company↔Vendor workflows.
+- **10. Definition of Done:** Contextual chat, trigger-driven notifications, and Resend REST critical emails verified end-to-end across Host↔Company and Company↔Vendor workflows.
 
 ---
 

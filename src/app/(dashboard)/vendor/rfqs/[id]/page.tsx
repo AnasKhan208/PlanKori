@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { requireRoleProfile } from '@/features/auth/queries';
+import { OpenChatButton } from '@/features/chat/components/OpenChatButton';
+import { getConversationIdByRfqId } from '@/features/chat/queries';
 import { BookingSummaryCard } from '@/features/rfq/components/BookingSummaryCard';
 import { NegotiationTimeline } from '@/features/rfq/components/NegotiationTimeline';
 import { QuotationBuilder } from '@/features/rfq/components/QuotationBuilder';
@@ -73,10 +75,11 @@ export default async function VendorRfqDetailPage({
 }: VendorRfqDetailPageProps) {
   const { id } = await params;
   const session = await requireRoleProfile('vendor');
-  const [locale, t, data] = await Promise.all([
+  const [locale, t, data, conversationId] = await Promise.all([
     getLocale(),
     getTranslations('rfq.vendorDetail'),
     getVendorRfqDetail(session.userId, id),
+    getConversationIdByRfqId(id),
   ]);
 
   if (!data) {
@@ -104,7 +107,7 @@ export default async function VendorRfqDetailPage({
 
   return (
     <div className="space-y-6">
-      <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           href="/vendor/rfqs"
           className={cn(
@@ -115,6 +118,7 @@ export default async function VendorRfqDetailPage({
           <ArrowLeftIcon className="size-4" />
           <span>{t('backToInbox')}</span>
         </Link>
+        {conversationId && <OpenChatButton conversationId={conversationId} />}
       </div>
 
       <VendorQuotationQuotaSection quota={quota} />

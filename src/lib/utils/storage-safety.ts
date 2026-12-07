@@ -3,6 +3,7 @@ export const PORTFOLIO_MAX_BYTES = 2_097_152; // 2 MB
 export const VERIFICATION_DOC_MAX_BYTES = 5_242_880; // 5 MB
 export const EVENT_ATTACHMENT_MAX_BYTES = 5_242_880; // 5 MB
 export const EVENT_ATTACHMENT_MAX_COUNT = 5;
+export const CHAT_ATTACHMENT_MAX_BYTES = 3_145_728; // 3 MB
 
 export const S2_PUBLIC_IMAGE_BUCKETS = ['avatars', 'portfolio-media'] as const;
 export type S2PublicImageBucket = (typeof S2_PUBLIC_IMAGE_BUCKETS)[number];
@@ -40,6 +41,15 @@ export const EVENT_ATTACHMENT_ALLOWED_MIME_TYPES = [
 ] as const;
 export type AllowedEventAttachmentMimeType =
   (typeof EVENT_ATTACHMENT_ALLOWED_MIME_TYPES)[number];
+
+export const CHAT_ATTACHMENT_ALLOWED_MIME_TYPES = [
+  'image/webp',
+  'image/jpeg',
+  'image/png',
+  'application/pdf',
+] as const;
+export type AllowedChatAttachmentMimeType =
+  (typeof CHAT_ATTACHMENT_ALLOWED_MIME_TYPES)[number];
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -422,5 +432,116 @@ export function validatePortfolioImageMetadata(meta: {
     valid: true,
     sizeBytes: numericSize,
     mimeType: meta.mimeType as AllowedImageMimeType,
+  };
+}
+
+/**
+ * Validates that a chat attachment object path is strictly
+ * `{conversationId}/{senderId}/{safeFileName}` with zero traversal or encoding tricks (D5/D10).
+ */
+export function parseChatAttachmentPath(
+  filePath: string
+): {
+  conversationId: string;
+  senderId: string;
+  fileName: string;
+  normalizedPath: string;
+} | null {
+  if (!filePath || typeof filePath !== 'string') {
+    return null;
+  }
+
+  const trimmed = filePath.trim();
+  if (
+    !trimmed ||
+    trimmed !== filePath ||
+    trimmed.startsWith('/') ||
+    trimmed.endsWith('/') ||
+    trimmed.includes('\\') ||
+    trimmed.includes('%') ||
+    /[\x00-\x1f\x7f]/.test(trimmed)
+  ) {
+    return null;
+  }
+
+  const segments = trimmed.split('/');
+  if (segments.length !== 3) {
+    return null;
+  }
+
+  const [conversationId, senderId, fileName] = segments;
+  if (!conversationId || !senderId || !fileName) {
+    return null;
+  }
+
+  if (
+    !UUID_REGEX.test(conversationId) ||
+    !UUID_REGEX.test(senderId) ||
+    !isSafeSingleFileName(fileName)
+  ) {
+    return null;
+  }
+
+  const lowerConvo = conversationId.toLowerCase();
+  const lowerSender = senderId.toLowerCase();
+  return {
+    conversationId: lowerConvo,
+    senderId: lowerSender,
+    fileName,
+    normalizedPath: `${lowerConvo}/${lowerSender}/${fileName}`,
+  };
+}
+
+export function isOwnedChatAttachmentPath(
+  filePath: string,
+  conversationId: string,
+  userId: string
+): boolean {
+  if (!UUID_REGEX.test(conversationId) || !UUID_REGEX.test(userId)) {
+    return false;
+  }
+  const parsed = parseChatAttachmentPath(filePath);
+  if (!parsed) {
+    return false;
+  }
+  return (
+    parsed.conversationId === conversationId.toLowerCase() &&
+    parsed.senderId === userId.toLowerCase()
+  );
+}
+
+export function validateChatAttachmentMetadata(meta: {
+  sizeBytes: unknown;
+  mimeType: unknown;
+}): {
+  valid: boolean;
+  reason?: 'INVALID_SIZE' | 'FILE_TOO_LARGE' | 'INVALID_MIME_TYPE';
+  sizeBytes?: number;
+  mimeType?: AllowedChatAttachmentMimeType;
+} {
+  const numericSize =
+    typeof meta.sizeBytes === 'number' ? meta.sizeBytes : Number.NaN;
+
+  if (!Number.isInteger(numericSize) || numericSize <= 0) {
+    return { valid: false, reason: 'INVALID_SIZE' };
+  }
+
+  if (numericSize > CHAT_ATTACHMENT_MAX_BYTES) {
+    return { valid: false, reason: 'FILE_TOO_LARGE' };
+  }
+
+  if (
+    typeof meta.mimeType !== 'string' ||
+    !(CHAT_ATTACHMENT_ALLOWED_MIME_TYPES as readonly string[]).includes(
+      meta.mimeType
+    )
+  ) {
+    return { valid: false, reason: 'INVALID_MIME_TYPE' };
+  }
+
+  return {
+    valid: true,
+    sizeBytes: numericSize,
+    mimeType: meta.mimeType as AllowedChatAttachmentMimeType,
   };
 }

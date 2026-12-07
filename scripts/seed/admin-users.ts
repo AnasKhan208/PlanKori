@@ -9,10 +9,13 @@ import type {
   AvailabilityStatus,
   BidStatus,
   BookingStatus,
+  ConversationType,
   Database,
   DocumentType,
   EventStatus,
+  Json,
   MilestoneStatus,
+  NotificationType,
   PricingUnit,
   TaskStatus,
   UserRole,
@@ -24,6 +27,7 @@ export const PLANKORI_TEST_EMAIL_SUFFIX = '@plankori.test';
 
 const S2_BUCKETS = ['avatars', 'portfolio-media', 'verification-docs'] as const;
 const EVENT_ATTACHMENTS_BUCKET = 'event-attachments';
+const CHAT_ATTACHMENTS_BUCKET = 'chat-attachments';
 
 export function assertPlankoriTestEmail(rawEmail: string): string {
   const normalized = rawEmail.trim().toLowerCase();
@@ -220,6 +224,82 @@ export async function deletePlankoriTestUsers(
   }
   const bookingIds = Array.from(bookingIdSet);
 
+  // Collect conversation IDs & remove S9 chat-attachments / messages / conversations / notifications
+  const convoIdSet = new Set<string>();
+  const { data: cpRows } = await admin
+    .from('conversation_participants')
+    .select('conversation_id')
+    .in('profile_id', userIds);
+  for (const r of cpRows ?? []) convoIdSet.add(r.conversation_id);
+
+  if (companyIds.length > 0) {
+    const { data: rows } = await admin
+      .from('conversations')
+      .select('id')
+      .in('company_id', companyIds);
+    for (const r of rows ?? []) convoIdSet.add(r.id);
+  }
+  if (hostEventIds.length > 0) {
+    const { data: rows } = await admin
+      .from('conversations')
+      .select('id')
+      .in('event_id', hostEventIds);
+    for (const r of rows ?? []) convoIdSet.add(r.id);
+  }
+  if (bookingIds.length > 0) {
+    const { data: rows } = await admin
+      .from('conversations')
+      .select('id')
+      .in('booking_id', bookingIds);
+    for (const r of rows ?? []) convoIdSet.add(r.id);
+  }
+
+  let removedChatAttachmentObjects = 0;
+  const convoIds = Array.from(convoIdSet);
+  for (const cid of convoIds) {
+    const cidLower = cid.toLowerCase();
+    const { data: senderFolders } = await admin.storage
+      .from(CHAT_ATTACHMENTS_BUCKET)
+      .list(cidLower, { limit: 200 });
+    if (senderFolders && senderFolders.length > 0) {
+      const chatObjPaths: string[] = [];
+      for (const entry of senderFolders) {
+        if (!entry.name || entry.name === '.emptyFolderPlaceholder') continue;
+        if (entry.id === null) {
+          const subFolder = `${cidLower}/${entry.name}`;
+          const { data: subItems } = await admin.storage
+            .from(CHAT_ATTACHMENTS_BUCKET)
+            .list(subFolder, { limit: 200 });
+          for (const sub of subItems ?? []) {
+            if (sub.name && sub.name !== '.emptyFolderPlaceholder') {
+              chatObjPaths.push(`${subFolder}/${sub.name}`);
+            }
+          }
+        } else {
+          chatObjPaths.push(`${cidLower}/${entry.name}`);
+        }
+      }
+      if (chatObjPaths.length > 0) {
+        const { error: rmErr } = await admin.storage
+          .from(CHAT_ATTACHMENTS_BUCKET)
+          .remove(chatObjPaths);
+        if (!rmErr) {
+          removedChatAttachmentObjects += chatObjPaths.length;
+        }
+      }
+    }
+  }
+
+  if (convoIds.length > 0) {
+    await admin.from('messages').delete().in('conversation_id', convoIds);
+    await admin
+      .from('conversation_participants')
+      .delete()
+      .in('conversation_id', convoIds);
+    await admin.from('conversations').delete().in('id', convoIds);
+  }
+  await admin.from('notifications').delete().in('recipient_id', userIds);
+
   // event_tasks first (references events, companies, bookings, profiles)
   if (companyIds.length > 0) {
     await admin.from('event_tasks').delete().in('company_id', companyIds);
@@ -288,6 +368,9 @@ export async function deletePlankoriTestUsers(
     rateLimitKeys.push(`task-write:${uid}`);
     rateLimitKeys.push(`task-reorder:${uid}`);
     rateLimitKeys.push(`event-complete:${uid}`);
+    rateLimitKeys.push(`msg:${uid}`);
+    rateLimitKeys.push(`msg-action:${uid}`);
+    rateLimitKeys.push(`mark-read:${uid}`);
     if (u.email) {
       const h = hashEmailForRateLimit(u.email);
       rateLimitKeys.push(`auth:register:email:${h}`);
@@ -301,7 +384,7 @@ export async function deletePlankoriTestUsers(
     await admin.from('rate_limit_buckets').delete().in('key', rateLimitKeys);
   }
 
-  let removedStorageObjects = 0;
+  let removedStorageObjects = removedChatAttachmentObjects;
   const deletedEmails: string[] = [];
 
   for (const u of toDelete) {
@@ -1947,3 +2030,208 @@ export async function readVendorByIdWithAdmin(
 }
 
 export type { TaskStatus };
+
+// ---------------------------------------------------------------------------
+// S9 E2E Admin Helpers (Chat, Notifications & Email Dispatch Verification)
+// ---------------------------------------------------------------------------
+
+export type ConversationRowAdmin =
+  Database['public']['Tables']['conversations']['Row'];
+export type MessageRowAdmin = Database['public']['Tables']['messages']['Row'];
+export type NotificationRowAdmin =
+  Database['public']['Tables']['notifications']['Row'];
+
+export async function simulateEventInProgressWithAdmin(
+  eventId: string
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { error } = await admin
+    .from('events')
+    .update({ status: 'in_progress' })
+    .eq('id', eventId);
+  if (error) {
+    throw new Error(`simulateEventInProgressWithAdmin failed: ${error.message}`);
+  }
+}
+
+export async function listConversationsForUserWithAdmin(
+  userId: string
+): Promise<ConversationRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data: partRows } = await admin
+    .from('conversation_participants')
+    .select('conversation_id')
+    .eq('profile_id', userId);
+  const ids = (partRows ?? []).map((r) => r.conversation_id);
+  if (ids.length === 0) return [];
+  const { data } = await admin
+    .from('conversations')
+    .select('*')
+    .in('id', ids)
+    .order('last_message_at', { ascending: false, nullsFirst: false });
+  return data ?? [];
+}
+
+export async function findConversationByEventAndCompanyWithAdmin(
+  eventId: string,
+  companyId: string
+): Promise<ConversationRowAdmin | null> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('conversations')
+    .select('*')
+    .eq('type', 'host_company' satisfies ConversationType)
+    .eq('event_id', eventId)
+    .eq('company_id', companyId)
+    .maybeSingle();
+  return data;
+}
+
+export async function findConversationByRfqWithAdmin(
+  rfqId: string
+): Promise<ConversationRowAdmin | null> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('conversations')
+    .select('*')
+    .eq('type', 'company_vendor' satisfies ConversationType)
+    .eq('rfq_id', rfqId)
+    .maybeSingle();
+  return data;
+}
+
+export async function listMessagesForConversationWithAdmin(
+  conversationId: string
+): Promise<MessageRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('messages')
+    .select('*')
+    .eq('conversation_id', conversationId)
+    .order('created_at', { ascending: true });
+  return data ?? [];
+}
+
+export async function seedBulkMessagesWithAdmin(input: {
+  conversationId: string;
+  senderId: string;
+  count: number;
+  prefix?: string;
+}): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const prefix = input.prefix ?? 'Archive msg';
+  const baseMs = Date.now() - input.count * 60_000;
+  const rows: Database['public']['Tables']['messages']['Insert'][] = [];
+
+  for (let i = 0; i < input.count; i += 1) {
+    rows.push({
+      conversation_id: input.conversationId,
+      sender_id: input.senderId,
+      body: `${prefix} #${String(i + 1).padStart(2, '0')}`,
+      is_system_message: false,
+      is_redacted: false,
+      created_at: new Date(baseMs + i * 1000).toISOString(),
+    });
+  }
+
+  const { error } = await admin.from('messages').insert(rows);
+  if (error) {
+    throw new Error(`seedBulkMessagesWithAdmin failed: ${error.message}`);
+  }
+}
+
+export async function listNotificationsForUserWithAdmin(
+  userId: string
+): Promise<NotificationRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('notifications')
+    .select('*')
+    .eq('recipient_id', userId)
+    .order('created_at', { ascending: false });
+  return data ?? [];
+}
+
+export async function getNotificationByIdWithAdmin(
+  notificationId: string
+): Promise<NotificationRowAdmin | null> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('notifications')
+    .select('*')
+    .eq('id', notificationId)
+    .maybeSingle();
+  return data;
+}
+
+export async function seedNotificationWithAdmin(input: {
+  recipientId: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  actionUrl?: string | null;
+  entityType?: string | null;
+  entityId?: string | null;
+  params?: Record<string, Json>;
+  isRead?: boolean;
+  emailRequired?: boolean;
+  emailSent?: boolean;
+}): Promise<NotificationRowAdmin> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin
+    .from('notifications')
+    .insert({
+      recipient_id: input.recipientId,
+      type: input.type,
+      title: input.title,
+      body: input.body,
+      action_url: input.actionUrl ?? null,
+      entity_type: input.entityType ?? null,
+      entity_id: input.entityId ?? null,
+      params: (input.params ?? {}) as Json,
+      is_read: input.isRead ?? false,
+      read_at: input.isRead ? new Date().toISOString() : null,
+      email_required: input.emailRequired ?? false,
+      email_sent: input.emailSent ?? false,
+      emailed_at: input.emailSent ? new Date().toISOString() : null,
+    })
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    throw new Error(
+      `seedNotificationWithAdmin failed: ${error?.message ?? 'no row'}`
+    );
+  }
+  return data;
+}
+
+export async function resetUserChatRateLimitsWithAdmin(
+  userId: string
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const uid = userId.trim().toLowerCase();
+  await admin
+    .from('rate_limit_buckets')
+    .delete()
+    .in('key', [`msg:${uid}`, `msg-action:${uid}`, `mark-read:${uid}`, `upload:${uid}`]);
+}
+
+export async function deleteRateLimitKeysWithAdmin(
+  keys: readonly string[]
+): Promise<void> {
+  if (keys.length === 0) return;
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  await admin.from('rate_limit_buckets').delete().in('key', [...keys]);
+}

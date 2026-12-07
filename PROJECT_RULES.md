@@ -66,7 +66,7 @@
    - Role + ownership + `verification_status` + state-machine checks in the Server Action
    - Row Level Security (`ENABLE ROW LEVEL SECURITY`) on **every** table in `public`
    - Atomic quota checks via `consume_monthly_quota()` RPC
-3. **Service Role Isolation:** `SUPABASE_SERVICE_ROLE_KEY` and payment gateway secrets (`SSLCOMMERZ_STORE_PASSWORD`, `BKASH_APP_SECRET`) inside `src/` may **only** exist in modules marked with `import 'server-only'` (`src/lib/supabase/admin.ts`, `src/lib/utils/rate-limit.ts`, `src/lib/payments/*`) and used only in verified webhooks, cron, server-side rate limiting (`check_rate_limit()`), and `isAdmin()`-verified actions. Dev seed/cleanup helpers in `scripts/seed/` may read `SUPABASE_SERVICE_ROLE_KEY` from `.env.local` behind `ALLOW_DEV_SEED=true`, and must **never** be imported by `src/`.
+3. **Service Role Isolation:** `SUPABASE_SERVICE_ROLE_KEY` and payment gateway secrets (`SSLCOMMERZ_STORE_PASSWORD`, `BKASH_APP_SECRET`) inside `src/` may **only** exist in modules marked with `import 'server-only'` (`src/lib/supabase/admin.ts`, `src/lib/utils/rate-limit.ts`, `src/lib/email/dispatcher.ts`, `src/lib/payments/*`) and used only in verified webhooks, cron, server-side rate limiting (`check_rate_limit()`), the transactional email dispatcher (`claim_pending_email_notifications()` / `mark_notification_emailed()`), and `isAdmin()`-verified actions. Dev seed/cleanup helpers in `scripts/seed/` may read `SUPABASE_SERVICE_ROLE_KEY` from `.env.local` behind `ALLOW_DEV_SEED=true`, and must **never** be imported by `src/`.
 4. **Payment Webhook Verification:** Never mark a payment `succeeded` from browser redirect query params alone. Always call SSLCommerz `validationserverAPI.php` or bKash `executePayment` server-to-server, verify `currency === 'BDT'` and exact `amount`, and guard idempotency with `gateway_trx_id`.
 5. **Pre-Contract Anti-Circumvention:** Never leak Host/Vendor/Company phone numbers or emails prior to bid award or booking creation; apply contact redaction sanitization in pre-award chat and bids.
 6. **Admin Protection:** Public signup must **never** accept `role = 'admin'`. All Admin routes and actions must verify `profiles.role === 'admin'`.
@@ -113,3 +113,11 @@ At the end of every coding session, conclude with this exact summary structure:
 - **Docs Updated & Assumptions:** List `/docs` files updated and any explicit assumptions.
 - **Next Slice & Open Notes:** State `S<XX+1>` readiness and any follow-ups.
 ```
+
+### Standing Chat Header Rule (Pre-Work Summary)
+
+Before doing **any** work on a slice session:
+1. Print the plain, beginner-friendly `=== SLICE HEADER === ... === END HEADER ===` summary in chat (covering Slice/Branch/Date, one-sentence goal, 5–8 "what it is: why it matters" bullets, plain-word DB changes, pages added/changed, security rules, doc-override decisions `D1, D2, ...`, automated tests, manual steps, assumptions/risks, out-of-scope, and numbered planned phases).
+2. Save the identical header text to `docs/slices/S<XX>-SUMMARY.md` (creating `docs/slices/` if needed).
+3. During execution, print `PHASE n/N started` and `PHASE n/N done` lines as each phase begins and finishes.
+4. At the end of the session, update `docs/slices/S<XX>-SUMMARY.md` with the final status and exact test/command results alongside the Slice Completion Report above.

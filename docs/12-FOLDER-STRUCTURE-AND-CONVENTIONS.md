@@ -45,17 +45,18 @@ c:\PlanKori\
 │   │   │   ├── company/...
 │   │   │   ├── vendor/...
 │   │   │   ├── admin/...
-│   │   │   ├── messages/...
-│   │   │   ├── notifications/
+│   │   │   ├── messages/
+│   │   │   │   ├── page.tsx
+│   │   │   │   └── [conversationId]/page.tsx
+│   │   │   ├── notifications/page.tsx
 │   │   │   ├── payments/result/
 │   │   │   └── settings/...
 │   │   └── api/
 │   │       ├── auth/callback/route.ts
 │   │       ├── cron/daily-maintenance/route.ts
-│   │       └── payments/
-│   │           ├── sslcommerz/ipn/route.ts
-│   │           ├── sslcommerz/callback/route.ts
-│   │           └── bkash/callback/route.ts
+│   │       ├── internal/dispatch-emails/route.ts
+│   │       ├── notifications/unread-count/route.ts
+│   │       └── payments/...
 │   ├── components/
 │   │   ├── ui/                       # shadcn/ui generated primitives
 │   │   ├── layout/                   # Navbar, Sidebar, MobileBottomNav, LocaleSwitcher
@@ -83,12 +84,15 @@ c:\PlanKori\
 │   │   │   ├── sslcommerz.ts         # server-only SSLCommerz API client
 │   │   │   └── bkash.ts              # server-only bKash Tokenized API client
 │   │   ├── email/
-│   │   │   └── resend.ts             # server-only Resend email sender
+│   │   │   ├── cron-auth.ts          # timingSafeEqual Bearer verifier
+│   │   │   ├── dispatcher.ts         # claim + Resend dispatch + after() scheduler
+│   │   │   ├── resend.ts             # server-only Resend REST fetch client (no SDK)
+│   │   │   └── templates.ts          # EN/BN HTML & plain-text email renderer
 │   │   ├── supabase/
-│   │   │   ├── client.ts             # Browser client (createBrowserClient)
+│   │   │   ├── client.ts             # Browser client singleton (createBrowserClient)
 │   │   │   ├── server.ts             # Cookie-aware RSC/Server Action client
 │   │   │   ├── admin.ts              # import 'server-only' Service Role client
-│   │   │   └── database.types.ts     # Generated via supabase gen types typescript
+│   │   │   └── database.types.ts     # Generated/maintained Supabase TypeScript types
 │   │   └── utils/
 │   │       ├── currency.ts           # formatBdt(), calculateCommission()
 │   │       ├── date.ts               # Asia/Dhaka formatters
