@@ -26,6 +26,7 @@ import { toBengaliDigits } from '@/lib/utils/currency';
 import { formatDhakaDate, formatDhakaDateTime } from '@/lib/utils/date';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
 import { EscrowMilestoneStepper } from '@/components/shared/EscrowMilestoneStepper';
+import { OpenChatButton } from '@/features/chat/components/OpenChatButton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
@@ -41,11 +42,13 @@ import { cn } from '@/lib/utils';
 interface BookingDetailViewProps {
   detail: BookingDetailData;
   perspective: 'company' | 'vendor';
+  conversationId?: string | null;
 }
 
 export function BookingDetailView({
   detail,
   perspective,
+  conversationId,
 }: BookingDetailViewProps) {
   const locale = useLocale();
   const t = useTranslations('bookings.detail');
@@ -86,17 +89,20 @@ export function BookingDetailView({
           <span>{t('backToList')}</span>
         </Link>
 
-        {perspective === 'company' && (
-          <Link
-            href={`/company/events/${booking.eventId}?tab=bookings`}
-            className={cn(
-              buttonVariants({ variant: 'outline', size: 'sm' }),
-              'min-h-11 px-3 text-xs font-semibold sm:text-sm'
-            )}
-          >
-            {t('openEventWorkspace')}
-          </Link>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {conversationId && <OpenChatButton conversationId={conversationId} />}
+          {perspective === 'company' && (
+            <Link
+              href={`/company/events/${booking.eventId}?tab=bookings`}
+              className={cn(
+                buttonVariants({ variant: 'outline', size: 'sm' }),
+                'min-h-11 px-3 text-xs font-semibold sm:text-sm'
+              )}
+            >
+              {t('openEventWorkspace')}
+            </Link>
+          )}
+        </div>
       </div>
 
       {/* Header Card */}

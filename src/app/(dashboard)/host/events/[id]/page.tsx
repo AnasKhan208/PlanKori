@@ -18,6 +18,8 @@ import { requireRoleProfile } from '@/features/auth/queries';
 import { EventCompletionPanel } from '@/features/bookings/components/EventCompletionPanel';
 import { HostProgressSection } from '@/features/bookings/components/HostProgressSection';
 import { getHostEventProgress } from '@/features/bookings/queries';
+import { OpenChatButton } from '@/features/chat/components/OpenChatButton';
+import { getHostEventConversationMap } from '@/features/chat/queries';
 import { EventDetailActions } from '@/features/events/components/EventDetailActions';
 import { EventDetailAttachmentsSection } from '@/features/events/components/EventDetailAttachmentsSection';
 import { EventStatusBadge } from '@/features/events/components/EventStatusBadge';
@@ -100,6 +102,14 @@ export default async function HostEventDetailPage({
 
   const hostProgress = showHostProgress
     ? await getHostEventProgress(event.id)
+    : null;
+
+  const awardedConversationMap =
+    showHostProgress && event.awardedCompany?.id
+      ? await getHostEventConversationMap(event.id)
+      : {};
+  const awardedConversationId = event.awardedCompany?.id
+    ? (awardedConversationMap[event.awardedCompany.id] ?? null)
     : null;
 
   const hostCompletionReadiness = showHostProgress
@@ -212,11 +222,14 @@ export default async function HostEventDetailPage({
             data-testid="host-awarded-summary-card"
             className="border-emerald-600/30 bg-card shadow-xs"
           >
-            <CardHeader>
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
               <CardTitle className="flex items-center gap-2 text-base font-bold text-foreground sm:text-lg">
                 <AwardIcon className="size-5 text-emerald-600" />
                 <span>{t('awardedSectionTitle')}</span>
               </CardTitle>
+              {awardedConversationId && (
+                <OpenChatButton conversationId={awardedConversationId} />
+              )}
             </CardHeader>
             <CardContent className="space-y-5">
               <div className="grid gap-4 sm:grid-cols-2">

@@ -16,6 +16,7 @@ import {
 } from '@/features/profiles/schemas';
 import type { DocumentType, UserRole } from '@/lib/supabase/database.types';
 import { createServerSupabase } from '@/lib/supabase/server';
+import { scheduleEmailDispatch } from '@/lib/email/dispatcher';
 import {
   actionError,
   actionSuccess,
@@ -1037,6 +1038,7 @@ export async function adminReviewVerification(
     revalidatePath('/company/verification');
     revalidatePath('/vendor/dashboard');
     revalidatePath('/vendor/verification');
+    scheduleEmailDispatch();
 
     return actionSuccess({ status: parsed.data.decision });
   } catch (err) {

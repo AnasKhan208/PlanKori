@@ -28,6 +28,7 @@ import {
   type ActionResult,
 } from '@/lib/utils/action-result';
 import { normalizeTimeToHHMM } from '@/lib/utils/date';
+import { scheduleEmailDispatch } from '@/lib/email/dispatcher';
 import { enforceUserRateLimit } from '@/lib/utils/rate-limit';
 import {
   EVENT_ATTACHMENT_MAX_COUNT,
@@ -1064,6 +1065,7 @@ export async function inviteCompanyToEvent(
     revalidatePath('/company/jobs');
     revalidatePath(`/company/jobs/${parsed.data.eventId}`);
     revalidatePath('/company/dashboard');
+    scheduleEmailDispatch();
 
     return actionSuccess({ invitationId: data });
   } catch (err) {

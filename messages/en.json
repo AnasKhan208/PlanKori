@@ -2272,6 +2272,243 @@
       "backButton": "Back to Bookings"
     }
   },
+  "chat": {
+    "inbox": {
+      "metaTitle": "Messages | PlanKori",
+      "title": "Messages",
+      "subtitle": "Context-scoped conversations tied to your shortlisted bids, awarded events, RFQs, and bookings.",
+      "emptyTitle": "No conversations yet",
+      "emptyBody": "Conversations open automatically when a bid is shortlisted or accepted, or when a company sends an RFQ to a vendor.",
+      "typeHost": "Host",
+      "typeCompany": "Company",
+      "typeVendor": "Vendor",
+      "typeMediation": "Mediation",
+      "lockedChip": "Locked",
+      "noMessagesYet": "No messages yet",
+      "attachmentFallback": "Attachment shared",
+      "unreadAria": "{count} unread messages"
+    },
+    "thread": {
+      "metaTitle": "Conversation | PlanKori",
+      "backToInbox": "Back to Messages",
+      "openContextEvent": "Open Event",
+      "openContextRfq": "Open RFQ",
+      "openContextBooking": "Open Booking",
+      "contactsLockedTitle": "Contact details hidden until advance escrow is funded",
+      "contactsLockedBody": "Phone numbers, emails, and WhatsApp/Telegram links are automatically masked while pre-contract. They unlock once the advance milestone is funded.",
+      "contactsUnlockedBadge": "Contacts unlocked",
+      "threadLockedTitle": "Conversation closed",
+      "threadLockedBody": "This conversation is locked because the bid, RFQ, event, or booking was closed or cancelled.",
+      "redactedHint": "Contact details hidden",
+      "loadOlder": "Load older messages",
+      "loadingOlder": "Loading older messages...",
+      "emptyThread": "Start the conversation by sending a message below.",
+      "composerPlaceholder": "Write a message...",
+      "composerLockedPlaceholder": "This conversation is locked.",
+      "sendButton": "Send",
+      "sendingButton": "Sending...",
+      "attachButton": "Attach file",
+      "removeAttachment": "Remove attachment",
+      "attachmentUploading": "Preparing attachment...",
+      "openAttachment": "Open attachment",
+      "loadingAttachment": "Opening...",
+      "attachmentHelp": "WebP, JPEG, PNG, or PDF up to 3 MB"
+    },
+    "openChatCta": "Open chat",
+    "validation": {
+      "conversationInvalid": "Invalid conversation.",
+      "bodyOrAttachmentRequired": "Please enter a message or attach a file.",
+      "bodyMax": "Message cannot exceed 2000 characters.",
+      "attachmentPathInvalid": "Invalid attachment path.",
+      "attachmentNameMax": "Attachment filename cannot exceed 120 characters.",
+      "fileTooLarge": "File must be 3 MB or smaller.",
+      "invalidFileType": "Only WebP, JPEG, PNG, or PDF files are allowed."
+    },
+    "errors": {
+      "unauthenticated": "Please sign in to send messages.",
+      "forbidden": "You do not have access to this conversation.",
+      "validationError": "Please check your message or attachment.",
+      "rateLimited": "You are sending messages too fast. Please wait a minute.",
+      "uploadRateLimited": "Upload limit reached. Please try again later.",
+      "threadLocked": "This conversation is locked and cannot receive new messages.",
+      "invalidAttachmentPath": "Invalid attachment location.",
+      "attachmentMissing": "Attachment could not be found in storage.",
+      "attachmentInvalid": "Attachment must be WebP, JPEG, PNG, or PDF up to 3 MB.",
+      "internalError": "Could not complete chat action. Please try again."
+    },
+    "systemMessages": {
+      "bid_shortlisted": "Bid shortlisted — pre-award Q&A chat is now open.",
+      "bid_accepted": "Bid accepted — event awarded. Contact details unlock after the advance milestone is funded.",
+      "bid_rejected": "Bid was not selected — this conversation is now closed.",
+      "bid_withdrawn": "Bid withdrawn — this conversation is now closed.",
+      "event_cancelled": "Event cancelled — this conversation is now closed.",
+      "event_completed": "Event marked as completed.",
+      "rfq_created": "RFQ sent — vendor conversation is now open.",
+      "rfq_declined": "RFQ declined by vendor — this conversation is now closed.",
+      "rfq_cancelled": "RFQ cancelled by company — this conversation is now closed.",
+      "rfq_expired": "RFQ expired — this conversation is now closed.",
+      "quotation_submitted": "Vendor submitted an itemized quotation.",
+      "quotation_countered": "Company proposed a counter-offer.",
+      "quotation_revised": "Vendor submitted a revised quotation.",
+      "quotation_withdrawn": "Vendor withdrew the quotation — this conversation is now closed.",
+      "quotation_accepted": "Quotation accepted — booking {bookingReference} created. Contact details unlock once the advance milestone is funded.",
+      "booking_delivered": "Vendor marked booking {bookingReference} as delivered.",
+      "booking_completed": "Booking {bookingReference} confirmed completed.",
+      "booking_cancelled": "Booking {bookingReference} cancelled — this conversation is now closed."
+    },
+    "errorBoundary": {
+      "title": "Could not load messages",
+      "description": "Something went wrong while loading your messages. Please retry or return to the inbox.",
+      "retryButton": "Try Again",
+      "backButton": "Back to Messages"
+    }
+  },
+  "notifications": {
+    "bell": {
+      "ariaLabel": "Notifications",
+      "heading": "Notifications",
+      "markAllRead": "Mark all read",
+      "viewAll": "View all notifications",
+      "empty": "You are all caught up.",
+      "unreadCountLabel": "{count} unread"
+    },
+    "page": {
+      "metaTitle": "Notifications | PlanKori",
+      "title": "Notifications",
+      "subtitle": "Stay updated on invitations, bids, RFQs, bookings, and verification reviews.",
+      "filterAll": "All",
+      "filterUnread": "Unread",
+      "markAllRead": "Mark all read",
+      "markedAllToast": "All notifications marked as read.",
+      "emptyAllTitle": "No notifications yet",
+      "emptyAllBody": "Activity updates from your events, bids, RFQs, and bookings will appear here.",
+      "emptyUnreadTitle": "No unread notifications",
+      "emptyUnreadBody": "You have read all of your notifications.",
+      "previous": "Previous",
+      "next": "Next"
+    },
+    "errors": {
+      "unauthenticated": "Please sign in to manage notifications.",
+      "validationError": "Invalid notification selection.",
+      "rateLimited": "Too many requests. Please try again later.",
+      "internalError": "Could not update notifications. Please try again."
+    },
+    "types": {
+      "event_invited": {
+        "title": "Direct event invitation",
+        "body": "You were invited to submit a bid for \"{eventTitle}\"."
+      },
+      "invitation_declined": {
+        "title": "Invitation declined",
+        "body": "{companyName} declined your invitation for \"{eventTitle}\"."
+      },
+      "bid_received": {
+        "title": "New bid received",
+        "body": "{companyName} submitted a bid for \"{eventTitle}\"."
+      },
+      "bid_withdrawn": {
+        "title": "Bid withdrawn",
+        "body": "{companyName} withdrew their bid for \"{eventTitle}\"."
+      },
+      "bid_shortlisted": {
+        "title": "Bid shortlisted",
+        "body": "Your bid for \"{eventTitle}\" was shortlisted. Chat is now open."
+      },
+      "bid_accepted": {
+        "title": "Bid accepted — event awarded",
+        "body": "Your bid for \"{eventTitle}\" was accepted."
+      },
+      "bid_rejected": {
+        "title": "Bid not selected",
+        "body": "Your bid for \"{eventTitle}\" was not selected."
+      },
+      "event_cancelled": {
+        "title": "Event cancelled",
+        "body": "The event \"{eventTitle}\" was cancelled by the host."
+      },
+      "event_completed": {
+        "title": "Event completed",
+        "body": "The host confirmed completion for \"{eventTitle}\"."
+      },
+      "rfq_received": {
+        "title": "New RFQ received",
+        "body": "{companyName} sent you an RFQ: \"{rfqTitle}\"."
+      },
+      "rfq_updated": {
+        "title": "RFQ updated",
+        "body": "Status updated on RFQ \"{rfqTitle}\"."
+      },
+      "quotation_received": {
+        "title": "Quotation received",
+        "body": "{vendorName} submitted a quotation for \"{rfqTitle}\"."
+      },
+      "quotation_updated": {
+        "title": "Quotation updated",
+        "body": "There is an update on the quotation for \"{rfqTitle}\"."
+      },
+      "booking_created": {
+        "title": "New booking created",
+        "body": "{companyName} accepted your quotation ({bookingReference})."
+      },
+      "booking_confirmed": {
+        "title": "Booking confirmed",
+        "body": "Advance escrow funded for booking {bookingReference}."
+      },
+      "booking_delivered": {
+        "title": "Booking marked delivered",
+        "body": "{vendorName} marked booking {bookingReference} as delivered."
+      },
+      "booking_completed": {
+        "title": "Booking completed",
+        "body": "{companyName} confirmed booking {bookingReference} is completed."
+      },
+      "booking_cancelled": {
+        "title": "Booking cancelled",
+        "body": "Booking {bookingReference} was cancelled."
+      },
+      "milestone_funded": {
+        "title": "Escrow milestone funded",
+        "body": "An escrow milestone has been funded."
+      },
+      "milestone_release_requested": {
+        "title": "Release requested",
+        "body": "A milestone release was requested."
+      },
+      "milestone_released": {
+        "title": "Milestone released",
+        "body": "An escrow milestone payout was released."
+      },
+      "chat_message": {
+        "title": "New chat message",
+        "body": "You have unread messages in \"{conversationTitle}\"."
+      },
+      "subscription_expiring": {
+        "title": "Subscription expiring soon",
+        "body": "Your PlanKori subscription period is ending soon."
+      },
+      "verification_updated": {
+        "title": "Verification status updated",
+        "body": "Your KYC status for \"{entityName}\" is now {status}."
+      },
+      "dispute_opened": {
+        "title": "Dispute opened",
+        "body": "A formal dispute was opened on a contract."
+      },
+      "dispute_resolved": {
+        "title": "Dispute resolved",
+        "body": "An administrator resolved your dispute."
+      },
+      "review_received": {
+        "title": "New review received",
+        "body": "You received a new verified review."
+      }
+    },
+    "errorBoundary": {
+      "title": "Could not load notifications",
+      "description": "Something went wrong while loading your notifications. Please try again.",
+      "retryButton": "Try Again"
+    }
+  },
   "system": {
     "notFoundTitle": "Page not found",
     "notFoundBody": "The page you are looking for does not exist or may have moved.",

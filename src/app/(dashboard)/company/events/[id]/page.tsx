@@ -5,6 +5,8 @@ import { getTranslations } from 'next-intl/server';
 import { requireRoleProfile } from '@/features/auth/queries';
 import { getCompanyBiddingContext } from '@/features/bidding/queries';
 import { getCompanyEventExecutionData } from '@/features/bookings/queries';
+import { OpenChatButton } from '@/features/chat/components/OpenChatButton';
+import { getCompanyEventConversationMap } from '@/features/chat/queries';
 import { CompanyEventWorkspaceTabs } from '@/features/rfq/components/CompanyEventWorkspaceTabs';
 import { getCompanyAwardedEventDetail } from '@/features/rfq/queries';
 import { Link } from '@/i18n/navigation';
@@ -47,15 +49,20 @@ export default async function CompanyAwardedEventDetailPage({
     notFound();
   }
 
-  const execution = await getCompanyEventExecutionData({
-    userId: session.userId,
-    companyId: compContext.companyId,
-    eventId: detail.event.id,
-    eventStatus: detail.event.status,
-    eventDate: detail.event.eventDate,
-    eventEndDate: detail.event.eventEndDate,
-    readyForCompletionAt: detail.event.readyForCompletionAt,
-  });
+  const [execution, conversationMap] = await Promise.all([
+    getCompanyEventExecutionData({
+      userId: session.userId,
+      companyId: compContext.companyId,
+      eventId: detail.event.id,
+      eventStatus: detail.event.status,
+      eventDate: detail.event.eventDate,
+      eventEndDate: detail.event.eventEndDate,
+      readyForCompletionAt: detail.event.readyForCompletionAt,
+    }),
+    getCompanyEventConversationMap([detail.event.id]),
+  ]);
+
+  const conversationId = conversationMap[detail.event.id] ?? null;
 
   const initialTab =
     sp.tab === 'overview'
@@ -68,7 +75,7 @@ export default async function CompanyAwardedEventDetailPage({
 
   return (
     <div className="space-y-6">
-      <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           href="/company/events"
           className={cn(
@@ -79,6 +86,7 @@ export default async function CompanyAwardedEventDetailPage({
           <ArrowLeftIcon className="size-4" />
           <span>{t('backToEvents')}</span>
         </Link>
+        {conversationId && <OpenChatButton conversationId={conversationId} />}
       </div>
 
       <CompanyEventWorkspaceTabs

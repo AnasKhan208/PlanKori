@@ -1,5 +1,30 @@
 import { z } from 'zod';
 
+export function parsePositiveIntEnv(
+  raw: string | undefined,
+  fallback: number
+): number {
+  if (!raw || raw.trim() === '') {
+    return fallback;
+  }
+  const parsed = Number.parseInt(raw.trim(), 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return fallback;
+  }
+  return parsed;
+}
+
+const optionalPositiveIntString = (fallback: number) =>
+  z
+    .string()
+    .optional()
+    .transform((val) => parsePositiveIntEnv(val, fallback));
+
+const optionalBooleanString = z
+  .enum(['true', 'false', ''])
+  .optional()
+  .transform((val) => val === 'true');
+
 const publicEnvSchema = z.object({
   NEXT_PUBLIC_APP_URL: z.string().url('NEXT_PUBLIC_APP_URL must be a valid URL'),
   NEXT_PUBLIC_SUPABASE_URL: z
@@ -8,6 +33,8 @@ const publicEnvSchema = z.object({
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z
     .string()
     .min(1, 'NEXT_PUBLIC_SUPABASE_ANON_KEY is required'),
+  NEXT_PUBLIC_NOTIF_POLL_MS: optionalPositiveIntString(60_000),
+  NEXT_PUBLIC_E2E: optionalBooleanString,
 });
 
 const serverEnvSchema = publicEnvSchema.extend({
@@ -16,6 +43,8 @@ const serverEnvSchema = publicEnvSchema.extend({
     .min(1, 'SUPABASE_SERVICE_ROLE_KEY is required on the server'),
   RESEND_API_KEY: z.string().optional(),
   RESEND_FROM_EMAIL: z.string().optional(),
+  EMAIL_DAILY_CAP: optionalPositiveIntString(60),
+  EMAIL_DRY_RUN: optionalBooleanString,
   SSLCOMMERZ_STORE_ID: z.string().optional(),
   SSLCOMMERZ_STORE_PASSWORD: z.string().optional(),
   SSLCOMMERZ_IS_LIVE: z.enum(['true', 'false']).optional(),
@@ -49,6 +78,8 @@ export function getPublicEnv(): PublicEnv {
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    NEXT_PUBLIC_NOTIF_POLL_MS: process.env.NEXT_PUBLIC_NOTIF_POLL_MS,
+    NEXT_PUBLIC_E2E: process.env.NEXT_PUBLIC_E2E,
   });
 
   if (!parsed.success) {
@@ -72,9 +103,13 @@ export function getServerEnv(): ServerEnv {
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    NEXT_PUBLIC_NOTIF_POLL_MS: process.env.NEXT_PUBLIC_NOTIF_POLL_MS,
+    NEXT_PUBLIC_E2E: process.env.NEXT_PUBLIC_E2E,
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
     RESEND_API_KEY: process.env.RESEND_API_KEY,
     RESEND_FROM_EMAIL: process.env.RESEND_FROM_EMAIL,
+    EMAIL_DAILY_CAP: process.env.EMAIL_DAILY_CAP,
+    EMAIL_DRY_RUN: process.env.EMAIL_DRY_RUN,
     SSLCOMMERZ_STORE_ID: process.env.SSLCOMMERZ_STORE_ID,
     SSLCOMMERZ_STORE_PASSWORD: process.env.SSLCOMMERZ_STORE_PASSWORD,
     SSLCOMMERZ_IS_LIVE: process.env.SSLCOMMERZ_IS_LIVE,

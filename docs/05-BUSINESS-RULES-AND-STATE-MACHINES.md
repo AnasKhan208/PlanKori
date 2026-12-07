@@ -264,9 +264,9 @@ stateDiagram-v2
 ### 2.2 Visibility & Anti-Circumvention Rules
 - **Invite-Only Events:** Visible exclusively to the `host`, `admin`, and companies listed in `event_invitations`.
 - **Pre-Contract Contact Masking:**
-  - Before `events.status = 'awarded'`, Host email, phone, and exact street address are withheld from Company views.
+  - Before `events.status = 'awarded'`, Host email, phone, and exact street address are withheld from Company views (`my_conversations` shows `'Host'` pre-award and host first name only to the awarded company post-award per `S9` D9).
   - Before `bookings` exists, Vendor/Company phone and email are withheld in RFQ views.
-  - Bid text fields (`cover_letter`, nested strings inside `package_details` and `proposed_timeline`) and pre-award chat messages run through **authoritative database sanitization** (`redact_contact_info(text)` and `redact_jsonb_strings(jsonb)`, mirrored in `src/lib/utils/sanitize.ts`) that normalizes Bengali digits (`০-৯`) and replaces BD mobile regexes (`+88`/`88`, spaces/dashes), email addresses, and `wa.me`/`t.me` links with `[Contact shared automatically after booking/award]`, without redacting BDT prices, dates, or guest counts.
+  - Bid text fields (`cover_letter`, nested strings inside `package_details` and `proposed_timeline`) and pre-unlock chat messages run through **authoritative database sanitization** (`redact_contact_info(text)` and `redact_jsonb_strings(jsonb)`, mirrored in `src/lib/utils/sanitize.ts`) that normalizes Bengali digits (`০-৯`) and replaces BD mobile regexes (`+88`/`88`, spaces/dashes), email addresses, and `wa.me`/`t.me` links with `[Contact shared automatically after booking/award]`, without redacting BDT prices, dates, or guest counts. In contextual chat (`S9` Decision D4), redaction stays active until advance escrow is funded (`events.status IN ('in_progress', 'completed')` for `host_company`; `bookings.status IN ('confirmed', 'in_delivery', 'delivered', 'completed')` for `company_vendor`).
 
 ### 2.3 Two-Track Escrow & Commission Calculation Rules
 PlanKori operates **two independent escrow tracks** (`escrow_track`):

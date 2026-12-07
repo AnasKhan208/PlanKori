@@ -82,6 +82,10 @@ export function KycVerificationManager({
     Partial<Record<DocumentType, string>>
   >({});
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [prevDocsProp, setPrevDocsProp] = useState(latestDocumentsByType);
+  const [localDocumentsByType, setLocalDocumentsByType] = useState<
+    Partial<Record<DocumentType, VerificationDocumentRow>>
+  >({});
   const [isSubmittingReview, startSubmitTransition] = useTransition();
   const isHydrated = useSyncExternalStore(
     emptySubscribe,
@@ -89,13 +93,25 @@ export function KycVerificationManager({
     () => false
   );
 
+  if (prevDocsProp !== latestDocumentsByType) {
+    setPrevDocsProp(latestDocumentsByType);
+    setLocalDocumentsByType({});
+  }
+
+  const mergedDocumentsByType: Partial<
+    Record<DocumentType, VerificationDocumentRow>
+  > = {
+    ...latestDocumentsByType,
+    ...localDocumentsByType,
+  };
+
   const role = provider.entityType;
   const slots = getAllowedDocumentTypesForRole(role);
   const requiredSet = new Set<DocumentType>(
     getRequiredDocumentTypesForRole(role)
   );
 
-  const uploadedTypes = slots.filter((slot) => Boolean(latestDocumentsByType[slot]));
+  const uploadedTypes = slots.filter((slot) => Boolean(mergedDocumentsByType[slot]));
   const canEditUploads =
     provider.verificationStatus === 'unsubmitted' ||
     provider.verificationStatus === 'rejected';
@@ -174,6 +190,28 @@ export function KycVerificationManager({
         return;
       }
 
+      const nowIso = new Date().toISOString();
+      setLocalDocumentsByType((prev) => ({
+        ...prev,
+        [docType]: {
+          id: recordResult.data.documentId,
+          owner_id: userId,
+          company_id: role === 'company' ? provider.entityId : null,
+          vendor_id: role === 'vendor' ? provider.entityId : null,
+          doc_type: docType,
+          file_path: objectPath,
+          file_name: safeDisplayName,
+          mime_type: selectedFile.type,
+          file_size_bytes: selectedFile.size,
+          status: 'pending',
+          reviewed_by: null,
+          reviewed_at: null,
+          rejection_reason: null,
+          created_at: nowIso,
+          updated_at: nowIso,
+        },
+      }));
+
       toast.success(t('docUploadedToast'));
       router.refresh();
     } catch {
@@ -242,7 +280,7 @@ export function KycVerificationManager({
         <CardContent className="grid gap-4 sm:grid-cols-2">
           {slots.map((docType) => {
             const isRequired = requiredSet.has(docType);
-            const existingDoc = latestDocumentsByType[docType];
+            const existingDoc = mergedDocumentsByType[docType];
             const isUploadingThis = uploadingSlot === docType;
             const isOpeningThis = openingPreviewSlot === docType;
             const slotError = slotErrors[docType];

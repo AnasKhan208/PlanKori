@@ -4,6 +4,7 @@ import { getTranslations } from 'next-intl/server';
 import { requireRoleProfile } from '@/features/auth/queries';
 import { BookingDetailView } from '@/features/bookings/components/BookingDetailView';
 import { getVendorBookingDetail } from '@/features/bookings/queries';
+import { getConversationIdByBookingOrRfq } from '@/features/chat/queries';
 
 interface VendorBookingDetailPageProps {
   params: Promise<{ id: string }>;
@@ -35,5 +36,16 @@ export default async function VendorBookingDetailPage({
     notFound();
   }
 
-  return <BookingDetailView detail={detail} perspective="vendor" />;
+  const conversationId = await getConversationIdByBookingOrRfq(
+    detail.booking.id,
+    detail.booking.rfqId
+  );
+
+  return (
+    <BookingDetailView
+      detail={detail}
+      perspective="vendor"
+      conversationId={conversationId}
+    />
+  );
 }

@@ -87,12 +87,12 @@
 | | **Delete** | None | None | None | None | None |
 | **`event_tasks`** | **Create/Update/Delete** | None | **None** (`ADR-056`: direct writes revoked; reads masked progress only via views) | **Own** (awarded company strictly via `upsert_event_task()` / `set_task_status()` / `reorder_event_tasks()` RPCs; zero direct REST writes) | **Scoped** (`set_task_status()` on active linked booking tasks for `todo`/`in_progress`/`blocked`/`done`; cannot cancel/edit details) | **All** |
 | | **Read** | None | **Masked Views Only** (`public.host_event_tasks` visible non-cancelled items & `public.host_event_booking_status`; zero base-table access per `ADR-056`) | **Own** (`company_id`) | **Scoped** (tasks linked to Own `booking_id`) | **All** |
-| **`conversations` & `messages`** | **Create** | None | **Participant** (only in joined conversations) | **Participant** | **Participant** | **Participant** (dispute mediation threads) |
-| | **Read** | None | **Participant** (`conversation_participants`) | **Participant** | **Participant** | **All** (read-only audit & active dispute threads) |
-| | **Update/Delete** | None | None (messages are immutable) | None | None | Update `conversations.is_locked` / `messages.is_redacted` |
-| **`notifications`** | **Create** | None | None (Server Action / Trigger only) | None | None | **All** (system announcements) |
-| | **Read/Update** | None | **Own** (`is_read`, `read_at` only) | **Own** (`is_read`, `read_at` only) | **Own** (`is_read`, `read_at` only) | **All** |
-| | **Delete** | None | **Own** | **Own** | **Own** | **All** |
+| **`conversations` & `messages`** | **Create** | None | **Participant** (strictly via `send_chat_message()` RPC when unlocked; conversations created solely by DB triggers) | **Participant** (via RPC) | **Participant** (via RPC) | **System / Dispute Trigger** (med. threads in `S12`) |
+| | **Read** | None | **Participant** (`conversation_participants` / `my_conversations` masked counterpart label) | **Participant** | **Participant** | **All** (`conversations`/`messages` audit) |
+| | **Update/Delete** | None | **Participant** (`mark_conversation_read()` RPC only; messages immutable) | **Participant** (read cursor via RPC) | **Participant** (read cursor via RPC) | System / Trigger lock only (no client DML) |
+| **`notifications`** | **Create** | None | **None** (DB Trigger / `SECURITY DEFINER` internal RPC only) | **None** | **None** | **None** (internal/system only) |
+| | **Read/Update** | None | **Own** (non-internal columns only; mark read strictly via `mark_notifications_read()` RPC) | **Own** (non-internal columns; mark read via RPC) | **Own** (non-internal columns; mark read via RPC) | **All** (read) |
+| | **Delete** | None | **None** (direct client `DELETE` revoked) | **None** | **None** | **None** |
 | **`subscription_plans`** | **Read** | **All** (`is_active = true`) | **All** (`is_active = true`) | **All** (`is_active = true`) | **All** (`is_active = true`) | **All** |
 | | **Create/Update/Delete** | None | None | None | None | **All** |
 | **`subscriptions` & `subscription_usage`** | **Read** | None | **Own** (`subscriber_id = auth.uid()`) | **Own** | **Own** | **All** |

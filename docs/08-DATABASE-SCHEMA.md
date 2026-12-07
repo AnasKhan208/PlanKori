@@ -104,10 +104,10 @@ erDiagram
 
 | # | Table Name | Purpose | Key Columns & Constraints |
 | :-: | :--- | :--- | :--- |
-| 17 | `conversations` | Scoped chat threads (`host_company`, `company_vendor`, `dispute_mediation`). | `id` (PK), `type conversation_type`, `event_id`, `rfq_id`, `booking_id`, `dispute_id`, `last_message_at`, `is_locked`. |
+| 17 | `conversations` | Scoped chat threads (`host_company`, `company_vendor`, `dispute_mediation`). | `id` (PK), `type conversation_type`, `event_id`, `company_id`, `rfq_id`, `booking_id`, `dispute_id` (plain nullable uuid until `S12`), `title`, `last_message_at`, `is_locked`, partial UNIQUE indexes `(event_id, company_id)`, `(rfq_id)`, `(dispute_id)`, type CHECK. |
 | 18 | `conversation_participants` | Explicit membership and unread tracking per user per conversation. | `conversation_id`, `profile_id` (Composite PK), `last_read_at`, `joined_at`. |
-| 19 | `messages` | Immutable chat messages (with optional private attachment & pre-award redaction flag). | `id` (PK), `conversation_id`, `sender_id`, `body`, `attachment_path`, `is_system_message`, `is_redacted`, `created_at`. |
-| 20 | `notifications` | In-app notification feed + Resend email dispatch flag. | `id` (PK), `recipient_id`, `type notification_type`, `title`, `body`, `action_url`, `is_read`, `email_sent`. |
+| 19 | `messages` | Immutable chat messages + localized trigger system bubbles (`S9`). | `id` (PK), `conversation_id`, `sender_id` (`NULL` for system), `body` (`1..2000` or empty w/ attachment), `attachment_path`, `attachment_name` (<= 120), `is_system_message`, `is_redacted`, `system_key`, `system_params`, `created_at`. |
+| 20 | `notifications` | In-app notification feed + Resend email dispatch queue & cap columns (`S9`). | `id` (PK), `recipient_id`, `type notification_type` (27 values), `title`, `body`, `params jsonb`, `action_url` (internal relative CHECK), `entity_type`, `entity_id`, `is_read`, `read_at`, `email_required`, `email_sent`, `email_attempts`, `email_last_error`, `emailed_at`, `email_claimed_at`. |
 
 ### 3.5 Monetization, Escrow & Payments
 

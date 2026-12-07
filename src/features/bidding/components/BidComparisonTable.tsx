@@ -40,6 +40,7 @@ import {
   formatDhakaDateTime,
 } from '@/lib/utils/date';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
+import { OpenChatButton } from '@/features/chat/components/OpenChatButton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -70,6 +71,7 @@ interface BidComparisonTableProps {
   hostHasPhone: boolean;
   initialActiveBids: HostBidComparisonItem[];
   initialOtherBids: HostBidComparisonItem[];
+  conversationIdByCompanyId?: Record<string, string>;
 }
 
 export function BidComparisonTable({
@@ -77,6 +79,7 @@ export function BidComparisonTable({
   hostHasPhone,
   initialActiveBids,
   initialOtherBids,
+  conversationIdByCompanyId,
 }: BidComparisonTableProps) {
   const locale = useLocale();
   const router = useRouter();
@@ -571,9 +574,19 @@ export function BidComparisonTable({
                       </td>
 
                       <td className="p-3.5">
-                        {canShortlistOrReject && (
+                        {(canShortlistOrReject ||
+                          Boolean(conversationIdByCompanyId?.[bid.company.id])) && (
                           <div className="flex flex-col items-end gap-2">
-                            {bid.status === 'submitted' && (
+                            {conversationIdByCompanyId?.[bid.company.id] && (
+                              <OpenChatButton
+                                conversationId={
+                                  conversationIdByCompanyId[bid.company.id]!
+                                }
+                                testId={`open-chat-btn-${bid.company.id}`}
+                                className="w-full justify-center"
+                              />
+                            )}
+                            {canShortlistOrReject && bid.status === 'submitted' && (
                               <Button
                                 type="button"
                                 size="sm"
@@ -590,7 +603,7 @@ export function BidComparisonTable({
                               </Button>
                             )}
 
-                            {canMutate && (
+                            {canShortlistOrReject && canMutate && (
                               <Button
                                 type="button"
                                 size="sm"
@@ -604,18 +617,20 @@ export function BidComparisonTable({
                               </Button>
                             )}
 
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="destructive"
-                              data-testid={`reject-btn-${bid.id}`}
-                              disabled={isPending}
-                              onClick={() => handleDecision(bid.id, 'rejected')}
-                              className="min-h-11 w-full justify-center gap-1.5 px-3 text-xs font-semibold"
-                            >
-                              <XCircleIcon className="size-3.5" />
-                              <span>{t('rejectButton')}</span>
-                            </Button>
+                            {canShortlistOrReject && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="destructive"
+                                data-testid={`reject-btn-${bid.id}`}
+                                disabled={isPending}
+                                onClick={() => handleDecision(bid.id, 'rejected')}
+                                className="min-h-11 w-full justify-center gap-1.5 px-3 text-xs font-semibold"
+                              >
+                                <XCircleIcon className="size-3.5" />
+                                <span>{t('rejectButton')}</span>
+                              </Button>
+                            )}
                           </div>
                         )}
                       </td>
@@ -776,9 +791,19 @@ export function BidComparisonTable({
                       </div>
                     </div>
 
-                    {canShortlistOrReject && (
+                    {(canShortlistOrReject ||
+                      Boolean(conversationIdByCompanyId?.[bid.company.id])) && (
                       <div className="grid gap-2 border-t border-border pt-3">
-                        {bid.status === 'submitted' && (
+                        {conversationIdByCompanyId?.[bid.company.id] && (
+                          <OpenChatButton
+                            conversationId={
+                              conversationIdByCompanyId[bid.company.id]!
+                            }
+                            testId={`open-chat-mobile-btn-${bid.company.id}`}
+                            className="w-full justify-center"
+                          />
+                        )}
+                        {canShortlistOrReject && bid.status === 'submitted' && (
                           <Button
                             type="button"
                             variant="outline"
@@ -790,7 +815,7 @@ export function BidComparisonTable({
                             <span>{t('shortlistButton')}</span>
                           </Button>
                         )}
-                        {canMutate && (
+                        {canShortlistOrReject && canMutate && (
                           <Button
                             type="button"
                             disabled={isPending}
@@ -801,16 +826,18 @@ export function BidComparisonTable({
                             <span>{t('awardButton')}</span>
                           </Button>
                         )}
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          disabled={isPending}
-                          onClick={() => handleDecision(bid.id, 'rejected')}
-                          className="min-h-11 w-full gap-1.5 text-xs font-semibold"
-                        >
-                          <XCircleIcon className="size-4" />
-                          <span>{t('rejectButton')}</span>
-                        </Button>
+                        {canShortlistOrReject && (
+                          <Button
+                            type="button"
+                            variant="destructive"
+                            disabled={isPending}
+                            onClick={() => handleDecision(bid.id, 'rejected')}
+                            className="min-h-11 w-full gap-1.5 text-xs font-semibold"
+                          >
+                            <XCircleIcon className="size-4" />
+                            <span>{t('rejectButton')}</span>
+                          </Button>
+                        )}
                       </div>
                     )}
                   </CardContent>
@@ -861,11 +888,19 @@ export function BidComparisonTable({
                   </p>
                 </div>
 
-                <CurrencyDisplay
-                  amount={bid.proposedAmount}
-                  showDecimals={true}
-                  className="text-sm font-bold text-foreground"
-                />
+                <div className="flex flex-wrap items-center gap-2">
+                  {conversationIdByCompanyId?.[bid.company.id] && (
+                    <OpenChatButton
+                      conversationId={conversationIdByCompanyId[bid.company.id]!}
+                      testId={`open-chat-other-btn-${bid.company.id}`}
+                    />
+                  )}
+                  <CurrencyDisplay
+                    amount={bid.proposedAmount}
+                    showDecimals={true}
+                    className="text-sm font-bold text-foreground"
+                  />
+                </div>
               </div>
             ))}
           </div>

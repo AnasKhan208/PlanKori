@@ -385,3 +385,38 @@ export async function confirmEventCompletedViaHostClient(
     p_event_id: eventId,
   });
 }
+
+export async function sendChatMessageViaClient(
+  client: SupabaseClient<Database>,
+  params: {
+    conversationId: string;
+    body: string;
+    attachmentPath?: string | null;
+    attachmentName?: string | null;
+  }
+) {
+  return client.rpc('send_chat_message', {
+    p_conversation_id: params.conversationId,
+    p_body: params.body,
+    p_attachment_path: params.attachmentPath ?? null,
+    p_attachment_name: params.attachmentName ?? null,
+  });
+}
+
+export async function markConversationReadViaClient(
+  client: SupabaseClient<Database>,
+  conversationId: string
+) {
+  return client.rpc('mark_conversation_read', {
+    p_conversation_id: conversationId,
+  });
+}
+
+export async function markNotificationsReadViaClient(
+  client: SupabaseClient<Database>,
+  ids?: string[] | null
+) {
+  return client.rpc('mark_notifications_read', {
+    p_ids: ids ?? undefined,
+  });
+}

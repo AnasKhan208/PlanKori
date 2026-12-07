@@ -125,9 +125,11 @@ export type ActionResult<T = void> =
 ### 2.8 Chat & Notifications (`src/features/chat/actions.ts`, `src/features/notifications/actions.ts`)
 | Action | Input | Output | Auth Guard & Validations | Errors |
 | :--- | :--- | :--- | :--- | :--- |
-| `sendChatMessage` | `{ conversationId, body, attachmentPath?, attachmentName? }` | `{ messageId, isRedacted }` | Participant; conversation not locked; rate limit `30/min`; runs pre-contract contact redaction regex if parent event/booking not yet awarded/confirmed. | `FORBIDDEN`, `RATE_LIMITED` |
-| `markConversationRead` | `{ conversationId }` | `void` | Participant; sets `last_read_at = now()`. | `FORBIDDEN` |
-| `markNotificationsRead` | `{ notificationIds?: uuid[] }` | `{ updatedCount }` | Authenticated user (`recipient_id = auth.uid()`). | `UNAUTHENTICATED` |
+| `sendChatMessage` | `{ conversationId, body, attachmentPath?, attachmentName? }` | `{ message }` | Active participant; thread not locked; rate limit `30/min` (`msg-action:<uid>` + DB `msg:<uid>`) + `upload:<uid>` (`20/hr`) if attached; verifies Storage metadata (`<= 3 MB`, WebP/JPEG/PNG/PDF, `{convoId}/{uid}/`); DB redacts `body` & `attachmentName` if `!conversation_contacts_unlocked()`; appends collapsed unread notification. | `UNAUTHENTICATED`, `FORBIDDEN`, `INVALID_STATE_TRANSITION`, `VALIDATION_ERROR`, `RATE_LIMITED` |
+| `loadOlderMessagesAction` | `{ conversationId, beforeCreatedAt }` | `{ messages, hasMore, oldestCursor }` | Active participant (`is_conversation_participant()`); cursor-paginates 30 older messages before `beforeCreatedAt`. | `UNAUTHENTICATED`, `FORBIDDEN`, `VALIDATION_ERROR` |
+| `getChatAttachmentUrl` | `{ conversationId, filePath }` | `{ signedUrl }` | Participant & verified message row owning `filePath`; rate limit `upload:<uid>` (`20/hr`); returns `300s` user-scoped signed URL. | `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `RATE_LIMITED` |
+| `markConversationRead` | `{ conversationId }` | `{ readAt }` | Participant; rate limit `mark-read:<uid>` (`120/hr`); sets `last_read_at = now()` and marks unread `chat_message` notifications read. | `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED` |
+| `markNotificationsRead` | `{ notificationIds?: uuid[] }` | `{ updatedCount }` | Authenticated user (`recipient_id = auth.uid()`); rate limit `mark-read:<uid>` (`120/hr`); calls `mark_notifications_read()` RPC. | `UNAUTHENTICATED`, `VALIDATION_ERROR`, `RATE_LIMITED` |
 
 ### 2.9 Subscriptions & Payments (`src/features/subscriptions/actions.ts`, `src/features/payments/actions.ts`)
 | Action | Input | Output | Auth Guard & Validations | Errors |
@@ -158,6 +160,8 @@ export type ActionResult<T = void> =
 | `POST /api/payments/sslcommerz/ipn` | Authoritative server-to-server payment confirmation webhook from SSLCommerz. | Validates `store_id`, MD5 `verify_sign`, and calls SSLCommerz `validationserverAPI.php`. Uses `createAdminClient()` + idempotency guard. |
 | `POST /api/payments/sslcommerz/callback` | Receives browser POST redirect from SSLCommerz (`status=success\|fail\|cancel`), runs validation check if IPN hasn't arrived, and 303-redirects to `/payments/result?ref=...`. | `validationserverAPI.php` check on success path. |
 | `GET /api/payments/bkash/callback` | Receives browser redirect from bKash (`paymentID`, `status`), executes `executePayment` server-side, updates DB atomically, and redirects to `/payments/result?ref=...`. | Server-side bKash `grantToken` + `executePayment` + exact amount/invoice match. |
+| `GET /api/notifications/unread-count` | Lightweight unread count endpoint for `NotificationBell` visibility-aware polling (`S9`). | Authenticated Supabase cookie session (`Cache-Control: no-store`). |
+| `POST /api/internal/dispatch-emails` | Claims up to 10 pending critical email notifications (respecting `EMAIL_DAILY_CAP=60` in `Asia/Dhaka` and 3-attempt cap) and dispatches via Resend REST `fetch` or `EMAIL_DRY_RUN`. | `Authorization: Bearer ${process.env.CRON_SECRET}` (`timingSafeEqual` SHA-256). |
 | `GET /api/cron/daily-maintenance` | Single consolidated Vercel Hobby daily cron (`05 18 * * *` UTC = `00:05 Asia/Dhaka`). Expires overdue events/bids/RFQs/quotations; processes subscription grace periods & free-tier fallbacks; auto-approves 72h uncontested milestone releases; prunes `rate_limit_buckets > 24h`; keeps Supabase Free DB active. | `Authorization: Bearer ${process.env.CRON_SECRET}` |
 
 ---

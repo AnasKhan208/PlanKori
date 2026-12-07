@@ -3,6 +3,7 @@ import type { UserRole } from '../../src/lib/supabase/database.types';
 import {
   listBookingsForCompanyWithAdmin,
   listBookingsForVendorWithAdmin,
+  listConversationsForUserWithAdmin,
   listEventsForHostWithAdmin,
   listRfqsForCompanyWithAdmin,
   listRfqsForVendorWithAdmin,
@@ -648,6 +649,84 @@ test.describe('Responsive Layout & Mobile Touch Target Checks', () => {
       );
     } finally {
       await hostContext.close();
+    }
+  });
+
+  test('S9 /messages, /messages/[id], /notifications and NotificationBell dropdown fit cleanly with >=44px mobile tap targets', async ({
+    browser,
+  }, testInfo) => {
+    const utsabProfile = await readProfileByEmailWithAdmin(
+      'company.utsab@plankori.test'
+    );
+    expect(utsabProfile).not.toBeNull();
+    const convos = await listConversationsForUserWithAdmin(utsabProfile!.id);
+    expect(convos.length).toBeGreaterThan(0);
+    const activeConvo = convos.find((c) => !c.is_locked) ?? convos[0]!;
+
+    const ctx = await browser.newContext();
+    await attachThrowawaySessionCookies(ctx, 'company.utsab@plankori.test');
+    const page = await ctx.newPage();
+
+    try {
+      // /messages inbox
+      await page.goto('/messages');
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      let dim = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(dim.scrollWidth).toBeLessThanOrEqual(dim.clientWidth);
+
+      // Header NotificationBell dropdown fit
+      const bellTrigger = page.getByTestId('notification-bell-trigger');
+      await expect(bellTrigger).toBeVisible();
+      if (testInfo.project.name === 'mobile-chrome') {
+        const bellBox = await bellTrigger.boundingBox();
+        expect(bellBox).not.toBeNull();
+        expect(bellBox!.height).toBeGreaterThanOrEqual(43.8);
+      }
+      await bellTrigger.click();
+      const dropdown = page.getByTestId('notification-bell-dropdown');
+      await expect(dropdown).toBeVisible();
+      const dropdownBox = await dropdown.boundingBox();
+      expect(dropdownBox).not.toBeNull();
+      expect(dropdownBox!.x).toBeGreaterThanOrEqual(0);
+      expect(dropdownBox!.x + dropdownBox!.width).toBeLessThanOrEqual(
+        dim.clientWidth + 1
+      );
+      await page.keyboard.press('Escape');
+
+      // /messages/[conversationId]
+      await page.goto(`/messages/${activeConvo.id}`);
+      await expect(page.getByTestId('message-thread-view')).toBeVisible();
+      dim = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(dim.scrollWidth).toBeLessThanOrEqual(dim.clientWidth);
+      if (!activeConvo.is_locked && testInfo.project.name === 'mobile-chrome') {
+        const sendBtnBox = await page.getByTestId('chat-send-btn').boundingBox();
+        expect(sendBtnBox).not.toBeNull();
+        expect(sendBtnBox!.height).toBeGreaterThanOrEqual(43.8);
+      }
+
+      // /notifications
+      await page.goto('/notifications');
+      await expect(page.getByTestId('notifications-page')).toBeVisible();
+      dim = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(dim.scrollWidth).toBeLessThanOrEqual(dim.clientWidth);
+      if (testInfo.project.name === 'mobile-chrome') {
+        const allTabBox = await page
+          .getByTestId('notifications-tab-all')
+          .boundingBox();
+        expect(allTabBox).not.toBeNull();
+        expect(allTabBox!.height).toBeGreaterThanOrEqual(43.8);
+      }
+    } finally {
+      await ctx.close();
     }
   });
 });

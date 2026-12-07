@@ -10,6 +10,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { requireRoleProfile } from '@/features/auth/queries';
 import { BidComparisonTable } from '@/features/bidding/components/BidComparisonTable';
 import { getHostEventBidsForComparison } from '@/features/bidding/queries';
+import { getHostEventConversationMap } from '@/features/chat/queries';
 import { EventStatusBadge } from '@/features/events/components/EventStatusBadge';
 import { Link } from '@/i18n/navigation';
 import { toBengaliDigits } from '@/lib/utils/currency';
@@ -46,10 +47,11 @@ export default async function HostEventBidsPage({
   const { id } = await params;
   const session = await requireRoleProfile('host');
 
-  const [locale, t, data] = await Promise.all([
+  const [locale, t, data, conversationIdByCompanyId] = await Promise.all([
     getLocale(),
     getTranslations('bidding.comparison'),
     getHostEventBidsForComparison(session.userId, id),
+    getHostEventConversationMap(id),
   ]);
 
   if (!data) {
@@ -153,6 +155,7 @@ export default async function HostEventBidsPage({
         hostHasPhone={data.hostHasPhone}
         initialActiveBids={data.activeBids}
         initialOtherBids={data.otherBids}
+        conversationIdByCompanyId={conversationIdByCompanyId}
       />
     </div>
   );

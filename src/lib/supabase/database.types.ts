@@ -120,8 +120,42 @@ export type TaskStatus =
   | 'done'
   | 'cancelled';
 
+export type ConversationType =
+  | 'host_company'
+  | 'company_vendor'
+  | 'dispute_mediation';
+
+export type NotificationType =
+  | 'event_invited'
+  | 'invitation_declined'
+  | 'bid_received'
+  | 'bid_withdrawn'
+  | 'bid_shortlisted'
+  | 'bid_accepted'
+  | 'bid_rejected'
+  | 'event_cancelled'
+  | 'event_completed'
+  | 'rfq_received'
+  | 'rfq_updated'
+  | 'quotation_received'
+  | 'quotation_updated'
+  | 'booking_created'
+  | 'booking_confirmed'
+  | 'booking_delivered'
+  | 'booking_completed'
+  | 'booking_cancelled'
+  | 'milestone_funded'
+  | 'milestone_release_requested'
+  | 'milestone_released'
+  | 'chat_message'
+  | 'subscription_expiring'
+  | 'verification_updated'
+  | 'dispute_opened'
+  | 'dispute_resolved'
+  | 'review_received';
+
 /**
- * Hand-maintained Supabase Database type covering Slices S1–S8 objects.
+ * Hand-maintained Supabase Database type covering Slices S1–S9 objects.
  * Can be regenerated via `supabase gen types typescript --project-id <ref>` against hosted DB.
  */
 export type Database = {
@@ -1677,6 +1711,244 @@ export type Database = {
           },
         ];
       };
+      conversations: {
+        Row: {
+          id: string;
+          type: ConversationType;
+          event_id: string | null;
+          company_id: string | null;
+          rfq_id: string | null;
+          booking_id: string | null;
+          dispute_id: string | null;
+          title: string | null;
+          last_message_at: string | null;
+          is_locked: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          type: ConversationType;
+          event_id?: string | null;
+          company_id?: string | null;
+          rfq_id?: string | null;
+          booking_id?: string | null;
+          dispute_id?: string | null;
+          title?: string | null;
+          last_message_at?: string | null;
+          is_locked?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          type?: ConversationType;
+          event_id?: string | null;
+          company_id?: string | null;
+          rfq_id?: string | null;
+          booking_id?: string | null;
+          dispute_id?: string | null;
+          title?: string | null;
+          last_message_at?: string | null;
+          is_locked?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'conversations_event_id_fkey';
+            columns: ['event_id'];
+            isOneToOne: false;
+            referencedRelation: 'events';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'conversations_company_id_fkey';
+            columns: ['company_id'];
+            isOneToOne: false;
+            referencedRelation: 'companies';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'conversations_rfq_id_fkey';
+            columns: ['rfq_id'];
+            isOneToOne: false;
+            referencedRelation: 'rfqs';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'conversations_booking_id_fkey';
+            columns: ['booking_id'];
+            isOneToOne: false;
+            referencedRelation: 'bookings';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      conversation_participants: {
+        Row: {
+          conversation_id: string;
+          profile_id: string;
+          last_read_at: string | null;
+          joined_at: string;
+        };
+        Insert: {
+          conversation_id: string;
+          profile_id: string;
+          last_read_at?: string | null;
+          joined_at?: string;
+        };
+        Update: {
+          conversation_id?: string;
+          profile_id?: string;
+          last_read_at?: string | null;
+          joined_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'conversation_participants_conversation_id_fkey';
+            columns: ['conversation_id'];
+            isOneToOne: false;
+            referencedRelation: 'conversations';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'conversation_participants_profile_id_fkey';
+            columns: ['profile_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      messages: {
+        Row: {
+          id: string;
+          conversation_id: string;
+          sender_id: string | null;
+          body: string;
+          attachment_path: string | null;
+          attachment_name: string | null;
+          is_system_message: boolean;
+          is_redacted: boolean;
+          system_key: string | null;
+          system_params: Json | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          conversation_id: string;
+          sender_id?: string | null;
+          body: string;
+          attachment_path?: string | null;
+          attachment_name?: string | null;
+          is_system_message?: boolean;
+          is_redacted?: boolean;
+          system_key?: string | null;
+          system_params?: Json | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          conversation_id?: string;
+          sender_id?: string | null;
+          body?: string;
+          attachment_path?: string | null;
+          attachment_name?: string | null;
+          is_system_message?: boolean;
+          is_redacted?: boolean;
+          system_key?: string | null;
+          system_params?: Json | null;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'messages_conversation_id_fkey';
+            columns: ['conversation_id'];
+            isOneToOne: false;
+            referencedRelation: 'conversations';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'messages_sender_id_fkey';
+            columns: ['sender_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      notifications: {
+        Row: {
+          id: string;
+          recipient_id: string;
+          type: NotificationType;
+          title: string;
+          body: string;
+          params: Json;
+          action_url: string | null;
+          entity_type: string | null;
+          entity_id: string | null;
+          is_read: boolean;
+          read_at: string | null;
+          email_required: boolean;
+          email_sent: boolean;
+          email_attempts: number;
+          email_last_error: string | null;
+          emailed_at: string | null;
+          email_claimed_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          recipient_id: string;
+          type: NotificationType;
+          title: string;
+          body: string;
+          params?: Json;
+          action_url?: string | null;
+          entity_type?: string | null;
+          entity_id?: string | null;
+          is_read?: boolean;
+          read_at?: string | null;
+          email_required?: boolean;
+          email_sent?: boolean;
+          email_attempts?: number;
+          email_last_error?: string | null;
+          emailed_at?: string | null;
+          email_claimed_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          recipient_id?: string;
+          type?: NotificationType;
+          title?: string;
+          body?: string;
+          params?: Json;
+          action_url?: string | null;
+          entity_type?: string | null;
+          entity_id?: string | null;
+          is_read?: boolean;
+          read_at?: string | null;
+          email_required?: boolean;
+          email_sent?: boolean;
+          email_attempts?: number;
+          email_last_error?: string | null;
+          emailed_at?: string | null;
+          email_claimed_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'notifications_recipient_id_fkey';
+            columns: ['recipient_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
     };
     Views: {
       company_awarded_events: {
@@ -1882,6 +2154,24 @@ export type Database = {
             referencedColumns: ['id'];
           },
         ];
+      };
+      my_conversations: {
+        Row: {
+          id: string;
+          type: ConversationType;
+          title: string | null;
+          counterpart_label: string;
+          counterpart_logo_url: string | null;
+          last_message_at: string | null;
+          last_message_preview: string | null;
+          unread_count: number;
+          is_locked: boolean;
+          contacts_unlocked: boolean;
+          event_id: string | null;
+          rfq_id: string | null;
+          booking_id: string | null;
+        };
+        Relationships: [];
       };
     };
     Functions: {
@@ -2295,6 +2585,82 @@ export type Database = {
         };
         Returns: number;
       };
+      is_conversation_participant: {
+        Args: {
+          p_conversation_id: string;
+        };
+        Returns: boolean;
+      };
+      conversation_contacts_unlocked: {
+        Args: {
+          p_conversation_id: string;
+        };
+        Returns: boolean;
+      };
+      notification_requires_email: {
+        Args: {
+          p_type: NotificationType;
+        };
+        Returns: boolean;
+      };
+      send_chat_message: {
+        Args: {
+          p_conversation_id: string;
+          p_body: string;
+          p_attachment_path?: string | null;
+          p_attachment_name?: string | null;
+        };
+        Returns: Array<{
+          id: string;
+          conversation_id: string;
+          sender_id: string | null;
+          body: string;
+          attachment_path: string | null;
+          attachment_name: string | null;
+          is_system_message: boolean;
+          is_redacted: boolean;
+          created_at: string;
+        }>;
+      };
+      mark_conversation_read: {
+        Args: {
+          p_conversation_id: string;
+        };
+        Returns: string;
+      };
+      mark_notifications_read: {
+        Args: {
+          p_ids?: string[] | null;
+        };
+        Returns: number;
+      };
+      claim_pending_email_notifications: {
+        Args: {
+          p_limit?: number;
+          p_daily_cap?: number;
+        };
+        Returns: Array<{
+          id: string;
+          recipient_id: string;
+          recipient_email: string;
+          preferred_locale: string;
+          type: NotificationType;
+          title: string;
+          body: string;
+          params: Json;
+          action_url: string | null;
+          email_attempts: number;
+          created_at: string;
+        }>;
+      };
+      mark_notification_emailed: {
+        Args: {
+          p_id: string;
+          p_ok: boolean;
+          p_error?: string | null;
+        };
+        Returns: undefined;
+      };
     };
     Enums: {
       user_role: UserRole;
@@ -2315,6 +2681,8 @@ export type Database = {
       quotation_status: QuotationStatus;
       booking_status: BookingStatus;
       task_status: TaskStatus;
+      conversation_type: ConversationType;
+      notification_type: NotificationType;
     };
     CompositeTypes: {
       [_ in never]: never;
