@@ -13,6 +13,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { requireRoleProfile } from '@/features/auth/queries';
 import { OpenChatButton } from '@/features/chat/components/OpenChatButton';
 import { getConversationIdByRfqId } from '@/features/chat/queries';
+import { getAvailableGateways } from '@/features/payments/actions';
 import { BookingSummaryCard } from '@/features/rfq/components/BookingSummaryCard';
 import { CompanyRfqDetailActions } from '@/features/rfq/components/CompanyRfqDetailActions';
 import { NegotiationTimeline } from '@/features/rfq/components/NegotiationTimeline';
@@ -65,11 +66,12 @@ export default async function CompanyRfqDetailPage({
 }: CompanyRfqDetailPageProps) {
   const { id } = await params;
   const session = await requireRoleProfile('company');
-  const [locale, t, data, conversationId] = await Promise.all([
+  const [locale, t, data, conversationId, availableGateways] = await Promise.all([
     getLocale(),
     getTranslations('rfq.companyDetail'),
     getCompanyRfqDetail(session.userId, id),
     getConversationIdByRfqId(id),
+    getAvailableGateways(),
   ]);
 
   if (!data) {
@@ -357,6 +359,7 @@ export default async function CompanyRfqDetailPage({
           perspective="company"
           counterpartyName={rfq.vendor?.businessName}
           categoryLabel={categoryName}
+          availableGateways={availableGateways}
         />
       )}
 

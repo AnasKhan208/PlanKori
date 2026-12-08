@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import type {
   CompanyRow,
@@ -311,6 +311,57 @@ export async function deletePlankoriTestUsers(
     await admin.from('event_tasks').delete().in('booking_id', bookingIds);
   }
 
+  // Clear funded_payment_id and payments first (ON DELETE RESTRICT on payments & milestones)
+  const milestoneIdSet = new Set<string>();
+  const { data: msPayerRows } = await admin
+    .from('escrow_milestones')
+    .select('id')
+    .in('payer_id', userIds);
+  for (const r of msPayerRows ?? []) milestoneIdSet.add(r.id);
+
+  const { data: msPayeeRows } = await admin
+    .from('escrow_milestones')
+    .select('id')
+    .in('payee_id', userIds);
+  for (const r of msPayeeRows ?? []) milestoneIdSet.add(r.id);
+
+  if (hostEventIds.length > 0) {
+    const { data: msEvtRows } = await admin
+      .from('escrow_milestones')
+      .select('id')
+      .in('event_id', hostEventIds);
+    for (const r of msEvtRows ?? []) milestoneIdSet.add(r.id);
+  }
+  if (bookingIds.length > 0) {
+    const { data: msBkgRows } = await admin
+      .from('escrow_milestones')
+      .select('id')
+      .in('booking_id', bookingIds);
+    for (const r of msBkgRows ?? []) milestoneIdSet.add(r.id);
+  }
+
+  const milestoneIds = Array.from(milestoneIdSet);
+  const { data: subRows } = await admin
+    .from('subscriptions')
+    .select('id')
+    .in('subscriber_id', userIds);
+  const subscriptionIds = (subRows ?? []).map((s) => s.id);
+
+  if (milestoneIds.length > 0) {
+    await admin
+      .from('escrow_milestones')
+      .update({ funded_payment_id: null })
+      .in('id', milestoneIds);
+  }
+  await admin.from('payments').delete().in('payer_id', userIds);
+  await admin.from('payments').delete().in('payee_id', userIds);
+  if (milestoneIds.length > 0) {
+    await admin.from('payments').delete().in('milestone_id', milestoneIds);
+  }
+  if (subscriptionIds.length > 0) {
+    await admin.from('payments').delete().in('subscription_id', subscriptionIds);
+  }
+
   await admin.from('escrow_milestones').delete().in('payer_id', userIds);
   await admin.from('escrow_milestones').delete().in('payee_id', userIds);
   if (hostEventIds.length > 0) {
@@ -368,6 +419,9 @@ export async function deletePlankoriTestUsers(
     rateLimitKeys.push(`task-write:${uid}`);
     rateLimitKeys.push(`task-reorder:${uid}`);
     rateLimitKeys.push(`event-complete:${uid}`);
+    rateLimitKeys.push(`pay:${uid}`);
+    rateLimitKeys.push(`pay-reconcile:${uid}`);
+    rateLimitKeys.push(`pay-status:${uid}`);
     rateLimitKeys.push(`msg:${uid}`);
     rateLimitKeys.push(`msg-action:${uid}`);
     rateLimitKeys.push(`mark-read:${uid}`);
@@ -1855,8 +1909,8 @@ export async function releaseBookingDatesWithAdmin(
 
 /**
  * S8 T1 helper simulating S11 verified payment funding of Track 1 advance:
- * sets Track 1 advance milestone to 'funded', transitions event to 'in_progress',
- * and calls service-role confirm_booking on every pending_advance booking of the event.
+ * kept as the fast service-role shortcut for S8/S9 non-payment specs.
+ * S11a payment specs use live mock-gateway checkout or fundMilestoneViaMockCompleteWithAdmin.
  */
 export async function simulateAdvanceFunded(eventId: string): Promise<void> {
   const env = loadSeedEnv({ requireAllowDevSeed: true });
@@ -2400,3 +2454,178 @@ export async function seedEventInvitationWithAdmin(params: {
     throw new Error(`seedEventInvitationWithAdmin failed: ${error.message}`);
   }
 }
+
+export type PaymentRowAdmin = Database['public']['Tables']['payments']['Row'];
+
+export async function readPaymentsForMilestoneWithAdmin(
+  milestoneId: string
+): Promise<PaymentRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin
+    .from('payments')
+    .select('*')
+    .eq('milestone_id', milestoneId)
+    .order('created_at', { ascending: false });
+  if (error) {
+    throw new Error(`readPaymentsForMilestoneWithAdmin failed: ${error.message}`);
+  }
+  return data ?? [];
+}
+
+export async function readPaymentsForUserWithAdmin(
+  userId: string
+): Promise<PaymentRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin
+    .from('payments')
+    .select('*')
+    .or(`payer_id.eq.${userId},payee_id.eq.${userId}`)
+    .order('created_at', { ascending: false });
+  if (error) {
+    throw new Error(`readPaymentsForUserWithAdmin failed: ${error.message}`);
+  }
+  return data ?? [];
+}
+
+export async function readPaymentByReferenceWithAdmin(
+  paymentReference: string
+): Promise<PaymentRowAdmin | null> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin
+    .from('payments')
+    .select('*')
+    .eq('payment_reference', paymentReference)
+    .maybeSingle();
+  if (error) {
+    throw new Error(`readPaymentByReferenceWithAdmin failed: ${error.message}`);
+  }
+  return data;
+}
+
+export async function readRefundObligationsForMilestoneWithAdmin(
+  milestoneId: string
+): Promise<PaymentRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin
+    .from('payments')
+    .select('*')
+    .eq('milestone_id', milestoneId)
+    .eq('purpose', 'refund')
+    .order('created_at', { ascending: false });
+  if (error) {
+    throw new Error(`readRefundObligationsForMilestoneWithAdmin failed: ${error.message}`);
+  }
+  return data ?? [];
+}
+
+export async function fundMilestoneViaMockCompleteWithAdmin(params: {
+  milestoneId: string;
+  payerEmail: string;
+  gateway?: Database['public']['Enums']['payment_gateway'];
+  trxId?: string;
+}): Promise<Record<string, unknown>> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const gateway = params.gateway ?? 'sslcommerz';
+
+  const userClient = await createScopedUserClientForSeedHelper(
+    params.payerEmail,
+    env.seedUserPassword
+  );
+
+  const { data: sessionData, error: sessErr } = await userClient.rpc(
+    'create_payment_session',
+    {
+      p_milestone_id: params.milestoneId,
+      p_gateway: gateway,
+    }
+  );
+  const sessObj =
+    typeof sessionData === 'object' &&
+    sessionData !== null &&
+    !Array.isArray(sessionData)
+      ? (sessionData as Record<string, unknown>)
+      : null;
+  const paymentRef =
+    typeof sessObj?.payment_reference === 'string'
+      ? sessObj.payment_reference
+      : null;
+  const rawAmount = sessObj?.amount ?? sessObj?.gross_amount;
+  const grossAmount =
+    typeof rawAmount === 'number' ? rawAmount : Number(rawAmount ?? 0);
+
+  if (sessErr) {
+    throw new Error(
+      `fundMilestoneViaMockCompleteWithAdmin session failed: ${sessErr.message}`
+    );
+  }
+  if (!paymentRef) {
+    throw new Error(
+      'fundMilestoneViaMockCompleteWithAdmin session failed: missing payment_reference'
+    );
+  }
+  if (!Number.isFinite(grossAmount) || grossAmount <= 0) {
+    throw new Error(
+      `fundMilestoneViaMockCompleteWithAdmin session failed: invalid amount (${String(rawAmount)})`
+    );
+  }
+
+  const suffix = randomBytes(4).toString('hex').toUpperCase();
+  const trxId =
+    params.trxId ??
+    (gateway === 'sslcommerz' ? `MOCK-SSLC-${suffix}` : `MOCK-BKASH-${suffix}`);
+
+  const { data: completeData, error: compErr } = await admin.rpc(
+    'complete_payment',
+    {
+      p_payment_reference: paymentRef,
+      p_gateway: gateway,
+      p_verified: {
+        gateway_trx_id: trxId,
+        gateway_val_id: gateway === 'sslcommerz' ? `VAL-${suffix}` : null,
+        amount: grossAmount.toFixed(2),
+        currency: 'BDT',
+        raw_payload:
+          gateway === 'sslcommerz'
+            ? {
+                tran_id: paymentRef,
+                val_id: `VAL-${suffix}`,
+                status: 'VALID',
+                amount: grossAmount.toFixed(2),
+                currency: 'BDT',
+                bank_tran_id: trxId,
+              }
+            : {
+                paymentID: `PAY-${suffix}`,
+                trxID: trxId,
+                transactionStatus: 'Completed',
+                amount: grossAmount.toFixed(2),
+                currency: 'BDT',
+                merchantInvoiceNumber: paymentRef,
+              },
+      },
+    }
+  );
+
+  if (compErr) {
+    throw new Error(
+      `fundMilestoneViaMockCompleteWithAdmin complete failed: ${compErr.message}`
+    );
+  }
+
+  return (
+    (typeof completeData === 'object' && completeData !== null && !Array.isArray(completeData)
+      ? (completeData as Record<string, unknown>)
+      : {})
+  );
+}
+
+export async function createScopedClientForTestUserWithAdmin(email: string) {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  return createScopedUserClientForSeedHelper(email, env.seedUserPassword);
+}
+

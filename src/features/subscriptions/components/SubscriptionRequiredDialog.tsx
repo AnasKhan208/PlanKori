@@ -98,10 +98,6 @@ export function SubscriptionRequiredDialog({
               ))}
             </ul>
           </div>
-
-          <p className="rounded-lg border border-border bg-muted/40 px-3.5 py-2.5 text-xs text-muted-foreground">
-            {t('checkoutComingSoonNote')}
-          </p>
         </div>
 
         <DialogFooter className="flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
@@ -116,23 +112,16 @@ export function SubscriptionRequiredDialog({
           >
             {tCommon('close')}
           </DialogClose>
-          <Button
-            type="button"
-            disabled
-            data-testid="dialog-checkout-coming-soon-btn"
-            className="min-h-11 px-4 font-semibold"
-          >
-            {t('subscribeButton')}
-          </Button>
           <Link
             href="/settings/subscription"
             onClick={() => onOpenChange(false)}
+            data-testid="dialog-go-to-subscription-btn"
             className={cn(
               buttonVariants({ variant: 'default' }),
               'min-h-11 gap-1.5 px-4 font-semibold'
             )}
           >
-            <span>{t('manageSubscriptionLink')}</span>
+            <span>{t('subscribeButton')}</span>
             <ArrowUpRightIcon className="size-4" />
           </Link>
         </DialogFooter>

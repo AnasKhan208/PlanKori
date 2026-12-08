@@ -63,7 +63,7 @@ const BOOKING_SELECT_COLUMNS =
   'id, booking_reference, event_id, company_id, vendor_id, rfq_id, quotation_id, vendor_service_id, service_date, service_end_date, agreed_amount, commission_rate_pct, delivery_address, status, created_at, updated_at' as const;
 
 const MILESTONE_SELECT_COLUMNS =
-  'id, track, event_id, bid_id, booking_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status' as const;
+  'id, track, event_id, bid_id, booking_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status, funded_at, funded_payment_id' as const;
 
 export interface CompanyRfqQuotaSummary {
   periodMonth: string;
@@ -304,6 +304,8 @@ function mapMilestoneRow(
     | 'net_payout_amount'
     | 'due_date'
     | 'status'
+    | 'funded_at'
+    | 'funded_payment_id'
   >
 ): EscrowMilestoneItem {
   return {
@@ -322,6 +324,8 @@ function mapMilestoneRow(
     netPayoutAmount: Number(row.net_payout_amount),
     dueDate: row.due_date,
     status: row.status,
+    fundedAt: row.funded_at,
+    fundedPaymentId: row.funded_payment_id,
   };
 }
 

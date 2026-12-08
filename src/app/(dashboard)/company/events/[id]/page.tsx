@@ -7,6 +7,7 @@ import { getCompanyBiddingContext } from '@/features/bidding/queries';
 import { getCompanyEventExecutionData } from '@/features/bookings/queries';
 import { OpenChatButton } from '@/features/chat/components/OpenChatButton';
 import { getCompanyEventConversationMap } from '@/features/chat/queries';
+import { getAvailableGateways } from '@/features/payments/actions';
 import { CompanyEventWorkspaceTabs } from '@/features/rfq/components/CompanyEventWorkspaceTabs';
 import { getCompanyAwardedEventDetail } from '@/features/rfq/queries';
 import { Link } from '@/i18n/navigation';
@@ -49,7 +50,7 @@ export default async function CompanyAwardedEventDetailPage({
     notFound();
   }
 
-  const [execution, conversationMap] = await Promise.all([
+  const [execution, conversationMap, availableGateways] = await Promise.all([
     getCompanyEventExecutionData({
       userId: session.userId,
       companyId: compContext.companyId,
@@ -60,6 +61,7 @@ export default async function CompanyAwardedEventDetailPage({
       readyForCompletionAt: detail.event.readyForCompletionAt,
     }),
     getCompanyEventConversationMap([detail.event.id]),
+    getAvailableGateways(),
   ]);
 
   const conversationId = conversationMap[detail.event.id] ?? null;
@@ -93,6 +95,8 @@ export default async function CompanyAwardedEventDetailPage({
         detail={detail}
         execution={execution}
         initialTab={initialTab}
+        availableGateways={availableGateways}
+        conversationId={conversationId}
       />
     </div>
   );

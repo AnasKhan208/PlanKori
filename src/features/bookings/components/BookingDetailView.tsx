@@ -2,6 +2,7 @@
 
 import {
   ArrowLeftIcon,
+  CalendarCheck2Icon,
   CalendarClockIcon,
   CalendarDaysIcon,
   ExternalLinkIcon,
@@ -25,8 +26,13 @@ import { Link } from '@/i18n/navigation';
 import { toBengaliDigits } from '@/lib/utils/currency';
 import { formatDhakaDate, formatDhakaDateTime } from '@/lib/utils/date';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
-import { EscrowMilestoneStepper } from '@/components/shared/EscrowMilestoneStepper';
+import type { MilestoneCardData } from '@/features/payments/components/MilestoneCard';
+import { MilestoneScheduleList } from '@/features/payments/components/MilestoneScheduleList';
 import { OpenChatButton } from '@/features/chat/components/OpenChatButton';
+import {
+  isTrack2ContractFundable,
+  type AvailableGateways,
+} from '@/lib/payments/helpers';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
@@ -43,12 +49,14 @@ interface BookingDetailViewProps {
   detail: BookingDetailData;
   perspective: 'company' | 'vendor';
   conversationId?: string | null;
+  availableGateways?: AvailableGateways;
 }
 
 export function BookingDetailView({
   detail,
   perspective,
   conversationId,
+  availableGateways = { sslcommerz: false, bkash: false },
 }: BookingDetailViewProps) {
   const locale = useLocale();
   const t = useTranslations('bookings.detail');
@@ -179,6 +187,21 @@ export function BookingDetailView({
             </Alert>
           )}
 
+          {(booking.status === 'confirmed' ||
+            booking.status === 'in_delivery' ||
+            booking.status === 'delivered' ||
+            booking.status === 'completed') && (
+            <Alert
+              data-testid="detail-date-locked-banner"
+              className="border-emerald-600/35 bg-emerald-50/60 text-foreground"
+            >
+              <CalendarCheck2Icon className="size-4 text-emerald-700" />
+              <AlertDescription className="text-xs font-medium text-emerald-900 sm:text-sm">
+                {t('dateLockedBanner')}
+              </AlertDescription>
+            </Alert>
+          )}
+
           {booking.status === 'cancelled' && booking.cancellationReason && (
             <Alert variant="destructive" data-testid="booking-cancelled-reason">
               <AlertTitle>{t('cancelledReasonTitle')}</AlertTitle>
@@ -297,12 +320,13 @@ export function BookingDetailView({
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <EscrowMilestoneStepper
-            milestones={booking.milestones}
+          <MilestoneScheduleList
+            milestones={booking.milestones as MilestoneCardData[]}
             perspective={perspective}
-            showCommission={perspective === 'vendor'}
-            showDecimals={true}
-            showPaymentsNote={true}
+            track="company_to_vendor"
+            contractFundable={isTrack2ContractFundable(booking.status)}
+            availableGateways={availableGateways}
+            conversationId={conversationId}
           />
         </CardContent>
       </Card>

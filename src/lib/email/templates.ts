@@ -85,6 +85,8 @@ function getLocalizedCopy(
   const eventTitle = readParamString(params, 'eventTitle', 'your event');
   const bookingRef = readParamString(params, 'bookingReference', 'your booking');
   const entityName = readParamString(params, 'entityName', 'your business');
+  const milestoneTitle = readParamString(params, 'milestoneTitle', '');
+  const amount = readParamString(params, 'amount', '');
   const status = readParamString(params, 'status', '');
 
   if (locale === 'bn') {
@@ -136,9 +138,21 @@ function getLocalizedCopy(
         };
       case 'milestone_funded':
         return {
-          subject: 'এসক্রো মাইলস্টোন ফান্ড হয়েছে',
+          subject: milestoneTitle
+            ? `এসক্রো মাইলস্টোন ফান্ড হয়েছে: ${milestoneTitle}`
+            : 'এসক্রো মাইলস্টোন ফান্ড হয়েছে',
           heading: 'মাইলস্টোন পেমেন্ট সম্পন্ন',
-          body: 'একটি এসক্রো মাইলস্টোন সফলভাবে ফান্ড করা হয়েছে। PlanKori-তে বিস্তারিত দেখুন।',
+          body: milestoneTitle
+            ? `${milestoneTitle}${amount ? ` (৳ ${amount})` : ''} সফলভাবে এসক্রোতে ফান্ড হয়েছে। PlanKori-তে বিস্তারিত দেখুন।`
+            : 'একটি এসক্রো মাইলস্টোন সফলভাবে ফান্ড করা হয়েছে। PlanKori-তে বিস্তারিত দেখুন।',
+          ctaLabel,
+          footer,
+        };
+      case 'payment_refund_pending':
+        return {
+          subject: 'বিরোধপূর্ণ পেমেন্টের রিফান্ড রেকর্ড হয়েছে',
+          heading: 'রিফান্ড প্রক্রিয়াধীন',
+          body: `আপনার ${amount ? `৳ ${amount} ` : ''}পেমেন্টটি প্রয়োগ করা যায়নি কারণ চুক্তি বা বুকিংয়ের তারিখ পরিবর্তন হয়েছে। আপনার রিফান্ড রেকর্ড করা হয়েছে এবং পরবর্তী ধাপে প্রক্রিয়া করা হবে।`,
           ctaLabel,
           footer,
         };
@@ -224,9 +238,21 @@ function getLocalizedCopy(
       };
     case 'milestone_funded':
       return {
-        subject: 'Escrow milestone funded',
+        subject: milestoneTitle
+          ? `Escrow milestone funded: ${milestoneTitle}`
+          : 'Escrow milestone funded',
         heading: 'Escrow Milestone Funded',
-        body: 'An escrow milestone has been funded on PlanKori. Open your workspace to inspect the schedule.',
+        body: milestoneTitle
+          ? `${milestoneTitle}${amount ? ` (BDT ${amount})` : ''} has been funded in escrow on PlanKori. Open your workspace to inspect the schedule.`
+          : 'An escrow milestone has been funded on PlanKori. Open your workspace to inspect the schedule.',
+        ctaLabel,
+        footer,
+      };
+    case 'payment_refund_pending':
+      return {
+        subject: 'Refund recorded for conflicting payment',
+        heading: 'Refund Pending',
+        body: `Your payment${amount ? ` of BDT ${amount}` : ''} could not be applied because the contract or booking date changed. A refund has been recorded and will be processed.`,
         ctaLabel,
         footer,
       };

@@ -130,29 +130,30 @@ sequenceDiagram
     SA->>DB: INSERT 3 company_to_vendor escrow_milestones + conversation
 ```
 
-### 3.3 Scenario C: Escrow Milestone Payment via SSLCommerz & Server Verification
+### 3.3 Scenario C: Escrow Milestone Payment via SSLCommerz & bKash Server Verification (`S11a`)
 
 ```mermaid
 sequenceDiagram
     actor P as "Payer (Host or Company)"
     participant SA as "Server Action (initiateMilestonePayment)"
-    participant GW as "SSLCommerz Sandbox"
-    participant IPN as "Route Handler (/api/payments/sslcommerz/ipn)"
-    participant DB as "PostgreSQL (Admin Client)"
+    participant GW as "SSLCommerz / bKash Sandbox"
+    participant CB as "IPN or Callback (/api/payments/*)"
+    participant DB as "PostgreSQL (create_payment_session & complete_payment)"
 
-    P->>SA: Click "Fund Advance Milestone"
-    SA->>DB: Verify payer ownership & milestone.status == 'pending'
-    SA->>DB: INSERT payments (status='initiated', amount=gross_amount)
-    SA->>GW: POST /gwprocess/v4/api.php (tran_id=payment_reference, amount, ipn_url)
-    GW-->>SA: Return GatewayPageURL + sessionkey
-    SA-->>P: Redirect browser to SSLCommerz Sandbox
-    P->>GW: Complete sandbox payment (bKash/Card mock)
-    GW->>IPN: POST IPN payload (tran_id, val_id, amount, status)
-    IPN->>GW: GET validationserverAPI.php?val_id=... (Server-to-Server verify!)
-    GW-->>IPN: Verified status='VALID', currency='BDT', amount matches
-    IPN->>DB: Idempotency check (gateway_trx_id not yet succeeded)
-    IPN->>DB: UPDATE payments='succeeded', milestone='funded', event/booking='in_progress'/'confirmed'
-    IPN->>DB: Lock vendor_availability='booked' (if booking advance)
+    P->>SA: Click "Pay Milestone" -> choose SSLCommerz or bKash
+    SA->>DB: RPC create_payment_session (checks payer, sequence order, contract & date availability)
+    DB-->>SA: Return payment_reference (PKP-...) + server gross_amount
+    SA->>GW: POST session create (SSLCommerz v4 or bKash grant+create mode=0011)
+    GW-->>SA: Return checkout URL + sessionkey / paymentID
+    SA->>DB: RPC record_payment_session (store gateway_session_key)
+    SA-->>P: Return checkoutUrl (client navigates to hosted sandbox)
+    P->>GW: Authorize sandbox payment
+    GW->>CB: POST IPN / Callback or GET bKash callback (cookie-independent)
+    CB->>GW: Server-to-Server verify (validationserverAPI.php or bKash execute / payment/status)
+    GW-->>CB: Verified status, exact amount (BDT), trx_id, whitelisted payload
+    CB->>DB: Service-role RPC complete_payment (FOR UPDATE idempotent commit)
+    DB->>DB: payments='succeeded', milestone='funded', event='in_progress' / confirm_booking + unlock chat
+    CB-->>P: HTTP 303 redirect to /payments/result?ref=PKP-...
 ```
 
 ---
@@ -160,7 +161,7 @@ sequenceDiagram
 ## 4. Auth & Session Strategy
 
 - **Cookie-Based SSR Sessions:** Uses `@supabase/ssr` (`createServerClient` in Server Components/Actions, `createBrowserClient` in Client Components).
-- **Proxy (`src/proxy.ts`):** Next.js 16 replacement for `middleware.ts`. Refreshes expired JWT access tokens via `supabase.auth.getUser()` on every matching request and enforces coarse route-group guards (`/host/*`, `/company/*`, `/vendor/*`, `/admin/*`, `/settings/*`, `/messages/*`, `/notifications/*`).
+- **Proxy (`src/proxy.ts`):** Next.js 16 replacement for `middleware.ts`. Refreshes expired JWT access tokens via `supabase.auth.getUser()` on every matching request and enforces coarse route-group guards (`/host/*`, `/company/*`, `/vendor/*`, `/admin/*`, `/settings/*`, `/messages/*`, `/notifications/*`, `/payments/*`). `/api/*` routes are excluded from the proxy matcher so gateway IPN and cross-site POST/GET payment callbacks execute cookie-independently with `service_role`.
 - **Strict Identity & Role Rule:** Server code **never** trusts `supabase.auth.getSession()` alone, JWT claims, or `auth.users.raw_user_meta_data` / `user_metadata` for roles (users can mutate their own `user_metadata`). Server layouts and actions always authenticate via `await supabase.auth.getUser()` and read authoritative `role` and `is_active` from `public.profiles`.
 
 ---
@@ -222,6 +223,8 @@ sequenceDiagram
 | `BKASH_USERNAME` | **Server-Only** | Yes | bKash Sandbox Merchant Username |
 | `BKASH_PASSWORD` | **Server-Only** | Yes | bKash Sandbox Merchant Password |
 | `BKASH_BASE_URL` | Server-Only | Yes | `https://tokenized.sandbox.bka.sh/v1.2.0-beta` |
+| `PAYMENT_GATEWAYS_ENABLED` | **Server-Only** | No | Comma-separated enabled gateways (`sslcommerz,bkash` default) |
+| `GATEWAY_MOCK_BASE_URL` | **Server-Only (Dev/Test Only)** | No | Mock gateway URL for Playwright E2E; throws at startup if set in `NODE_ENV=production` or `SSLCOMMERZ_IS_LIVE=true` |
 | `CRON_SECRET` | **Server-Only** | Yes | Bearer secret authenticating `/api/cron/daily-maintenance` |
 
 ---

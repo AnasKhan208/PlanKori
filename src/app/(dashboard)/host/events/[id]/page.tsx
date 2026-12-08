@@ -45,7 +45,9 @@ import {
   normalizeTimeToHHMM,
 } from '@/lib/utils/date';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
-import { EscrowMilestoneStepper } from '@/components/shared/EscrowMilestoneStepper';
+import { getAvailableGateways } from '@/features/payments/actions';
+import { MilestoneScheduleList } from '@/features/payments/components/MilestoneScheduleList';
+import type { MilestoneCardData } from '@/features/payments/components/MilestoneCard';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { buttonVariants } from '@/components/ui/button';
 import {
@@ -83,11 +85,12 @@ export default async function HostEventDetailPage({
   const { id } = await params;
   const session = await requireRoleProfile('host');
 
-  const [locale, t, event, quota] = await Promise.all([
+  const [locale, t, event, quota, availableGateways] = await Promise.all([
     getLocale(),
     getTranslations('events.detail'),
     getHostEventDetail(session.userId, id),
     getHostMonthlyQuotaSummary(session.userId),
+    getAvailableGateways(),
   ]);
 
   if (!event) {
@@ -280,11 +283,15 @@ export default async function HostEventDetailPage({
               </div>
 
               {event.milestones.length > 0 && (
-                <EscrowMilestoneStepper
-                  milestones={event.milestones}
+                <MilestoneScheduleList
+                  milestones={event.milestones as MilestoneCardData[]}
                   perspective="host"
-                  showDecimals={true}
-                  showPaymentsNote={true}
+                  track="host_to_company"
+                  contractFundable={
+                    event.status === 'awarded' || event.status === 'in_progress'
+                  }
+                  availableGateways={availableGateways}
+                  conversationId={awardedConversationId}
                 />
               )}
             </CardContent>

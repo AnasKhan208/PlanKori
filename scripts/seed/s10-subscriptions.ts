@@ -101,21 +101,30 @@ export const s10SubscriptionsSeed: SeedSliceModule = {
             ).toISOString()
           : null;
 
-      await admin
+      const { data: existingSubs } = await admin
         .from('subscriptions')
-        .delete()
-        .eq('subscriber_id', account.userId);
+        .select('id')
+        .eq('subscriber_id', account.userId)
+        .order('created_at', { ascending: false });
 
-      const { error: subErr } = await admin.from('subscriptions').insert({
+      const subPayload = {
         subscriber_id: account.userId,
         plan_id: planId,
-        billing_cycle: 'monthly',
-        status: 'active',
+        billing_cycle: 'monthly' as const,
+        status: 'active' as const,
         current_period_start: nowIso,
         current_period_end: periodEndIso,
         grace_period_end: graceEndIso,
         cancel_at_period_end: false,
-      });
+      };
+
+      const firstSub = existingSubs?.[0];
+      const { error: subErr } = firstSub
+        ? await admin
+            .from('subscriptions')
+            .update(subPayload)
+            .eq('id', firstSub.id)
+        : await admin.from('subscriptions').insert(subPayload);
 
       if (subErr) {
         throw new Error(

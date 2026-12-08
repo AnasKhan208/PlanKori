@@ -30,6 +30,7 @@ export const ALL_NOTIFICATION_TYPES: readonly NotificationType[] = [
   'dispute_opened',
   'dispute_resolved',
   'review_received',
+  'payment_refund_pending',
 ] as const;
 
 export const CRITICAL_EMAIL_NOTIFICATION_TYPES: readonly NotificationType[] = [
@@ -42,6 +43,7 @@ export const CRITICAL_EMAIL_NOTIFICATION_TYPES: readonly NotificationType[] = [
   'dispute_opened',
   'dispute_resolved',
   'subscription_expiring',
+  'payment_refund_pending',
 ] as const;
 
 export function isCriticalEmailNotificationType(

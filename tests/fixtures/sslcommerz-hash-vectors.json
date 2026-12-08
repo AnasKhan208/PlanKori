@@ -1,0 +1,33 @@
+{
+  "source": "Official SSLCommerz IPN Hash Verification Algorithm (SSLCOMMERZ_hash_verify): explode verify_key by comma, add store_passwd=md5(storePassword), sort keys ASCII-alphabetically (ksort), join key=value with '&', compute md5(). Verified against SSLCommerz PHP/Node reference implementation.",
+  "vectors": [
+    {
+      "name": "standard_valid_escrow_payment",
+      "storePassword": "qwerty",
+      "verifyKey": "amount,bank_tran_id,currency,status,tran_id,val_id",
+      "payload": {
+        "amount": "150000.10",
+        "bank_tran_id": "240101123456",
+        "currency": "BDT",
+        "status": "VALID",
+        "tran_id": "PKP-20261208-ABCD1234",
+        "val_id": "240101999999"
+      },
+      "expectedSign": "88c827a325c54daaa1e4caddb9f7f574"
+    },
+    {
+      "name": "unsorted_verify_key_subscription_validated",
+      "storePassword": "testbox_password_123",
+      "verifyKey": "val_id,tran_id,amount,currency,status,store_id",
+      "payload": {
+        "val_id": "VAL-987654321",
+        "tran_id": "PKP-20261208-ZZZZ9999",
+        "amount": "3000.00",
+        "currency": "BDT",
+        "status": "VALIDATED",
+        "store_id": "testbox"
+      },
+      "expectedSign": "67fb4bd51d37f82647e5bd7adab1206b"
+    }
+  ]
+}

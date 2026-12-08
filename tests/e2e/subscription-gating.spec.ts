@@ -101,8 +101,11 @@ test.describe('S10 Subscription Gating, Lifecycle, Non-Accepting Vendor & Commis
         hostPage.getByTestId('subscription-required-dialog')
       ).toBeVisible();
       await expect(
-        hostPage.getByTestId('dialog-checkout-coming-soon-btn')
-      ).toBeDisabled();
+        hostPage.getByTestId('dialog-go-to-subscription-btn')
+      ).toBeEnabled();
+      await expect(
+        hostPage.getByTestId('dialog-go-to-subscription-btn')
+      ).toHaveAttribute('href', /\/settings\/subscription$/);
 
       // 2. Admin grants host_monthly on /admin/subscriptions
       await adminPage.goto('/admin/subscriptions');

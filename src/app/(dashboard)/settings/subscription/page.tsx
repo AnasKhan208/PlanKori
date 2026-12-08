@@ -1,6 +1,8 @@
 import { ArrowRightIcon, ShieldCheckIcon } from 'lucide-react';
 import { getTranslations } from 'next-intl/server';
 import { requireAuthenticatedProfile } from '@/features/auth/queries';
+import { getAvailableGateways } from '@/features/payments/actions';
+import { getUserSubscriptionPayments } from '@/features/payments/queries';
 import { FairUseMeter } from '@/features/subscriptions/components/FairUseMeter';
 import { FreeEventsMeter } from '@/features/subscriptions/components/FreeEventsMeter';
 import { SubscriptionStatusCard } from '@/features/subscriptions/components/SubscriptionStatusCard';
@@ -59,7 +61,11 @@ export default async function SubscriptionSettingsPage() {
     );
   }
 
-  const summary = await getActiveSubscriptionWithUsage();
+  const [summary, availableGateways, paymentHistory] = await Promise.all([
+    getActiveSubscriptionWithUsage(),
+    getAvailableGateways(),
+    getUserSubscriptionPayments(session.userId),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -86,7 +92,11 @@ export default async function SubscriptionSettingsPage() {
 
       {summary ? (
         <>
-          <SubscriptionStatusCard summary={summary} />
+          <SubscriptionStatusCard
+            summary={summary}
+            availableGateways={availableGateways}
+            paymentHistory={paymentHistory}
+          />
 
           <div className="space-y-3">
             <h2 className="text-base font-bold text-foreground sm:text-lg">

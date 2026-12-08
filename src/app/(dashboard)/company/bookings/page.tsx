@@ -11,6 +11,7 @@ import { requireRoleProfile } from '@/features/auth/queries';
 import { BookingCard } from '@/features/bookings/components/BookingCard';
 import { CompanyBookingsFilterBar } from '@/features/bookings/components/CompanyBookingsFilterBar';
 import { getCompanyBookingsList } from '@/features/bookings/queries';
+import { getAvailableGateways } from '@/features/payments/actions';
 import {
   BOOKING_FILTER_TABS,
   type BookingFilterTab,
@@ -63,10 +64,11 @@ export default async function CompanyBookingsPage({
   const session = await requireRoleProfile('company');
   const raw = await searchParams;
 
-  const [locale, t, result] = await Promise.all([
+  const [locale, t, result, availableGateways] = await Promise.all([
     getLocale(),
     getTranslations('bookings.companyList'),
     getCompanyBookingsList(session.userId, raw),
+    getAvailableGateways(),
   ]);
 
   const fmtNum = (n: number) =>
@@ -180,6 +182,7 @@ export default async function CompanyBookingsPage({
               perspective="company"
               showMilestones={false}
               showActions={false}
+              availableGateways={availableGateways}
             />
           ))}
         </div>

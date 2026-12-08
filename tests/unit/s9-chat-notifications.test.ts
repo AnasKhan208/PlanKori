@@ -266,9 +266,9 @@ describe('S9 notifications, URL safety & EN/BN translation completeness (D3, D6,
     expect(isSafeNotificationActionUrl('/messages\nLocation: evil')).toBe(false);
   });
 
-  it('has complete EN and BN translations for all 27 notification_type values and 18 system_key values', () => {
-    expect(ALL_NOTIFICATION_TYPES).toHaveLength(27);
-    expect(SYSTEM_MESSAGE_KEYS).toHaveLength(18);
+  it('has complete EN and BN translations for all 28 notification_type values and 20 system_key values', () => {
+    expect(ALL_NOTIFICATION_TYPES).toHaveLength(28);
+    expect(SYSTEM_MESSAGE_KEYS).toHaveLength(20);
 
     const enTypes = enMessages.notifications.types as Record<
       string,
@@ -323,8 +323,8 @@ describe('S9 notifications, URL safety & EN/BN translation completeness (D3, D6,
 });
 
 describe('S9 transactional email templates, dispatcher & cron auth (D7)', () => {
-  it('identifies strictly the 9 critical email notification types', () => {
-    expect(CRITICAL_EMAIL_NOTIFICATION_TYPES).toHaveLength(9);
+  it('identifies strictly the 10 critical email notification types', () => {
+    expect(CRITICAL_EMAIL_NOTIFICATION_TYPES).toHaveLength(10);
     for (const type of ALL_NOTIFICATION_TYPES) {
       const expected = (
         CRITICAL_EMAIL_NOTIFICATION_TYPES as readonly string[]
@@ -370,6 +370,18 @@ describe('S9 transactional email templates, dispatcher & cron auth (D7)', () => 
     expect(renderedBn.html).toContain('lang="bn"');
     expect(renderedBn.subject).toContain('উৎসব ইভেন্টস');
     expect(renderedBn.html).toContain('যাচাইকৃত');
+
+    const refundEmailEn = renderNotificationEmail({
+      type: 'payment_refund_pending',
+      locale: 'en',
+      params: { amount: '15000.00' },
+      fallbackTitle: 'Refund recorded',
+      fallbackBody: 'Refund recorded',
+      appUrl: 'https://plankori.app',
+      actionUrl: '/company/bookings/b1',
+    });
+    expect(refundEmailEn.subject).toContain('Refund');
+    expect(refundEmailEn.html).toContain('15000.00');
   });
 
   it('respects dailyCap, dryRun mode, missing API key, and failure marking in dispatchPendingEmails', async () => {

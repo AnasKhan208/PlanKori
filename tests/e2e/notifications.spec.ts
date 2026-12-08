@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { loadDotEnvLocal } from '../../scripts/seed/env';
 import { addDaysToDhakaDate, getTodayInDhaka } from '../../src/lib/utils/date';
 import {
   createUserSupabaseTestClient,
@@ -198,8 +199,10 @@ test.describe('S9 In-App Notifications, Bell Polling, Collapse & Email Dispatch'
         .toBe(0);
 
       // 6. POST /api/internal/dispatch-emails Bearer auth & dry-run delivery check
+      loadDotEnvLocal();
       const cronSecret =
-        process.env.CRON_SECRET || 's9-e2e-test-cron-secret-32-chars-min';
+        process.env.CRON_SECRET?.trim() ||
+        's9-e2e-test-cron-secret-32-chars-min';
 
       const pendingCritical = await seedNotificationWithAdmin({
         recipientId: setup.company.userId,

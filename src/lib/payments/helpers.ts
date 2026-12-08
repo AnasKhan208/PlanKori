@@ -1,0 +1,362 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import type {
+  MilestoneStatus,
+  PaymentGateway,
+  PaymentStatus,
+} from '@/lib/supabase/database.types';
+import { getTodayInDhaka } from '@/lib/utils/date';
+
+export const GATEWAY_TIMEOUT_MS = 6_000;
+
+export const GATEWAY_NEUTRAL_PLACEHOLDERS = {
+  name: 'PlanKori Customer',
+  email: 'billing@plankori.local',
+  address: 'Dhaka, Bangladesh',
+  city: 'Dhaka',
+  postcode: '1000',
+  country: 'Bangladesh',
+  phone: '01000000000',
+} as const;
+
+const PAYMENT_REF_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+/**
+ * Generates a unique merchant payment reference of the form `PKP-YYYYMMDD-XXXXXXXX`
+ * (21 chars, always <= 30 chars for SSLCommerz `tran_id`).
+ */
+export function generatePaymentReference(now: Date = new Date()): string {
+  const datePart = getTodayInDhaka(now).replaceAll('-', '');
+  const bytes = randomBytes(8);
+  let suffix = '';
+  for (let i = 0; i < 8; i += 1) {
+    const byte = bytes[i] ?? 0;
+    suffix += PAYMENT_REF_CHARS[byte % PAYMENT_REF_CHARS.length] ?? 'X';
+  }
+  return `PKP-${datePart}-${suffix}`;
+}
+
+/**
+ * Parses a numeric/string BDT amount into exact integer paisa (rejects > 2 decimals or negatives).
+ */
+export function parseAmountToPaisa(value: unknown): bigint | null {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value < 0) {
+      return null;
+    }
+    const fixed = value.toFixed(6);
+    const trimmed = fixed.replace(/0+$/, '').replace(/\.$/, '');
+    return parseAmountToPaisa(trimmed);
+  }
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const normalized = value.trim();
+  if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) {
+    return null;
+  }
+  const [intPart = '0', decPart = ''] = normalized.split('.');
+  const paddedDec = decPart.padEnd(2, '0');
+  return BigInt(intPart) * 100n + BigInt(paddedDec);
+}
+
+/**
+ * Formats a BDT amount as an exact 2-decimal string without floating-point drift.
+ */
+export function formatGatewayAmount(amount: number | string): string {
+  const paisa = parseAmountToPaisa(amount);
+  if (paisa === null || paisa <= 0n) {
+    throw new Error('Gateway amount must be a positive 2-decimal BDT amount');
+  }
+  const whole = paisa / 100n;
+  const frac = (paisa % 100n).toString().padStart(2, '0');
+  return `${whole.toString()}.${frac}`;
+}
+
+export function amountsMatchExact(a: unknown, b: unknown): boolean {
+  const pa = parseAmountToPaisa(a);
+  const pb = parseAmountToPaisa(b);
+  return pa !== null && pb !== null && pa === pb;
+}
+
+export function md5Hex(input: string): string {
+  return createHash('md5').update(input, 'utf8').digest('hex');
+}
+
+/**
+ * Official SSLCommerz `SSLCOMMERZ_hash_verify` signature computation:
+ * explodes `verify_key` by `,`, adds `store_passwd = md5(storePassword)`,
+ * sorts keys ASCII-alphabetically (`ksort`), builds `k=v&...`, and returns MD5 hex.
+ */
+export function computeSslcommerzSignature(
+  payload: Record<string, string | undefined>,
+  verifyKey: string,
+  storePassword: string
+): string {
+  const keys = verifyKey
+    .split(',')
+    .map((k) => k.trim())
+    .filter((k) => k.length > 0 && k !== 'store_passwd');
+
+  const pairs = new Map<string, string>();
+  for (const key of keys) {
+    const raw = payload[key];
+    pairs.set(key, typeof raw === 'string' ? raw.trim() : '');
+  }
+  pairs.set('store_passwd', md5Hex(storePassword));
+
+  const sortedKeys = Array.from(pairs.keys()).sort();
+  const hashString = sortedKeys
+    .map((key) => `${key}=${pairs.get(key) ?? ''}`)
+    .join('&');
+
+  return md5Hex(hashString);
+}
+
+export function verifySslcommerzSignature(
+  payload: Record<string, string | undefined>,
+  storePassword: string
+): boolean {
+  const verifySign = payload.verify_sign?.trim().toLowerCase();
+  const verifyKey = payload.verify_key?.trim();
+  if (!verifySign || !verifyKey || !/^[a-f0-9]{32}$/.test(verifySign)) {
+    return false;
+  }
+
+  const expected = computeSslcommerzSignature(
+    payload,
+    verifyKey,
+    storePassword
+  ).toLowerCase();
+
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(verifySign, 'utf8');
+  if (a.length !== b.length) {
+    return false;
+  }
+  return timingSafeEqual(a, b);
+}
+
+const SSLCOMMERZ_PAYLOAD_WHITELIST = [
+  'tran_id',
+  'val_id',
+  'status',
+  'amount',
+  'currency',
+  'bank_tran_id',
+  'tran_date',
+  'risk_level',
+  'store_amount',
+] as const;
+
+const BKASH_PAYLOAD_WHITELIST = [
+  'paymentID',
+  'trxID',
+  'transactionStatus',
+  'amount',
+  'currency',
+  'merchantInvoiceNumber',
+  'paymentExecuteTime',
+] as const;
+
+/**
+ * Strips all non-whitelisted fields (card numbers, issuers, customer PII, tokens)
+ * before storing `gateway_raw_payload` in PostgreSQL.
+ */
+export function whitelistGatewayPayload(
+  gateway: 'sslcommerz' | 'bkash',
+  raw: Record<string, unknown> | null | undefined
+): Record<string, string | number | boolean> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {};
+  }
+
+  const allowedKeys =
+    gateway === 'sslcommerz'
+      ? SSLCOMMERZ_PAYLOAD_WHITELIST
+      : BKASH_PAYLOAD_WHITELIST;
+
+  const result: Record<string, string | number | boolean> = {};
+  for (const key of allowedKeys) {
+    const val = raw[key];
+    if (
+      typeof val === 'string' ||
+      (typeof val === 'number' && Number.isFinite(val)) ||
+      typeof val === 'boolean'
+    ) {
+      result[key] = val;
+    }
+  }
+  return result;
+}
+
+export type CheckoutGateway = Extract<PaymentGateway, 'sslcommerz' | 'bkash'>;
+
+export function parseEnabledGateways(raw?: string): CheckoutGateway[] {
+  if (!raw || raw.trim() === '') {
+    return ['sslcommerz', 'bkash'];
+  }
+  const tokens = raw
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter((s): s is CheckoutGateway => s === 'sslcommerz' || s === 'bkash');
+  return Array.from(new Set(tokens));
+}
+
+export interface AvailableGateways {
+  sslcommerz: boolean;
+  bkash: boolean;
+}
+
+export function getAvailableGatewaysFromEnv(env: {
+  PAYMENT_GATEWAYS_ENABLED?: string;
+  SSLCOMMERZ_STORE_ID?: string;
+  SSLCOMMERZ_STORE_PASSWORD?: string;
+  BKASH_APP_KEY?: string;
+  BKASH_APP_SECRET?: string;
+  BKASH_USERNAME?: string;
+  BKASH_PASSWORD?: string;
+  BKASH_BASE_URL?: string;
+  GATEWAY_MOCK_BASE_URL?: string;
+}): AvailableGateways {
+  const enabled = parseEnabledGateways(env.PAYMENT_GATEWAYS_ENABLED);
+  const hasMock = Boolean(env.GATEWAY_MOCK_BASE_URL?.trim());
+
+  const sslcommerzConfigured = Boolean(
+    env.SSLCOMMERZ_STORE_ID?.trim() && env.SSLCOMMERZ_STORE_PASSWORD?.trim()
+  );
+  const bkashConfigured = Boolean(
+    env.BKASH_APP_KEY?.trim() &&
+      env.BKASH_APP_SECRET?.trim() &&
+      env.BKASH_USERNAME?.trim() &&
+      env.BKASH_PASSWORD?.trim() &&
+      (hasMock || env.BKASH_BASE_URL?.trim())
+  );
+
+  return {
+    sslcommerz: enabled.includes('sslcommerz') && sslcommerzConfigured,
+    bkash: enabled.includes('bkash') && bkashConfigured,
+  };
+}
+
+const EARLIER_FUNDED_STATUSES = new Set<MilestoneStatus>([
+  'funded',
+  'release_requested',
+  'approved_for_release',
+  'released',
+]);
+
+export function isTrack1ContractFundable(
+  eventStatus: string | null | undefined,
+  bidStatus: string | null | undefined
+): boolean {
+  return (
+    (eventStatus === 'awarded' || eventStatus === 'in_progress') &&
+    bidStatus === 'accepted'
+  );
+}
+
+export function isTrack2ContractFundable(
+  bookingStatus: string | null | undefined
+): boolean {
+  return (
+    bookingStatus === 'pending_advance' ||
+    bookingStatus === 'confirmed' ||
+    bookingStatus === 'in_delivery'
+  );
+}
+
+export interface MilestoneSequenceInput {
+  id: string;
+  sequenceOrder: number;
+  status: MilestoneStatus;
+}
+
+export interface MilestonePayEligibility {
+  payable: boolean;
+  reason?: 'not_pending' | 'earlier_unpaid' | 'contract_unfundable';
+}
+
+export function getMilestonePayEligibility(
+  target: MilestoneSequenceInput,
+  allMilestones: readonly MilestoneSequenceInput[],
+  contractFundable: boolean
+): MilestonePayEligibility {
+  if (target.status !== 'pending') {
+    return { payable: false, reason: 'not_pending' };
+  }
+  if (!contractFundable) {
+    return { payable: false, reason: 'contract_unfundable' };
+  }
+  const hasUnfundedEarlier = allMilestones.some(
+    (m) =>
+      m.sequenceOrder < target.sequenceOrder &&
+      !EARLIER_FUNDED_STATUSES.has(m.status)
+  );
+  if (hasUnfundedEarlier) {
+    return { payable: false, reason: 'earlier_unpaid' };
+  }
+  return { payable: true };
+}
+
+export function getNextPayableMilestoneId(
+  allMilestones: readonly MilestoneSequenceInput[],
+  contractFundable: boolean
+): string | null {
+  if (!contractFundable) {
+    return null;
+  }
+  const sorted = [...allMilestones].sort(
+    (a, b) => a.sequenceOrder - b.sequenceOrder
+  );
+  for (const ms of sorted) {
+    const res = getMilestonePayEligibility(ms, sorted, contractFundable);
+    if (res.payable) {
+      return ms.id;
+    }
+  }
+  return null;
+}
+
+export function getSubscriptionCheckoutPrice(
+  plan: { priceMonthlyBdt: number; priceAnnualBdt: number },
+  cycle: 'monthly' | 'annual'
+): number {
+  if (cycle === 'annual') {
+    return plan.priceAnnualBdt > 0
+      ? plan.priceAnnualBdt
+      : plan.priceMonthlyBdt * 10;
+  }
+  return plan.priceMonthlyBdt;
+}
+
+export type PaymentResultDisplayState =
+  | 'confirming'
+  | 'succeeded'
+  | 'late_conflict_refund'
+  | 'failed'
+  | 'cancelled'
+  | 'still_confirming';
+
+export function mapPaymentResultState(input: {
+  status: PaymentStatus;
+  timedOut: boolean;
+  reconciled: boolean;
+  hasLateConflictRefund?: boolean;
+}): PaymentResultDisplayState {
+  if (input.status === 'succeeded') {
+    return input.hasLateConflictRefund ? 'late_conflict_refund' : 'succeeded';
+  }
+  if (input.status === 'refunded') {
+    return 'late_conflict_refund';
+  }
+  if (input.status === 'failed') {
+    return 'failed';
+  }
+  if (input.status === 'cancelled') {
+    return 'cancelled';
+  }
+  if (input.timedOut && input.reconciled) {
+    return 'still_confirming';
+  }
+  return 'confirming';
+}

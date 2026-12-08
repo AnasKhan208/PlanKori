@@ -203,6 +203,7 @@ CREATE TYPE public.notification_type AS ENUM (
   'milestone_funded',
   'milestone_release_requested',
   'milestone_released',
+  'payment_refund_pending',
   'chat_message',
   'subscription_expiring',
   'verification_updated',
@@ -679,6 +680,7 @@ CREATE TABLE public.escrow_milestones (
   due_date date NOT NULL,
   status public.milestone_status NOT NULL DEFAULT 'pending',
   funded_at timestamptz,
+  funded_payment_id uuid REFERENCES public.payments(id) ON DELETE RESTRICT,
   release_requested_at timestamptz,
   release_note text,
   released_at timestamptz,
@@ -695,7 +697,7 @@ CREATE TABLE public.escrow_milestones (
 
 CREATE TABLE public.payments (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  payment_reference text NOT NULL UNIQUE,
+  payment_reference text NOT NULL UNIQUE CHECK (char_length(payment_reference) BETWEEN 5 AND 30),
   payer_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
   payee_id uuid REFERENCES public.profiles(id) ON DELETE RESTRICT,
   purpose public.payment_purpose NOT NULL,
@@ -709,6 +711,7 @@ CREATE TABLE public.payments (
   gateway_trx_id text,
   gateway_val_id text,
   gateway_raw_payload jsonb NOT NULL DEFAULT '{}'::jsonb,
+  metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
   paid_at timestamptz,
   failure_reason text,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -718,6 +721,14 @@ CREATE TABLE public.payments (
 CREATE UNIQUE INDEX idx_payments_gateway_trx_unique
   ON public.payments (gateway, gateway_trx_id)
   WHERE gateway_trx_id IS NOT NULL;
+CREATE UNIQUE INDEX idx_payments_milestone_live_unique
+  ON public.payments (milestone_id)
+  WHERE purpose IN ('host_escrow', 'vendor_escrow')
+    AND status IN ('initiated', 'processing')
+    AND milestone_id IS NOT NULL;
+CREATE UNIQUE INDEX idx_payments_subscription_live_unique
+  ON public.payments (payer_id)
+  WHERE purpose = 'subscription' AND status IN ('initiated', 'processing');
 
 -- 3.12 Reviews & Disputes
 CREATE TABLE public.reviews (
@@ -943,6 +954,8 @@ CREATE INDEX idx_escrow_event_seq ON public.escrow_milestones (event_id, sequenc
 CREATE INDEX idx_escrow_payer ON public.escrow_milestones (payer_id, status);
 CREATE INDEX idx_escrow_payee ON public.escrow_milestones (payee_id, status);
 CREATE INDEX idx_payments_payer ON public.payments (payer_id, status, created_at DESC);
+CREATE INDEX idx_payments_milestone ON public.payments (milestone_id) WHERE milestone_id IS NOT NULL;
+CREATE INDEX idx_payments_status ON public.payments (status, created_at DESC);
 CREATE INDEX idx_disputes_status ON public.disputes (status, created_at DESC);
 CREATE INDEX idx_audit_logs_entity ON public.audit_logs (entity_type, entity_id, created_at DESC);
 
@@ -1395,6 +1408,16 @@ GRANT SELECT ON public.public_vendor_availability TO anon, authenticated, servic
 --   Client RPCs: get_public_pricing() (anon/auth), get_my_subscription_summary(), schedule_cancel_at_period_end(),
 --     resume_subscription(), admin_set_commission_rate(), admin_grant_subscription(), admin_revoke_subscription(),
 --     admin_search_user_subscriptions()
+
+-- 6.15 S11a Payments Ledger, Gateway Verification & Sequential Milestone Funding (S11a, ADR-071..ADR-076)
+-- Full definitions maintained in supabase/migrations/0011_s11a_payments_funding.sql:
+--   Columns: payments.metadata jsonb, escrow_milestones.funded_payment_id uuid
+--   Enum addition: notification_type += 'payment_refund_pending' (emailed via notification_requires_email)
+--   Internal helpers (service_role ONLY): whitelist_gateway_payload, generate_payment_reference,
+--     get_payment_for_gateway, fail_payment, complete_payment
+--   Client RPCs (authenticated): create_payment_session, create_subscription_payment_session, record_payment_session
+--   AFTER INSERT/UPDATE Triggers (exception-isolated): trg_s11a_escrow_milestones_notify,
+--     trg_s11a_payments_refund_notify, trg_s11a_bookings_confirmed_notify
 
 -- ============================================================================
 -- 7. IDEMPOTENT CATALOG SEED DATA (Plans + Bangladeshi Event & Vendor Categories)

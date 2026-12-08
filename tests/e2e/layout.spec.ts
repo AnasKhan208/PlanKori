@@ -3,8 +3,10 @@ import type { UserRole } from '../../src/lib/supabase/database.types';
 import {
   buildTestEmail,
   createTestRunId,
+  createThrowawayPendingBookingSetup,
   createThrowawayVerifiedCompany,
   deleteThrowawayTestUsers,
+  fundMilestoneViaMockCompleteWithAdmin,
   listBookingsForCompanyWithAdmin,
   listBookingsForVendorWithAdmin,
   listConversationsForUserWithAdmin,
@@ -12,6 +14,8 @@ import {
   listRfqsForCompanyWithAdmin,
   listRfqsForVendorWithAdmin,
   readCompanyByOwnerWithAdmin,
+  readMilestonesForEventWithAdmin,
+  readPaymentsForMilestoneWithAdmin,
   readProfileByEmailWithAdmin,
   readVendorByOwnerWithAdmin,
 } from './fixtures/test-users';
@@ -791,6 +795,134 @@ test.describe('Responsive Layout & Mobile Touch Target Checks', () => {
     } finally {
       await deleteThrowawayTestUsers({ userIds: [freeCo.userId] });
       await ctx.close();
+    }
+  });
+
+  test('S11a milestone funding UI, Track 2 booking pay button, and subscription checkout fit mobile/desktop with >=44px tap targets', async ({
+    browser,
+  }, testInfo) => {
+    const runId = createTestRunId(`s11lay-${testInfo.project.name}`);
+    const futureDate = new Date(Date.now() + 28 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    const setup = await createThrowawayPendingBookingSetup({
+      runId,
+      eventDate: futureDate,
+    });
+
+    const hostCtx = await browser.newContext();
+    const compCtx = await browser.newContext();
+    await attachThrowawaySessionCookies(hostCtx, setup.host.email);
+    await attachThrowawaySessionCookies(compCtx, setup.company.email);
+    const hostPage = await hostCtx.newPage();
+    const compPage = await compCtx.newPage();
+
+    try {
+      // 1. Host event Escrow card
+      await hostPage.goto(`/host/events/${setup.event.id}`);
+      await expect(
+        hostPage.getByTestId('host-escrow-protection-banner')
+      ).toBeVisible();
+      const payHostBtn = hostPage.getByTestId('pay-milestone-btn-1');
+      await expect(payHostBtn).toBeVisible();
+
+      let dim = await hostPage.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(dim.scrollWidth).toBeLessThanOrEqual(dim.clientWidth);
+
+      if (testInfo.project.name === 'mobile-chrome') {
+        const box = await payHostBtn.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.height).toBeGreaterThanOrEqual(43.8);
+      }
+
+      // 2. Host /settings/subscription checkout panel
+      await hostPage.goto('/settings/subscription');
+      await expect(
+        hostPage.getByTestId('subscription-checkout-card')
+      ).toBeVisible();
+      dim = await hostPage.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(dim.scrollWidth).toBeLessThanOrEqual(dim.clientWidth);
+      const sslBtn = hostPage.getByTestId('sub-checkout-gateway-sslcommerz');
+      const bkashBtn = hostPage.getByTestId('sub-checkout-gateway-bkash');
+      await expect(sslBtn).toBeVisible();
+      await expect(bkashBtn).toBeVisible();
+      if (testInfo.project.name === 'mobile-chrome') {
+        for (const btn of [sslBtn, bkashBtn]) {
+          const box = await btn.boundingBox();
+          expect(box).not.toBeNull();
+          expect(box!.height).toBeGreaterThanOrEqual(43.8);
+        }
+      }
+
+      // 3. Company Track 2 bookings list & booking detail pay controls
+      await compPage.goto('/company/bookings');
+      const cardPayBtn = compPage.getByTestId(
+        `booking-card-pay-btn-${setup.booking.id}`
+      );
+      await expect(cardPayBtn).toBeVisible();
+      dim = await compPage.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(dim.scrollWidth).toBeLessThanOrEqual(dim.clientWidth);
+      if (testInfo.project.name === 'mobile-chrome') {
+        const box = await cardPayBtn.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.height).toBeGreaterThanOrEqual(43.8);
+      }
+
+      await compPage.goto(`/company/bookings/${setup.booking.id}`);
+      const detailPayBtn = compPage.getByTestId('pay-milestone-btn-1');
+      await expect(detailPayBtn).toBeVisible();
+      dim = await compPage.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(dim.scrollWidth).toBeLessThanOrEqual(dim.clientWidth);
+      if (testInfo.project.name === 'mobile-chrome') {
+        const box = await detailPayBtn.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.height).toBeGreaterThanOrEqual(43.8);
+      }
+
+      // 4. /payments/result page mobile & desktop fit
+      const t1Milestones = await readMilestonesForEventWithAdmin(setup.event.id);
+      const t1Advance = t1Milestones.find((m) => m.sequence_order === 1);
+      expect(t1Advance).toBeDefined();
+      await fundMilestoneViaMockCompleteWithAdmin({
+        milestoneId: t1Advance!.id,
+        payerEmail: setup.host.email,
+        gateway: 'sslcommerz',
+      });
+      const t1Payments = await readPaymentsForMilestoneWithAdmin(t1Advance!.id);
+      expect(t1Payments.length).toBeGreaterThan(0);
+
+      await hostPage.goto(`/payments/result?ref=${t1Payments[0]!.payment_reference}`);
+      await expect(hostPage.getByTestId('payment-result-card')).toBeVisible();
+      dim = await hostPage.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(dim.scrollWidth).toBeLessThanOrEqual(dim.clientWidth);
+      const backLink = hostPage.getByTestId('payment-back-link');
+      await expect(backLink).toBeVisible();
+      if (testInfo.project.name === 'mobile-chrome') {
+        const box = await backLink.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.height).toBeGreaterThanOrEqual(43.8);
+      }
+    } finally {
+      await hostCtx.close();
+      await compCtx.close();
+      await deleteThrowawayTestUsers({
+        userIds: [setup.host.userId, setup.company.userId, setup.vendor.userId],
+      });
     }
   });
 });

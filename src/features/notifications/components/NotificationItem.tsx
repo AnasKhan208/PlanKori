@@ -38,6 +38,9 @@ function getSafeIcuParams(
     status: '',
     rfqTitle: '',
     conversationTitle: '',
+    milestoneTitle: '',
+    amount: '',
+    planName: '',
     ...normalized,
   };
 }

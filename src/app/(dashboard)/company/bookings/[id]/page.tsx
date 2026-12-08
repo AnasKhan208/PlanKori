@@ -5,6 +5,7 @@ import { requireRoleProfile } from '@/features/auth/queries';
 import { BookingDetailView } from '@/features/bookings/components/BookingDetailView';
 import { getCompanyBookingDetail } from '@/features/bookings/queries';
 import { getConversationIdByBookingOrRfq } from '@/features/chat/queries';
+import { getAvailableGateways } from '@/features/payments/actions';
 
 interface CompanyBookingDetailPageProps {
   params: Promise<{ id: string }>;
@@ -36,16 +37,20 @@ export default async function CompanyBookingDetailPage({
     notFound();
   }
 
-  const conversationId = await getConversationIdByBookingOrRfq(
-    detail.booking.id,
-    detail.booking.rfqId
-  );
+  const [conversationId, availableGateways] = await Promise.all([
+    getConversationIdByBookingOrRfq(
+      detail.booking.id,
+      detail.booking.rfqId
+    ),
+    getAvailableGateways(),
+  ]);
 
   return (
     <BookingDetailView
       detail={detail}
       perspective="company"
       conversationId={conversationId}
+      availableGateways={availableGateways}
     />
   );
 }
