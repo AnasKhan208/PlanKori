@@ -15,6 +15,7 @@ export type ErrorCode =
   | 'DATE_UNAVAILABLE'
   | 'RATE_LIMITED'
   | 'PAYMENT_ERROR'
+  | 'PAYMENT_ALREADY_IN_PROGRESS'
   | 'INTERNAL_ERROR';
 
 export type ActionResult<T = void> =

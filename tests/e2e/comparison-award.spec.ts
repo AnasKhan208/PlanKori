@@ -253,12 +253,14 @@ test.describe('S5 Bid Comparison, Host Notes, Shortlist/Reject & Atomic Award', 
       await expect(hostPage.getByTestId('milestone-step-1')).toBeVisible();
       await expect(hostPage.getByTestId('milestone-step-2')).toBeVisible();
       await expect(hostPage.getByTestId('milestone-step-3')).toBeVisible();
+      await expect(hostPage.getByText(/arrives in Slice S11/i)).toHaveCount(0);
       await expect(
-        hostPage.getByText(/arrives in Slice S11/i)
+        hostPage.getByTestId('host-escrow-protection-banner')
       ).toBeVisible();
+      await expect(hostPage.getByTestId('pay-milestone-btn-1')).toBeEnabled();
       await expect(
-        hostPage.getByRole('button', { name: /Pay|Fund Escrow/i })
-      ).toHaveCount(0);
+        hostPage.getByTestId('pay-milestone-disabled-2')
+      ).toBeDisabled();
 
       // Verify DB milestones match calculateMilestoneSchedule(350000, 3.00%)
       const dbMilestones = await readMilestonesForEventWithAdmin(event.id);

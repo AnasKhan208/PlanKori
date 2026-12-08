@@ -29,7 +29,9 @@ import {
 import { toBengaliDigits } from '@/lib/utils/currency';
 import { formatDhakaDate, normalizeTimeToHHMM } from '@/lib/utils/date';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
-import { EscrowMilestoneStepper } from '@/components/shared/EscrowMilestoneStepper';
+import type { MilestoneCardData } from '@/features/payments/components/MilestoneCard';
+import { MilestoneScheduleList } from '@/features/payments/components/MilestoneScheduleList';
+import type { AvailableGateways } from '@/lib/payments/helpers';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -44,12 +46,16 @@ interface CompanyEventWorkspaceTabsProps {
   detail: CompanyAwardedEventDetail;
   execution: CompanyEventExecutionData;
   initialTab?: 'overview' | 'sourcing' | 'checklist' | 'bookings';
+  availableGateways?: AvailableGateways;
+  conversationId?: string | null;
 }
 
 export function CompanyEventWorkspaceTabs({
   detail,
   execution,
   initialTab = 'sourcing',
+  availableGateways = { sslcommerz: false, bkash: false },
+  conversationId = null,
 }: CompanyEventWorkspaceTabsProps) {
   const locale = useLocale();
   const t = useTranslations('rfq.eventWorkspace');
@@ -261,11 +267,12 @@ export function CompanyEventWorkspaceTabs({
               <CardDescription>{t('track1MilestonesDesc')}</CardDescription>
             </CardHeader>
             <CardContent>
-              <EscrowMilestoneStepper
-                milestones={track1Milestones}
+              <MilestoneScheduleList
+                milestones={track1Milestones as MilestoneCardData[]}
                 perspective="company"
-                showDecimals={true}
-                showPaymentsNote={true}
+                track="host_to_company"
+                contractFundable={false}
+                conversationId={conversationId}
               />
             </CardContent>
           </Card>
@@ -318,6 +325,7 @@ export function CompanyEventWorkspaceTabs({
                   perspective="company"
                   showMilestones={true}
                   showActions={true}
+                  availableGateways={availableGateways}
                 />
               ))}
             </div>
@@ -416,6 +424,7 @@ export function CompanyEventWorkspaceTabs({
                     categoryLabel={
                       locale === 'bn' ? bk.categoryNameBn : bk.categoryNameEn
                     }
+                    availableGateways={availableGateways}
                   />
                 ))}
               </div>

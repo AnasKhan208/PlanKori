@@ -2,11 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { getTranslations } from 'next-intl/server';
-import {
-  calculateAnnualPrice,
-  isSubscriberRole,
-  PAID_PLAN_CODE_BY_ROLE,
-} from '@/features/subscriptions/helpers';
+import { isSubscriberRole } from '@/features/subscriptions/helpers';
 import {
   searchAdminUserSubscriptions,
   type AdminUserSubscriptionRow,
@@ -16,7 +12,6 @@ import {
   adminRevokeSubscriptionSchema,
   adminSearchSubscriptionsSchema,
   adminSetCommissionRateSchema,
-  initiateCheckoutSchema,
 } from '@/features/subscriptions/schemas';
 import type { UserRole } from '@/lib/supabase/database.types';
 import { createServerSupabase } from '@/lib/supabase/server';
@@ -241,71 +236,23 @@ export async function resumeSubscriptionAction(): Promise<
 }
 
 /**
- * Session preparation only (D6): validates role, plan, billing cycle, and
- * authoritative BDT amount, then returns an unavailable notice until S11 wires
- * SSLCommerz / bKash.
+ * Delegates subscription checkout to S11a `initiateSubscriptionCheckout`.
  */
 export async function initiateSubscriptionCheckoutAction(
   rawInput: unknown
-): Promise<ActionResult<{ expectedAmountBdt: number }>> {
-  const tErr = await getTranslations('subscription.errors');
-  const caller = await getAuthenticatedActiveCaller();
-  if (!caller.ok) {
-    return actionError(
-      caller.code,
-      caller.code === 'UNAUTHENTICATED'
-        ? tErr('unauthenticated')
-        : tErr('forbidden')
-    );
-  }
-
-  if (!isSubscriberRole(caller.role)) {
-    return actionError('FORBIDDEN', tErr('forbidden'));
-  }
-
-  const parsed = initiateCheckoutSchema.safeParse(rawInput);
-  if (!parsed.success) {
-    return actionError('VALIDATION_ERROR', tErr('validationError'));
-  }
-
-  if (PAID_PLAN_CODE_BY_ROLE[caller.role] !== parsed.data.planCode) {
-    return actionError('VALIDATION_ERROR', tErr('planRoleMismatch'));
-  }
-
-  const allowed = await enforceUserRateLimit({
-    scope: 'sub_checkout',
-    userId: caller.userId,
-    maxRequests: SUBSCRIBER_ACTION_LIMIT_MAX,
-    windowSeconds: RATE_LIMIT_WINDOW_SEC,
-  });
-  if (!allowed) {
-    return actionError('RATE_LIMITED', tErr('rateLimited'));
-  }
-
-  const { data: plan } = await caller.supabase
-    .from('subscription_plans')
-    .select('code, target_role, price_monthly_bdt, price_annual_bdt, is_active')
-    .eq('code', parsed.data.planCode)
-    .eq('is_active', true)
-    .maybeSingle();
-
-  if (!plan || plan.target_role !== caller.role) {
-    return actionError('NOT_FOUND', tErr('notFound'));
-  }
-
-  const monthly = Number(plan.price_monthly_bdt);
-  const annual = Number(plan.price_annual_bdt);
-  const expectedAnnual = calculateAnnualPrice(monthly);
-  if (annual !== expectedAnnual) {
-    return actionError('INTERNAL_ERROR', tErr('genericError'));
-  }
-
-  return actionError(
-    'PAYMENT_ERROR',
-    tErr('paymentUnavailable'),
-    undefined,
-    'PAYMENTS_OPEN_SOON'
+): Promise<ActionResult<{ checkoutUrl: string; paymentReference: string }>> {
+  const { initiateSubscriptionCheckout } = await import(
+    '@/features/payments/actions'
   );
+  const inputObj =
+    rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+      ? (rawInput as Record<string, unknown>)
+      : {};
+
+  return initiateSubscriptionCheckout({
+    ...inputObj,
+    gateway: inputObj.gateway ?? 'sslcommerz',
+  });
 }
 
 export async function grantSubscriptionAction(

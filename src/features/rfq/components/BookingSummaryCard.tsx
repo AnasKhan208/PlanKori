@@ -12,7 +12,12 @@ import type { BookingSummaryItem } from '@/features/rfq/queries';
 import { Link } from '@/i18n/navigation';
 import { formatDhakaDate } from '@/lib/utils/date';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
-import { EscrowMilestoneStepper } from '@/components/shared/EscrowMilestoneStepper';
+import type { MilestoneCardData } from '@/features/payments/components/MilestoneCard';
+import { MilestoneScheduleList } from '@/features/payments/components/MilestoneScheduleList';
+import {
+  isTrack2ContractFundable,
+  type AvailableGateways,
+} from '@/lib/payments/helpers';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import {
@@ -28,6 +33,7 @@ interface BookingSummaryCardProps {
   perspective: 'company' | 'vendor';
   counterpartyName?: string | null;
   categoryLabel?: string | null;
+  availableGateways?: AvailableGateways;
 }
 
 export function BookingSummaryCard({
@@ -35,6 +41,7 @@ export function BookingSummaryCard({
   perspective,
   counterpartyName,
   categoryLabel,
+  availableGateways = { sslcommerz: false, bkash: false },
 }: BookingSummaryCardProps) {
   const locale = useLocale();
   const t = useTranslations('rfq.bookingSummary');
@@ -121,12 +128,12 @@ export function BookingSummaryCard({
               {t('viewBookingDetail')}
             </Link>
           </div>
-          <EscrowMilestoneStepper
-            milestones={booking.milestones}
+          <MilestoneScheduleList
+            milestones={booking.milestones as MilestoneCardData[]}
             perspective={perspective}
-            showCommission={perspective === 'vendor'}
-            showDecimals={true}
-            showPaymentsNote={true}
+            track="company_to_vendor"
+            contractFundable={isTrack2ContractFundable(booking.status)}
+            availableGateways={availableGateways}
           />
         </div>
       </CardContent>

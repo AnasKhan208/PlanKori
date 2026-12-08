@@ -270,10 +270,11 @@ PlanKori operates **two independent escrow tracks** (`escrow_track`):
 1. **Track 1 (`host_to_company`):** Host funds milestones → Company receives net payout after Company's plan commission.
 2. **Track 2 (`company_to_vendor`):** Company funds milestones → Vendor receives net payout after Vendor's plan commission.
 
-**Default 3-Milestone Split (on Bid Award or Quotation Acceptance):**
-- **Milestone 1 (`advance`):** `30%` of `agreed_amount`, due immediately to activate contract / lock vendor date.
-- **Milestone 2 (`milestone`):** `40%` of `agreed_amount`, due `7 days` before `event_date` / `service_date` (or on `event_date - 1 day` if booked within 7 days).
-- **Milestone 3 (`final`):** `30%` of `agreed_amount`, due upon event/service delivery completion.
+- **Default 3-Milestone Split & Sequential Funding (`S5`, `S7`, `S11a`):**
+  - **Milestone 1 (`advance`):** `30%` of `agreed_amount`, due immediately to activate contract (`events.status = 'in_progress'` on Track 1) / lock vendor date (`bookings.status = 'confirmed'` + `vendor_availability` `'booked'` on Track 2) and unlock chat contacts.
+  - **Milestone 2 (`milestone`):** `40%` of `agreed_amount`, due `7 days` before `event_date` / `service_date` (or on `event_date - 1 day` if booked within 7 days); unlocked once Milestone 1 is funded (`sequence_order` `1 -> 2 -> 3`).
+  - **Milestone 3 (`final`):** `30%` of `agreed_amount`, due upon event/service delivery completion; unlocked once Milestone 2 is funded.
+- **Track 2 Late-Conflict Rule (`S11a`):** If two `pending_advance` bookings share the same vendor and overlapping dates and both attempt payment completion concurrently, `complete_payment()` serializes via `confirm_booking()`. When `confirm_booking()` rejects the second booking with `DATE_UNAVAILABLE`, `complete_payment()` keeps the verified incoming `payments` row `'succeeded'`, auto-cancels that second booking and its pending milestones, inserts a follow-up `payments` row (`purpose = 'refund'`, `status = 'initiated'`, exact amount, no client payout yet), and alerts both payer and admins (`payment_refund_pending`).
 
 **Commission Snapshot & BDT Arithmetic (Updated in S10 — `platform_settings`):**
 - At the moment `escrow_milestones` rows are generated (`award_event_to_bid` or `accept_quotation`), `get_commission_rate(p_party)` reads the live rate from `public.platform_settings` (`commission_company_pct` for `'company'`, `commission_vendor_pct` for `'vendor'`; default `3.00%`, admin-configurable in `[3.00%, 5.00%]`) and snapshots it onto each milestone (and `bookings.commission_rate_pct`):
@@ -317,4 +318,4 @@ PlanKori operates **two independent escrow tracks** (`escrow_track`):
 
 1. **Fixed 30/40/30 Milestone Split for MVP:** Custom milestone percentage builders add edge-case complexity; MVP standardizes `30% Advance / 40% Mid-Milestone / 30% Final` across all contracts (with Admin split-override during disputes).
 2. **Last-Minute Bookings (< 7 Days Out):** If a booking is created within 7 days of `service_date`, Milestone 1 (`30%`) and Milestone 2 (`40%`) share `due_date = service_date - 1 day` so funds are secured before execution begins.
-3. **Gateway Transaction Fees:** Payment gateway MDR fees (SSLCommerz/bKash ~1.5%–2.5% in production) are absorbed from PlanKori's platform commission or passed transparently at checkout in Phase 2; in Sandbox MVP, `payments.amount` equals exact `escrow_milestones.gross_amount`.
+3. **Gateway Transaction Fees:** Payment gateway MDR fees are absorbed from PlanKori's platform commission or passed transparently at checkout in Phase 2; in Sandbox MVP, `payments.amount` equals exact `escrow_milestones.gross_amount`.

@@ -152,7 +152,25 @@ export type NotificationType =
   | 'verification_updated'
   | 'dispute_opened'
   | 'dispute_resolved'
-  | 'review_received';
+  | 'review_received'
+  | 'payment_refund_pending';
+
+export type PaymentGateway = 'sslcommerz' | 'bkash' | 'manual_bank';
+
+export type PaymentPurpose =
+  | 'subscription'
+  | 'host_escrow'
+  | 'vendor_escrow'
+  | 'refund'
+  | 'payout';
+
+export type PaymentStatus =
+  | 'initiated'
+  | 'processing'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled'
+  | 'refunded';
 
 /**
  * Hand-maintained Supabase Database type covering Slices S1–S10 objects.
@@ -1141,6 +1159,7 @@ export type Database = {
           due_date: string;
           status: MilestoneStatus;
           funded_at: string | null;
+          funded_payment_id: string | null;
           release_requested_at: string | null;
           release_note: string | null;
           released_at: string | null;
@@ -1167,6 +1186,7 @@ export type Database = {
           due_date: string;
           status?: MilestoneStatus;
           funded_at?: string | null;
+          funded_payment_id?: string | null;
           release_requested_at?: string | null;
           release_note?: string | null;
           released_at?: string | null;
@@ -1193,6 +1213,7 @@ export type Database = {
           due_date?: string;
           status?: MilestoneStatus;
           funded_at?: string | null;
+          funded_payment_id?: string | null;
           release_requested_at?: string | null;
           release_note?: string | null;
           released_at?: string | null;
@@ -1227,6 +1248,104 @@ export type Database = {
             columns: ['payee_id'];
             isOneToOne: false;
             referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      payments: {
+        Row: {
+          id: string;
+          payment_reference: string;
+          payer_id: string;
+          payee_id: string | null;
+          purpose: PaymentPurpose;
+          gateway: PaymentGateway;
+          subscription_id: string | null;
+          milestone_id: string | null;
+          amount: number;
+          currency: string;
+          status: PaymentStatus;
+          gateway_session_key: string | null;
+          gateway_trx_id: string | null;
+          gateway_val_id: string | null;
+          gateway_raw_payload: Json;
+          metadata: Json;
+          paid_at: string | null;
+          failure_reason: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          payment_reference: string;
+          payer_id: string;
+          payee_id?: string | null;
+          purpose: PaymentPurpose;
+          gateway: PaymentGateway;
+          subscription_id?: string | null;
+          milestone_id?: string | null;
+          amount: number;
+          currency?: string;
+          status?: PaymentStatus;
+          gateway_session_key?: string | null;
+          gateway_trx_id?: string | null;
+          gateway_val_id?: string | null;
+          gateway_raw_payload?: Json;
+          metadata?: Json;
+          paid_at?: string | null;
+          failure_reason?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          payment_reference?: string;
+          payer_id?: string;
+          payee_id?: string | null;
+          purpose?: PaymentPurpose;
+          gateway?: PaymentGateway;
+          subscription_id?: string | null;
+          milestone_id?: string | null;
+          amount?: number;
+          currency?: string;
+          status?: PaymentStatus;
+          gateway_session_key?: string | null;
+          gateway_trx_id?: string | null;
+          gateway_val_id?: string | null;
+          gateway_raw_payload?: Json;
+          metadata?: Json;
+          paid_at?: string | null;
+          failure_reason?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'payments_payer_id_fkey';
+            columns: ['payer_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'payments_payee_id_fkey';
+            columns: ['payee_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'payments_subscription_id_fkey';
+            columns: ['subscription_id'];
+            isOneToOne: false;
+            referencedRelation: 'subscriptions';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'payments_milestone_id_fkey';
+            columns: ['milestone_id'];
+            isOneToOne: false;
+            referencedRelation: 'escrow_milestones';
             referencedColumns: ['id'];
           },
         ];
@@ -2791,6 +2910,59 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: Json;
       };
+      create_payment_session: {
+        Args: {
+          p_milestone_id: string;
+          p_gateway: PaymentGateway;
+        };
+        Returns: Json;
+      };
+      create_subscription_payment_session: {
+        Args: {
+          p_plan_code: string;
+          p_billing_cycle: BillingCycle;
+          p_gateway: PaymentGateway;
+        };
+        Returns: Json;
+      };
+      record_payment_session: {
+        Args: {
+          p_payment_id: string;
+          p_session_key: string;
+        };
+        Returns: boolean;
+      };
+      complete_payment: {
+        Args: {
+          p_payment_reference: string;
+          p_gateway: PaymentGateway;
+          p_verified: Json;
+        };
+        Returns: Json;
+      };
+      fail_payment: {
+        Args: {
+          p_payment_reference: string;
+          p_gateway: PaymentGateway;
+          p_status: PaymentStatus;
+          p_reason?: string | null;
+        };
+        Returns: Json;
+      };
+      get_payment_for_gateway: {
+        Args: {
+          p_payment_reference?: string | null;
+          p_session_key?: string | null;
+        };
+        Returns: Json;
+      };
+      whitelist_gateway_payload: {
+        Args: {
+          p_gateway: PaymentGateway;
+          p_raw: Json;
+        };
+        Returns: Json;
+      };
     };
     Enums: {
       user_role: UserRole;
@@ -2813,6 +2985,9 @@ export type Database = {
       task_status: TaskStatus;
       conversation_type: ConversationType;
       notification_type: NotificationType;
+      payment_gateway: PaymentGateway;
+      payment_purpose: PaymentPurpose;
+      payment_status: PaymentStatus;
     };
     CompositeTypes: {
       [_ in never]: never;

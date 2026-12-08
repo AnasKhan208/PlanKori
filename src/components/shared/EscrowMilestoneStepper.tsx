@@ -1,6 +1,6 @@
 'use client';
 
-import { CheckCircle2Icon, ClockIcon, InfoIcon, ShieldCheckIcon } from 'lucide-react';
+import { CheckCircle2Icon, ClockIcon, ShieldCheckIcon } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import type {
   MilestoneStatus,
@@ -60,7 +60,6 @@ export function EscrowMilestoneStepper({
   perspective,
   showCommission,
   showDecimals = true,
-  showPaymentsNote = true,
   className,
 }: EscrowMilestoneStepperProps) {
   const locale = useLocale();
@@ -182,13 +181,6 @@ export function EscrowMilestoneStepper({
           );
         })}
       </div>
-
-      {showPaymentsNote && (
-        <p className="flex items-center gap-1.5 rounded-lg border border-border bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
-          <InfoIcon className="size-3.5 shrink-0 text-primary" />
-          <span>{t('paymentsComingS11Note')}</span>
-        </p>
-      )}
     </div>
   );
 }

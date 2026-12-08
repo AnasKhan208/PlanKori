@@ -2112,7 +2112,8 @@
       "serviceDateLabel": "Service Date",
       "deliveryAddressLabel": "Delivery Address",
       "createdOn": "Created {date}",
-      "viewDetailsCta": "View Booking"
+      "viewDetailsCta": "View Booking",
+      "dateLockedBanner": "Date is now locked for this booking."
     },
     "checklist": {
       "title": "Execution Checklist",
@@ -2267,7 +2268,7 @@
       "deliveryNoteLabel": "Vendor Delivery Note",
       "scheduleTitle": "Track 2 Escrow Milestone Schedule",
       "vendorScheduleDesc": "Includes gross amount, platform commission rate, and net vendor payout per milestone.",
-      "companyScheduleDesc": "Scheduled milestone amounts payable to this vendor (verified payouts unlock in S11).",
+      "companyScheduleDesc": "Scheduled milestone amounts payable to this vendor via PlanKori escrow.",
       "termsAndItemsTitle": "Accepted Line Items & Terms",
       "inclusionsLabel": "Inclusions",
       "exclusionsLabel": "Exclusions",
@@ -2275,7 +2276,8 @@
       "linkedTasksTitle": "Assigned & Linked Tasks",
       "linkedTasksDesc": "Checklist items linked to this booking.",
       "manageEventChecklistCta": "Manage Event Checklist",
-      "linkedTasksEmpty": "No checklist tasks linked to this booking yet."
+      "linkedTasksEmpty": "No checklist tasks linked to this booking yet.",
+      "dateLockedBanner": "Date is now locked on the vendor calendar."
     },
     "errorBoundary": {
       "title": "Could not load bookings",
@@ -2366,7 +2368,9 @@
       "quotation_accepted": "Quotation accepted — booking {bookingReference} created. Contact details unlock once the advance milestone is funded.",
       "booking_delivered": "Vendor marked booking {bookingReference} as delivered.",
       "booking_completed": "Booking {bookingReference} confirmed completed.",
-      "booking_cancelled": "Booking {bookingReference} cancelled — this conversation is now closed."
+      "booking_cancelled": "Booking {bookingReference} cancelled — this conversation is now closed.",
+      "milestone_funded": "{milestoneTitle} funded (BDT {amount}).",
+      "contacts_unlocked": "Advance milestone funded — contact sharing is now unlocked in this chat."
     },
     "errorBoundary": {
       "title": "Could not load messages",
@@ -2513,6 +2517,10 @@
       "review_received": {
         "title": "New review received",
         "body": "You received a new verified review."
+      },
+      "payment_refund_pending": {
+        "title": "Refund recorded for conflicting payment",
+        "body": "Your payment of BDT {amount} could not be applied because the contract or date changed. A refund is pending."
       }
     },
     "errorBoundary": {
@@ -2633,8 +2641,8 @@
       "perMonthOrAnnual": "per month · or {annual} / year (2 months free)",
       "pendingInvitationsNote": "You still have {count} pending direct invitation(s) from hosts—check your My Bids & Invitations list.",
       "whatStaysFreeLabel": "What continues working even on Free",
-      "checkoutComingSoonNote": "Online checkout via SSLCommerz & bKash Sandbox launches in Slice S11.",
-      "subscribeButton": "Subscribe (Online Checkout in S11)",
+      "checkoutComingSoonNote": "Pay online via SSLCommerz or bKash on your Subscription page.",
+      "subscribeButton": "Subscribe Now",
       "manageSubscriptionLink": "Manage Subscription",
       "plans": {
         "hostMonthlyName": "Host Monthly",
@@ -2736,15 +2744,15 @@
       "periodStartLabel": "Period Start",
       "periodEndLabel": "Period End",
       "liveCommissionLine": "Current live platform commission rate for your role: {pct}% (locked at contract award/acceptance).",
-      "renewalOpensWithPaymentsNote": "Renewals and plan purchases will be enabled online in Slice S11.",
+      "renewalOpensWithPaymentsNote": "Renew anytime below using SSLCommerz or bKash. Renewals extend from your current period end.",
       "checkoutSectionDesc": "Choose monthly or annual billing (2 months free on annual plans).",
       "monthlyCycle": "Monthly",
       "annualCycle": "Annual (2 months free)",
       "perYear": "/ year",
       "perMonth": "/ month",
-      "renewButton": "Renew Subscription (Coming in S11)",
+      "renewButton": "Renew Subscription",
       "paymentHistoryTitle": "Payment History",
-      "paymentHistoryEmpty": "No payment records yet. Payment receipts appear once SSLCommerz & bKash checkout launches in S11."
+      "paymentHistoryEmpty": "No subscription payment records yet. Completed and attempted checkouts appear here."
     },
     "admin": {
       "pageTitle": "Subscriptions & Platform Commission",
@@ -2814,6 +2822,112 @@
       "rateLimited": "Too many requests. Please wait a moment and try again.",
       "paymentUnavailable": "Online checkout is not enabled yet and will launch in Slice S11.",
       "genericError": "Could not update subscription details. Please try again."
+    }
+  },
+  "payments": {
+    "gateways": {
+      "sslcommerz": {
+        "name": "SSLCommerz",
+        "subtitle": "Visa, Mastercard, DBBL, MFS & Bank"
+      },
+      "bkash": {
+        "name": "bKash",
+        "subtitle": "bKash Tokenized Checkout"
+      },
+      "select": "Select",
+      "redirecting": "Redirecting..."
+    },
+    "contactsUnlocked": {
+      "title": "Contact Sharing Unlocked",
+      "hostCompanyBody": "The advance milestone is funded. Host and Company contact sharing is now unlocked in chat.",
+      "companyVendorBody": "The advance milestone is funded and vendor dates are locked. Contact sharing is now unlocked in chat.",
+      "openChat": "Open Chat"
+    },
+    "dialog": {
+      "title": "Fund Escrow Milestone",
+      "amountLabel": "Payable Amount",
+      "hostEscrowNote": "Hosts pay 0% platform fee. Your payment is held safely in PlanKori escrow until milestone deliverables are approved.",
+      "vendorAdvanceNote": "Funding this advance confirms the booking and locks the vendor calendar dates automatically.",
+      "vendorEscrowNote": "Your payment is held safely in PlanKori escrow until milestone delivery is approved.",
+      "chooseGatewayLabel": "Choose a payment gateway",
+      "noGatewaysAvailable": "No payment gateway is configured right now. Check server environment settings.",
+      "unexpectedError": "Could not start payment session. Please try again."
+    },
+    "milestones": {
+      "hostEscrowProtectionDesc": "Payments are protected by PlanKori escrow and released only after milestone approval.",
+      "payAdvanceButton": "Pay Advance",
+      "payMilestoneButton": "Pay Milestone",
+      "earlierUnpaidReason": "Pay the earlier milestone before funding this one.",
+      "contractUnfundableReason": "This contract is not currently open for funding.",
+      "fundedOn": "Funded on {date}",
+      "refundPendingBadgeNote": "Late-conflict refund recorded — pending settlement."
+    },
+    "result": {
+      "metaTitle": "Payment Result | PlanKori",
+      "subscriptionLabel": "Subscription Plan",
+      "escrowMilestoneLabel": "Escrow Milestone",
+      "states": {
+        "confirmingTitle": "Confirming your payment...",
+        "confirmingDesc": "Please wait while we verify the transaction with the payment gateway.",
+        "stillConfirmingTitle": "Still confirming your payment",
+        "stillConfirmingDesc": "Gateway confirmation is taking longer than expected. We will update this page and notify you once finalized.",
+        "succeededTitle": "Payment Succeeded",
+        "succeededDesc": "Your payment has been verified and recorded.",
+        "lateConflictTitle": "Payment Received — Refund Recorded",
+        "lateConflictDesc": "The contract or vendor date became unavailable before confirmation completed. Your payment was captured safely and a refund obligation has been recorded.",
+        "failedTitle": "Payment Failed",
+        "failedDesc": "The payment could not be verified or completed. No milestone or subscription was activated.",
+        "cancelledTitle": "Payment Cancelled",
+        "cancelledDesc": "You cancelled the checkout before payment completed."
+      },
+      "refundRecordedTitle": "Automatic Refund Obligation Recorded",
+      "refundRecordedBody": "Your payment could not be applied to the booking or milestone, so a full refund record has been created.",
+      "refundRecordedBodyWithReason": "{reason}. A full refund obligation has been recorded.",
+      "summary": {
+        "amountLabel": "Amount Paid",
+        "whatPaidLabel": "Payment For",
+        "referenceLabel": "Payment Reference",
+        "gatewayLabel": "Gateway",
+        "dateLabel": "Date & Time"
+      },
+      "retryPayment": "Try Again",
+      "checkNowButton": "Check Status Now",
+      "continueButton": "Back to Details",
+      "errorBoundaryTitle": "Could not load payment result",
+      "errorBoundaryBody": "Something went wrong while loading your payment confirmation.",
+      "errorRetryButton": "Reload",
+      "goHomeButton": "Go Home"
+    },
+    "subscription": {
+      "noGatewaysAvailable": "No payment gateway is configured right now.",
+      "unexpectedError": "Could not start subscription checkout. Please try again.",
+      "historyColumns": {
+        "date": "Date",
+        "plan": "Plan",
+        "amount": "Amount",
+        "status": "Status",
+        "reference": "Reference"
+      }
+    },
+    "statusLabels": {
+      "initiated": "Initiated",
+      "processing": "Processing",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "cancelled": "Cancelled",
+      "refunded": "Refunded"
+    },
+    "errors": {
+      "unauthenticated": "Please sign in to make a payment.",
+      "forbidden": "You do not have permission to pay for this item.",
+      "notFound": "Payment target was not found.",
+      "dateUnavailable": "Vendor calendar date is no longer available for this booking.",
+      "alreadyInProgress": "A payment session is already in progress for this item. Please wait or complete it first.",
+      "invalidState": "This item cannot be funded right now (check milestone order and contract status).",
+      "validationError": "Please choose a valid payment option.",
+      "rateLimited": "Too many payment attempts. Please wait a few minutes before trying again.",
+      "gatewayUnavailable": "The selected payment gateway is currently unavailable.",
+      "gatewayInitFailed": "Could not connect to the payment gateway. Please try again."
     }
   }
 }

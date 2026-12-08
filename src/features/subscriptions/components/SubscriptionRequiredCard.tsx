@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import type { SubscriberRole } from '@/features/subscriptions/helpers';
 import { Link } from '@/i18n/navigation';
 import { formatBdt, toBengaliDigits } from '@/lib/utils/currency';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button';
 import {
   Card,
   CardContent,
@@ -121,32 +121,18 @@ export function SubscriptionRequiredCard({
             ))}
           </ul>
         </div>
-
-        <p
-          data-testid="checkout-coming-soon-note"
-          className="rounded-lg border border-border bg-muted/40 px-3.5 py-2.5 text-xs text-muted-foreground"
-        >
-          {t('checkoutComingSoonNote')}
-        </p>
       </CardContent>
 
       <CardFooter className="flex flex-col gap-2.5 border-t border-border/60 pt-4 sm:flex-row">
-        <Button
-          type="button"
-          disabled
-          data-testid="checkout-coming-soon-btn"
-          className="min-h-11 w-full font-semibold sm:w-auto"
-        >
-          {t('subscribeButton')}
-        </Button>
         <Link
           href="/settings/subscription"
+          data-testid="go-to-subscription-btn"
           className={cn(
-            buttonVariants({ variant: 'outline' }),
+            buttonVariants({ variant: 'default' }),
             'min-h-11 w-full gap-1.5 px-4 font-semibold sm:w-auto'
           )}
         >
-          <span>{t('manageSubscriptionLink')}</span>
+          <span>{t('subscribeButton')}</span>
           <ArrowUpRightIcon className="size-4" />
         </Link>
       </CardFooter>

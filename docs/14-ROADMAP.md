@@ -175,17 +175,24 @@ flowchart TD
 
 ---
 
-### Slice 11 (`S11`): SSLCommerz & bKash Sandbox Payments + Two-Track Escrow
-- **1. Goal:** Integrate SSLCommerz and bKash Tokenized Checkout Sandboxes for subscription billing and two-track milestone escrow (`host_to_company` and `company_to_vendor`).
-- **2. Scope:** 30/40/30 milestone generator on Bid Award & Quotation Accept, SSLCommerz Session + IPN + Callback handlers, bKash Grant + Create + Execute callback handler, milestone release request/approval UI, `/host/payments`, `/company/bookings`, `/payments/result`.
-- **3. Database Changes:** `0011_s11_payments_escrow.sql` — `payment_gateway`, `payment_purpose`, `payment_status`, `escrow_track`, `milestone_type`, `milestone_status`, `escrow_milestones`, `payments` (with partial unique `idx_payments_gateway_trx_unique`).
-- **4. Pages / Routes:** `/payments/result`, `/host/payments`, `/host/events/[id]` (Escrow tab), `/company/events/[id]` (Milestones tab), `/vendor/bookings/[id]` (Milestones), `/api/payments/sslcommerz/ipn`, `/api/payments/sslcommerz/callback`, `/api/payments/bkash/callback`.
-- **5. Server Logic:** `initiateMilestonePayment`, `initiateSubscriptionCheckout`, `requestMilestoneRelease`, `approveMilestoneRelease`, SSLCommerz/bKash server-only clients & webhook handlers.
-- **6. RLS & Storage Changes:** Enable RLS on `escrow_milestones` & `payments` (browser clients cannot insert/update `payments`!).
-- **7. Acceptance Criteria:** Commission (`3.00%–5.00%` from `platform_settings`) snapshots accurately onto milestones (`gross = commission + net`); duplicate IPNs are idempotent; funding Advance transitions event to `in_progress` and booking to `confirmed` (+ locks `vendor_availability`).
-- **8. Test Checklist:** Unit test 30/40/30 BDT split & commission math; integration test webhook signature/amount mismatch rejection & idempotency; Sandbox end-to-end checkout test.
-- **9. Dependencies:** `S5`, `S8`, `S10`.
-- **10. Definition of Done:** Both SSLCommerz and bKash Sandboxes fund subscriptions and milestones end-to-end with server validation.
+### Slice 11 (`S11`): SSLCommerz & bKash Sandbox Payments + Two-Track Escrow *(Split into S11a & S11b)*
+
+#### Slice 11a (`S11a`): Payments Foundation, Gateways & Milestone Funding
+- **1. Goal:** Implement the `payments` ledger, server-only SSLCommerz v4 and bKash Tokenized Checkout (`mode: "0011"`) sandbox clients, cookie-independent webhooks/callbacks, reconciliation, sequential milestone funding (Tracks 1 & 2), live subscription checkout, and a local mock gateway for automated testing.
+- **2. Scope:** `payments` table + column-scoped `SELECT`, server-only SSLCommerz/bKash clients (6s timeout, zero retries), `/api/payments/sslcommerz/ipn`, `/api/payments/sslcommerz/callback`, `/api/payments/bkash/callback`, `/api/payments/reconcile`, `/api/payments/status`, `/payments/result`, Track 1 & Track 2 sequential milestone funding UI (`PayMilestoneDialog`, `MilestoneScheduleList`), live monthly/annual subscription checkout on `/settings/subscription`, late-conflict Track 2 refund obligations, and mock gateway tests.
+- **3. Database Changes:** `0011_s11a_payments_funding.sql` — `payment_gateway`, `payment_purpose`, `payment_status`, `payments` (with `metadata`, `idx_payments_gateway_trx_unique`, live-session partial unique indexes), `escrow_milestones.funded_payment_id`, `notification_type` `'payment_refund_pending'`, `create_payment_session()`, `create_subscription_payment_session()`, `record_payment_session()`, service-role `get_payment_for_gateway()`, `complete_payment()`, `fail_payment()`, and exception-isolated S11a notification/system-message triggers.
+- **4. Pages / Routes:** `/payments/result`, `/host/events/[id]`, `/company/events/[id]`, `/company/rfqs/[id]`, `/company/bookings`, `/company/bookings/[id]`, `/vendor/bookings/[id]`, `/settings/subscription`, `/api/payments/*`.
+- **5. Server Logic:** `initiateMilestonePayment`, `initiateSubscriptionCheckout`, SSLCommerz/bKash server-only clients (`fetch` + `node:crypto`), IPN/callback handlers, and reconciliation processor.
+- **6. RLS & Storage Changes:** `payments` revokes all client writes (`GRANT SELECT` excludes `gateway_raw_payload`, `gateway_session_key`, `gateway_val_id`, `failure_reason`); whitelisted `gateway_raw_payload` only; fail-loud `GATEWAY_MOCK_BASE_URL` guard.
+- **7. Acceptance Criteria:** Commission (`3.00%–5.00%` admin setting from S10 `platform_settings`, default `3.00%`, snapshotted at award/acceptance) stays unchanged; sequential milestone funding (`1 -> 2 -> 3`); duplicate/concurrent IPN + callback stays idempotent; funding Track 1 advance moves event to `in_progress` & unlocks chat contacts; funding Track 2 advance confirms booking, locks vendor availability, & unlocks RFQ chat contacts; late-conflict Track 2 double-booking auto-cancels & records `purpose = 'refund'`.
+- **8. Test Checklist:** Unit tests (`s11a-payments.test.ts`), SQL verification (`docs/sql/tests/s11a-verify.sql`), local mock-gateway Playwright suites (`payments.spec.ts`, `payments-security.spec.ts` including 5 concurrency scenarios, `layout.spec.ts`, `subscription-gating.spec.ts`), plus manual real-sandbox SSLCommerz & bKash check.
+- **9. Dependencies:** `S5`, `S8`, `S9`, `S10`.
+- **10. Definition of Done:** Both SSLCommerz and bKash sandboxes/mocks fund Track 1 milestones, Track 2 milestones, and subscriptions end-to-end with server validation and idempotency.
+
+#### Slice 11b (`S11b`): Milestone Releases, Auto-Approval, Cancellation Refunds & Ledger Pages *(Next Task)*
+- **1. Goal:** Deliver escrow release workflows, 72-hour auto-approval, final-milestone completion integration, cancellation/refund execution, payee-cancellation strikes, payout logging, and full transaction ledger & receipt pages.
+- **2. Scope:** `requestMilestoneRelease`, `approveMilestoneRelease`, 72h uncontested auto-approval integration, final-milestone release/completion rules, cancellation & refund tiers + payee strike tracking, refund/payout execution, `/host/payments` & payment ledger/receipt pages.
+- **3. Dependencies:** `S11a`.
 
 ---
 

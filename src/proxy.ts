@@ -102,6 +102,8 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
+    // Excludes `/api/*` (including `/api/payments/sslcommerz/*` and `/api/payments/bkash/*`)
+    // so cross-site gateway POST redirects and IPNs never redirect or require a Supabase session cookie.
     '/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)',
   ],
 };

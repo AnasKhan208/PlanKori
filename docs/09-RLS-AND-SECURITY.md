@@ -99,6 +99,7 @@ Instead of paying for Upstash/Redis, `public.check_rate_limit(p_key, p_max_reque
 | Chat Mark-Read (`markConversationRead` / `markNotificationsRead`) | `mark-read:<user_id>` | `120` | `1 hour` (3600s) |
 | File Upload / Signed URL (`sendChatMessage` w/ attachment, `getChatAttachmentUrl`, uploads) | `upload:<user_id>` | `20` | `1 hour` (3600s) |
 | Payment Session Init | `pay:<user_id>` | `10` | `15 minutes` (900s) |
+| Payment Reconcile / Status Poll | `pay-reconcile:<user_id>` / `pay-status:<user_id>` | `6` / `30` | `1 minute` (60s) |
 
 Daily cron deletes stale rows in `rate_limit_buckets` where `window_started_at < now() - interval '24 hours'`.
 
@@ -106,22 +107,26 @@ Daily cron deletes stale rows in `rate_limit_buckets` where `window_started_at <
 
 ## 5. Payment Gateway Webhook & Callback Verification
 
-### 5.1 SSLCommerz Verification Protocol
-1. Never trust browser redirect parameters (`POST /api/payments/sslcommerz/callback` alone).
+### 5.1 SSLCommerz Verification Protocol (`S11a`)
+1. Never trust browser redirect parameters (`POST /api/payments/sslcommerz/callback` alone). Both IPN and Callback routes execute cookie-independently via `service_role`.
 2. On IPN (`POST /api/payments/sslcommerz/ipn`) or Callback validation:
-   - Verify `store_id` matches `process.env.SSLCOMMERZ_STORE_ID`.
-   - Verify `verify_sign` / `verify_key` MD5 signature using `SSLCOMMERZ_STORE_PASSWORD`.
-   - Call SSLCommerz server-to-server **Order Validation API** (`GET .../validator/api/validationserverAPI.php?val_id=...&store_id=...&store_passwd=...&format=json`).
-   - Confirm response `status IN ('VALID', 'VALIDATED')`, `currency === 'BDT'`, `tran_id === payment.payment_reference`, and `Number(val_amount) === Number(payment.amount)`.
-   - Enforce idempotency: if `payment.status === 'succeeded'` or `gateway_trx_id` already exists in `payments`, return HTTP `200 OK` without double-crediting.
+   - Verify `store_id` matches `process.env.SSLCOMMERZ_STORE_ID` and `verify_sign` / `verify_key` MD5 signature using `SSLCOMMERZ_STORE_PASSWORD` (reject forged signatures -> `fail_payment`).
+   - Call SSLCommerz server-to-server **Order Validation API** (`GET .../validator/api/validationserverAPI.php` with `6s` timeout, zero retries) or fallback `merchantTransIDvalidationAPI.php` on `/api/payments/reconcile`.
+   - Confirm response `status IN ('VALID', 'VALIDATED')`, `currency === 'BDT'`, `tran_id === payment.payment_reference`, and exact BDT integer-paisa match with `payment.amount` (mismatches mark payment `failed`).
+   - Pass only non-sensitive whitelisted fields (`whitelist_gateway_payload`) into service-role `complete_payment()`.
 
-### 5.2 bKash Tokenized Checkout Verification Protocol
-1. Obtain `id_token` server-side via `POST /tokenized/checkout/token/grant` (never send `app_secret` or `id_token` to browser).
-2. When `/api/payments/bkash/callback?paymentID=...&status=success` fires:
-   - Look up `payments` row by `gateway_session_key = paymentID`.
-   - Call `POST /tokenized/checkout/execute` server-side; if uncertain/timeout, fallback to `POST /tokenized/checkout/payment/status`.
-   - Confirm `transactionStatus === 'Completed'`, `currency === 'BDT'`, `Number(amount) === Number(payment.amount)`, and `merchantInvoiceNumber === payment.payment_reference`.
-   - Atomically mark `payments.status = 'succeeded'` and transition the target `escrow_milestones` or `subscriptions` row.
+### 5.2 bKash Tokenized Checkout Verification Protocol (`S11a`)
+1. Obtain `id_token` server-side via `POST /tokenized/checkout/token/grant` (`6s` timeout, zero retries; never send `app_secret` or `id_token` to browser).
+2. On `create`, pass `mode: "0011"` and store returned `paymentID` via `record_payment_session`.
+3. When `/api/payments/bkash/callback?paymentID=...&status=success` or `/api/payments/reconcile` runs:
+   - Look up `payments` row via `get_payment_for_gateway` (`gateway_session_key = paymentID`).
+   - Call `POST /tokenized/checkout/execute` server-side; on timeout, uncertain network failure, or statusCode `2062` (*already completed*), fallback to `POST /tokenized/checkout/payment/status`.
+   - Confirm `transactionStatus === 'Completed'`, `currency === 'BDT'`, exact BDT paisa match with `payment.amount`, and `merchantInvoiceNumber === payment.payment_reference`.
+   - Pass whitelisted payload into atomic `complete_payment()` (`payments.status = 'succeeded'`, sequential `escrow_milestones` funded or `activate_subscription`, late-conflict Track 2 refund recording).
+
+### 5.3 Payments Table Column Exclusion & Production Mock Guard (`S11a`)
+- Browser clients (`anon`/`authenticated`) have zero `INSERT`/`UPDATE`/`DELETE` privileges on `payments`. `GRANT SELECT` explicitly excludes `gateway_raw_payload`, `gateway_session_key`, `gateway_val_id`, and `failure_reason`.
+- `src/env.ts` (`validateGatewayMockGuard`) throws at startup if `GATEWAY_MOCK_BASE_URL` is configured when `NODE_ENV === 'production'` or `SSLCOMMERZ_IS_LIVE === 'true'`.
 
 ---
 

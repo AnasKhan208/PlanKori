@@ -30,6 +30,7 @@ const PROTECTED_PREFIXES = [
   '/settings',
   '/messages',
   '/notifications',
+  '/payments',
 ] as const;
 
 export function isProtectedPath(pathname: string): boolean {

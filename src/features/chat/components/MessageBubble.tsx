@@ -36,7 +36,13 @@ function normalizeSystemParams(
     typeof params?.bookingReference === 'string'
       ? params.bookingReference
       : '';
-  return { bookingReference };
+  const milestoneTitle =
+    typeof params?.milestoneTitle === 'string' ? params.milestoneTitle : '';
+  const amount =
+    typeof params?.amount === 'string' || typeof params?.amount === 'number'
+      ? params.amount
+      : '';
+  return { bookingReference, milestoneTitle, amount };
 }
 
 export function MessageBubble({ message, currentUserId }: MessageBubbleProps) {

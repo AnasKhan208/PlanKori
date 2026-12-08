@@ -516,8 +516,27 @@ CREATE POLICY "payments_select" ON public.payments
   FOR SELECT USING (
     public.is_admin() OR payer_id = auth.uid() OR payee_id = auth.uid()
   );
-CREATE POLICY "payments_admin_only_write" ON public.payments
-  FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+-- Column-scoped SELECT only (excludes gateway_raw_payload, gateway_session_key, gateway_val_id, failure_reason)
+REVOKE ALL ON TABLE public.payments FROM PUBLIC, anon, authenticated;
+GRANT SELECT (
+  id,
+  payment_reference,
+  payer_id,
+  payee_id,
+  purpose,
+  gateway,
+  subscription_id,
+  milestone_id,
+  amount,
+  currency,
+  status,
+  gateway_trx_id,
+  metadata,
+  paid_at,
+  created_at,
+  updated_at
+) ON TABLE public.payments TO authenticated;
 
 -- 4.16 Reviews & Disputes
 CREATE POLICY "reviews_select" ON public.reviews

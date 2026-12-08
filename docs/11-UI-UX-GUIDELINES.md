@@ -117,7 +117,7 @@ flowchart TD
     A["Vendor sees Confirmed Booking"] --> B["Event Day: Mark in_delivery"]
     B --> C["Setup Complete: Mark delivered + Request Release"]
     C --> D{"Company approves within 72h?"}
-    D -- Yes --> E["Milestone released (net of 5%/3%/1.5% fee)"]
+    D -- Yes --> E["Milestone released (net of 3%–5% fee)"]
     D -- "No response (72h)" --> E
     D -- Dispute --> F["Frozen -> Admin Mediation"]
 ```
@@ -162,7 +162,9 @@ flowchart TD
   - `LocationSelector` (cascading BD Division → District picker)
   - `QuotaUsageMeter` (progress bar + `"Upgrade"` CTA)
   - `BidComparisonTable` (sticky header comparison across bids)
-  - `EscrowMilestoneStepper` (3-step `30% / 40% / 30%` status tracker + Pay/Release actions)
+  - `EscrowMilestoneStepper` & `MilestoneScheduleList` (`PayMilestoneDialog`, `MilestoneCard`, `ContactsUnlockedNotice` — sequential 30/40/30 funding CTAs)
+  - `PaymentStatusPanel` / `PaymentResultView` (`/payments/result` polling & manual reconcile UX, late-conflict refund notice)
+  - `SubscriptionCheckoutPanel` (`/settings/subscription` Monthly/Annual toggle, SSLCommerz/bKash buttons, payment history table)
   - `VendorCalendarGrid` (color-coded `available` / `tentative` / `booked` / `blocked`)
   - `ImageUploaderWebP` (browser resize/compress + progress indicator)
 - **Empty, Loading & Error States:**

@@ -50,7 +50,7 @@ const BOOKING_COLUMNS =
   'id, booking_reference, event_id, company_id, vendor_id, rfq_id, quotation_id, vendor_service_id, service_date, service_end_date, agreed_amount, commission_rate_pct, delivery_address, special_instructions, delivery_note, status, confirmed_at, delivered_at, completed_at, cancellation_reason, cancelled_by, cancelled_at, created_at, updated_at' as const;
 
 const MILESTONE_COLUMNS =
-  'id, track, event_id, bid_id, booking_id, payer_id, payee_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status' as const;
+  'id, track, event_id, bid_id, booking_id, payer_id, payee_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status, funded_at, funded_payment_id' as const;
 
 const EVENT_TASK_COLUMNS =
   'id, event_id, company_id, booking_id, assigned_to_profile_id, title, description, due_at, status, is_visible_to_host, display_order, completed_at, completed_by, created_at, updated_at' as const;
@@ -247,6 +247,8 @@ function mapMilestoneRow(
     | 'net_payout_amount'
     | 'due_date'
     | 'status'
+    | 'funded_at'
+    | 'funded_payment_id'
   >
 ): BookingMilestoneItem {
   return {
@@ -267,6 +269,8 @@ function mapMilestoneRow(
     netPayoutAmount: Number(row.net_payout_amount),
     dueDate: row.due_date,
     status: row.status,
+    fundedAt: row.funded_at,
+    fundedPaymentId: row.funded_payment_id,
   };
 }
 

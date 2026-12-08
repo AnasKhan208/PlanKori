@@ -47,14 +47,32 @@ const serverEnvSchema = publicEnvSchema.extend({
   EMAIL_DRY_RUN: optionalBooleanString,
   SSLCOMMERZ_STORE_ID: z.string().optional(),
   SSLCOMMERZ_STORE_PASSWORD: z.string().optional(),
-  SSLCOMMERZ_IS_LIVE: z.enum(['true', 'false']).optional(),
+  SSLCOMMERZ_IS_LIVE: z.enum(['true', 'false', '']).optional(),
   BKASH_APP_KEY: z.string().optional(),
   BKASH_APP_SECRET: z.string().optional(),
   BKASH_USERNAME: z.string().optional(),
   BKASH_PASSWORD: z.string().optional(),
   BKASH_BASE_URL: z.string().url().optional().or(z.literal('')),
+  PAYMENT_GATEWAYS_ENABLED: z.string().optional(),
+  GATEWAY_MOCK_BASE_URL: z.string().url().optional().or(z.literal('')),
   CRON_SECRET: z.string().optional(),
 });
+
+export function validateGatewayMockGuard(input: {
+  nodeEnv?: string;
+  sslcommerzIsLive?: string;
+  gatewayMockBaseUrl?: string;
+}): void {
+  const mockUrl = input.gatewayMockBaseUrl?.trim();
+  if (!mockUrl) {
+    return;
+  }
+  if (input.nodeEnv === 'production' || input.sslcommerzIsLive === 'true') {
+    throw new Error(
+      'GATEWAY_MOCK_BASE_URL is forbidden in production or when SSLCOMMERZ_IS_LIVE=true.'
+    );
+  }
+}
 
 export type PublicEnv = z.infer<typeof publicEnvSchema>;
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
@@ -118,12 +136,20 @@ export function getServerEnv(): ServerEnv {
     BKASH_USERNAME: process.env.BKASH_USERNAME,
     BKASH_PASSWORD: process.env.BKASH_PASSWORD,
     BKASH_BASE_URL: process.env.BKASH_BASE_URL,
+    PAYMENT_GATEWAYS_ENABLED: process.env.PAYMENT_GATEWAYS_ENABLED,
+    GATEWAY_MOCK_BASE_URL: process.env.GATEWAY_MOCK_BASE_URL,
     CRON_SECRET: process.env.CRON_SECRET,
   });
 
   if (!parsed.success) {
     throw new Error(formatMissingVars(parsed.error.issues));
   }
+
+  validateGatewayMockGuard({
+    nodeEnv: process.env.NODE_ENV,
+    sslcommerzIsLive: parsed.data.SSLCOMMERZ_IS_LIVE,
+    gatewayMockBaseUrl: parsed.data.GATEWAY_MOCK_BASE_URL,
+  });
 
   cachedServerEnv = parsed.data;
   return cachedServerEnv;

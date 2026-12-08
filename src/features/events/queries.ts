@@ -90,6 +90,8 @@ export interface EscrowMilestoneItem {
   netPayoutAmount: number;
   dueDate: string;
   status: MilestoneStatus;
+  fundedAt?: string | null;
+  fundedPaymentId?: string | null;
 }
 
 export interface InvitableCompanyItem {
@@ -704,7 +706,7 @@ export const getHostEventDetail = cache(
         supabase
           .from('escrow_milestones')
           .select(
-            'id, track, event_id, bid_id, booking_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status'
+            'id, track, event_id, bid_id, booking_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status, funded_at, funded_payment_id'
           )
           .eq('event_id', eventId)
           .eq('track', 'host_to_company')
@@ -790,6 +792,8 @@ export const getHostEventDetail = cache(
         netPayoutAmount: Number(m.net_payout_amount),
         dueDate: m.due_date,
         status: m.status,
+        fundedAt: m.funded_at,
+        fundedPaymentId: m.funded_payment_id,
       })
     );
 

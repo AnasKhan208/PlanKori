@@ -1,6 +1,6 @@
 # 06 — Subscription and Monetization Plan (Updated in Slice S10)
 
-> **SUPERSEDED SPECIFICATION NOTICE (`S10`):** The original 3-tier (`Free` / `Basic` / `Premium`) plan tables, tiered commission rates (`5%`/`3%`/`1.5%`), monthly host caps (`2`/`8`/Unlimited), pro-rata Basic-to-Premium upgrade calculator, analytics paywalls, and featured-placement tier sync from earlier drafts are **SUPERSEDED / CANCELLED** by Slice S10 Decisions (`ADR-066`–`ADR-070`). Online SSLCommerz & bKash checkout stays deferred to Slice S11.
+> **SUPERSEDED SPECIFICATION NOTICE (`S10` / `S11a`):** The original 3-tier (`Free` / `Basic` / `Premium`) plan tables, tiered commission rates (`5%`/`3%`/`1.5%`), monthly host caps (`2`/`8`/Unlimited), pro-rata Basic-to-Premium upgrade calculator, analytics paywalls, and featured-placement tier sync from earlier drafts are **SUPERSEDED / CANCELLED** by Slice S10 Decisions (`ADR-066`–`ADR-070`). Online SSLCommerz & bKash checkout on `/settings/subscription` is live as of Slice S11a (`ADR-071`–`ADR-076`).
 >
 > **Document Status:** Canonical S10 Pricing, Quotas, Commission & Server-Side Feature Gating Specification  
 > **Currency:** Bangladeshi Taka (`BDT` / `৳`) | **Annual Discount:** `10 × monthly_price` (two months free) · Billing periods: `30 days` (monthly) / `365 days` (annual) + `3 days` grace.
@@ -90,5 +90,5 @@ Legacy plan codes (`host_basic`, `host_premium`, `company_basic`, `company_premi
 ## 6. Pages & Admin Overrides (D8 / D9)
 
 - **`/pricing` (Public EN/BN):** Displays all 6 active plans, Monthly/Annual toggle (`10×` prices), live `CommissionExplainer` (`get_public_pricing()`), and 4-item FAQ.
-- **`/settings/subscription` (All Authenticated Users):** Shows `SubscriptionStatusCard`, `FreeEventsMeter` / `FairUseMeter`, schedule-cancel & resume controls, disabled S11 checkout placeholder, and empty payment history card.
+- **`/settings/subscription` (All Authenticated Users):** Shows `SubscriptionStatusCard`, `FreeEventsMeter` / `FairUseMeter`, schedule-cancel & resume controls, live SSLCommerz & bKash Monthly/Annual (`10×`) `SubscriptionCheckoutPanel` (`initiateSubscriptionCheckout`), and `SubscriptionPaymentHistory` rows from `payments`.
 - **`/admin/subscriptions` (Admin Only):** Configures `commission_company_pct` / `commission_vendor_pct` (`3.00%–5.00%`), searches users via `admin_search_user_subscriptions()`, grants temporary/trial subscriptions (`admin_grant_subscription`), revokes paid plans (`admin_revoke_subscription`), and shows audit history.
