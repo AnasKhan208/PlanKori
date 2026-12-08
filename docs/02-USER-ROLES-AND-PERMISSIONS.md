@@ -93,10 +93,11 @@
 | **`notifications`** | **Create** | None | **None** (DB Trigger / `SECURITY DEFINER` internal RPC only) | **None** | **None** | **None** (internal/system only) |
 | | **Read/Update** | None | **Own** (non-internal columns only; mark read strictly via `mark_notifications_read()` RPC) | **Own** (non-internal columns; mark read via RPC) | **Own** (non-internal columns; mark read via RPC) | **All** (read) |
 | | **Delete** | None | **None** (direct client `DELETE` revoked) | **None** | **None** | **None** |
-| **`subscription_plans`** | **Read** | **All** (`is_active = true`) | **All** (`is_active = true`) | **All** (`is_active = true`) | **All** (`is_active = true`) | **All** |
-| | **Create/Update/Delete** | None | None | None | None | **All** |
-| **`subscriptions` & `subscription_usage`** | **Read** | None | **Own** (`subscriber_id = auth.uid()`) | **Own** | **Own** | **All** |
-| | **Create/Update/Delete** | None | Server Action / Webhook only | Server Action / Webhook only | Server Action / Webhook only | **All** (manual adjustments) |
+| **`subscription_plans`** | **Read** | **All** (`is_active = true`: 6 S10 plans) | **All** (`is_active = true`) | **All** (`is_active = true`) | **All** (`is_active = true`) | **All** |
+| | **Create/Update/Delete** | None | None | None | None | **Service Role / Migration only** (no client DML) |
+| **`subscriptions` & `subscription_usage`** | **Read** | None | **Own** (`subscriber_id = auth.uid()`) via `get_my_subscription_summary()` | **Own** | **Own** | **All** (`admin_search_user_subscriptions()`) |
+| | **Create/Update/Delete** | None | `SECURITY DEFINER` RPCs only (`schedule_cancel_at_period_end`, `resume_subscription`) | RPCs only | RPCs only | **`admin_grant_subscription()` / `admin_revoke_subscription()`** (zero direct client REST DML) |
+| **`platform_settings`** | **Read/Write** | None | None | None | None | **`admin_set_commission_rate()` RPC only** (`get_public_pricing()` exposes safe public commission rates) |
 | **`escrow_milestones`** | **Create** | None | `SECURITY DEFINER` RPC only (`award_event_to_bid`) | `SECURITY DEFINER` RPC only | None | None |
 | | **Read** | None | **Participant** (`payer_id` or event owner) | **Participant** (`payer_id` or `payee_id`) | **Participant** (`payee_id`) | **All** |
 | | **Update** | None | `SECURITY DEFINER` / Server Action (`S11`) | `SECURITY DEFINER` / Server Action (`S11`) | `SECURITY DEFINER` / Server Action (`S11`) | **All** (override release/refund on dispute) |

@@ -22,6 +22,28 @@ export function PublicVendorSendRfqButton({
   const t = useTranslations('rfq.publicVendorCta');
   const [open, setOpen] = useState(false);
 
+  if (!eligibility.vendorAcceptsRfqs) {
+    return (
+      <div className="space-y-1.5">
+        <Button
+          type="button"
+          disabled
+          data-testid="public-vendor-send-rfq-btn"
+          className="min-h-11 gap-1.5 px-5 font-semibold"
+        >
+          <SendIcon className="size-4" />
+          <span>{t('buttonLabel')}</span>
+        </Button>
+        <p
+          data-testid="public-vendor-not-accepting-note"
+          className="text-xs text-muted-foreground"
+        >
+          {t('vendorNotAcceptingNote')}
+        </p>
+      </div>
+    );
+  }
+
   return (
     <>
       <Button

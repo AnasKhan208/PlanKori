@@ -182,20 +182,20 @@ describe('S6 Vendor Service Zod Schema', () => {
 describe('S6 Plan Limits & Over-Cap Helpers', () => {
   it('returns correct portfolio image limits by vendor plan tier', () => {
     expect(getVendorImageLimitByPlanTier('free')).toBe(4);
-    expect(getVendorImageLimitByPlanTier('basic')).toBe(6);
+    expect(getVendorImageLimitByPlanTier('basic')).toBe(10);
     expect(getVendorImageLimitByPlanTier('premium')).toBe(10);
     expect(getVendorImageLimitByPlanTier(null)).toBe(4);
   });
 
   it('returns correct active service limits by vendor plan tier', () => {
-    expect(getVendorActiveServiceLimitByPlanTier('free')).toBe(2);
-    expect(getVendorActiveServiceLimitByPlanTier('basic')).toBe(10);
+    expect(getVendorActiveServiceLimitByPlanTier('free')).toBe(3);
+    expect(getVendorActiveServiceLimitByPlanTier('basic')).toBeNull();
     expect(getVendorActiveServiceLimitByPlanTier('premium')).toBeNull();
   });
 
   it('detects over-cap active services cleanly without blocking unlimited plans', () => {
-    expect(isVendorOverActiveServiceCap(2, 2)).toBe(false);
-    expect(isVendorOverActiveServiceCap(3, 2)).toBe(true);
+    expect(isVendorOverActiveServiceCap(3, 3)).toBe(false);
+    expect(isVendorOverActiveServiceCap(4, 3)).toBe(true);
     expect(isVendorOverActiveServiceCap(15, 10)).toBe(true);
     expect(isVendorOverActiveServiceCap(25, null)).toBe(false);
   });

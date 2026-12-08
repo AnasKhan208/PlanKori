@@ -647,6 +647,10 @@ export async function seedEventForTestUserWithAdmin(params: {
       budget_max: params.budgetMax ?? 300000,
       bidding_deadline: params.biddingDeadline,
       status: params.status ?? 'draft',
+      published_at:
+        params.status && params.status !== 'draft'
+          ? new Date().toISOString()
+          : null,
       is_invite_only: params.isInviteOnly ?? false,
     })
     .select('*')
@@ -832,6 +836,7 @@ export async function publishEventForTestHostWithAdmin(params: {
       budget_max: params.budgetMax ?? 700000,
       bidding_deadline: params.biddingDeadline,
       status: 'published',
+      published_at: new Date().toISOString(),
       is_invite_only: params.isInviteOnly ?? false,
     })
     .select('*')
@@ -1310,7 +1315,7 @@ export async function createThrowawayAwardedCompanySetup(params: {
   eventDate: string;
   eventEndDate?: string | null;
   awardAmount?: number;
-  companyPlanCode?: 'company_free' | 'company_basic' | 'company_premium';
+  companyPlanCode?: 'company_free' | 'company_pro';
   addressLine?: string;
 }): Promise<ThrowawayAwardedCompanySetup> {
   const env = loadSeedEnv({ requireAllowDevSeed: true });
@@ -1332,9 +1337,8 @@ export async function createThrowawayAwardedCompanySetup(params: {
     businessName: `S7 Events Ltd ${params.runId}`,
   });
   await setUserPhoneWithAdmin(company.userId, '+8801711900002');
-  if (params.companyPlanCode && params.companyPlanCode !== 'company_free') {
-    await setUserPlanWithAdmin(company.userId, params.companyPlanCode);
-  }
+  // Company must hold company_pro during submit_bid under S10 gating; apply any requested post-award plan afterward.
+  await setUserPlanWithAdmin(company.userId, 'company_pro');
 
   const biddingDeadline = new Date(
     Date.now() + 2 * 24 * 60 * 60 * 1000
@@ -1400,6 +1404,10 @@ export async function createThrowawayAwardedCompanySetup(params: {
   });
   if (awardErr) {
     throw new Error(`Helper award_event_to_bid failed: ${awardErr.message}`);
+  }
+
+  if (params.companyPlanCode && params.companyPlanCode !== 'company_pro') {
+    await setUserPlanWithAdmin(company.userId, params.companyPlanCode);
   }
 
   const { data: awardedEvent, error: reloadErr } = await admin
@@ -1526,7 +1534,7 @@ export async function seedBookingWithAdmin(params: {
       service_date: params.serviceDate,
       service_end_date: params.serviceEndDate ?? null,
       agreed_amount: params.agreedAmount,
-      commission_rate_pct: params.commissionRatePct ?? 5,
+      commission_rate_pct: params.commissionRatePct ?? 3,
       delivery_address:
         params.deliveryAddress ?? 'Banani Road 11, Dhaka 1213',
       status,
@@ -1679,8 +1687,8 @@ export async function createThrowawayPendingBookingSetup(params: {
   serviceEndDate?: string | null;
   categorySlug?: string;
   agreedAmount?: number;
-  vendorPlanCode?: 'vendor_free' | 'vendor_basic' | 'vendor_premium';
-  companyPlanCode?: 'company_free' | 'company_basic' | 'company_premium';
+  vendorPlanCode?: 'vendor_free' | 'vendor_pro';
+  companyPlanCode?: 'company_free' | 'company_pro';
 }): Promise<ThrowawayPendingBookingSetup> {
   const env = loadSeedEnv({ requireAllowDevSeed: true });
   const admin = createSeedAdminClient(env);
@@ -1696,7 +1704,7 @@ export async function createThrowawayPendingBookingSetup(params: {
     eventDate: params.eventDate,
     eventEndDate: params.serviceEndDate ?? null,
     awardAmount: Math.max(agreedAmount * 2, 400_000),
-    companyPlanCode: params.companyPlanCode,
+    companyPlanCode: 'company_pro',
   });
 
   const vendEmail = `e2e.${prefix}.vend.${params.runId}${PLANKORI_TEST_EMAIL_SUFFIX}`;
@@ -1707,9 +1715,8 @@ export async function createThrowawayPendingBookingSetup(params: {
     primaryCategorySlug: categorySlug,
   });
   await setUserPhoneWithAdmin(vendor.userId, '+8801711900003');
-  if (params.vendorPlanCode && params.vendorPlanCode !== 'vendor_free') {
-    await setUserPlanWithAdmin(vendor.userId, params.vendorPlanCode);
-  }
+  // Vendor must hold vendor_pro during send_rfq / submit_quotation under S10 gating; apply requested plan afterward.
+  await setUserPlanWithAdmin(vendor.userId, 'vendor_pro');
 
   const categoryId = await getVendorCategoryIdBySlugWithAdmin(categorySlug);
   const service = await seedVendorServiceWithAdmin({
@@ -1780,6 +1787,13 @@ export async function createThrowawayPendingBookingSetup(params: {
 
   if (accErr || !bookingId) {
     throw new Error(`Helper accept_quotation failed: ${accErr?.message ?? 'none'}`);
+  }
+
+  if (params.companyPlanCode && params.companyPlanCode !== 'company_pro') {
+    await setUserPlanWithAdmin(awarded.company.userId, params.companyPlanCode);
+  }
+  if (params.vendorPlanCode && params.vendorPlanCode !== 'vendor_pro') {
+    await setUserPlanWithAdmin(vendor.userId, params.vendorPlanCode);
   }
 
   if (params.serviceEndDate !== undefined) {
@@ -2234,4 +2248,155 @@ export async function deleteRateLimitKeysWithAdmin(
   const env = loadSeedEnv({ requireAllowDevSeed: true });
   const admin = createSeedAdminClient(env);
   await admin.from('rate_limit_buckets').delete().in('key', [...keys]);
+}
+
+export async function getPlatformCommissionRateWithAdmin(
+  party: 'company' | 'vendor'
+): Promise<number> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const key =
+    party === 'company' ? 'commission_company_pct' : 'commission_vendor_pct';
+  const { data, error } = await admin
+    .from('platform_settings')
+    .select('value_numeric')
+    .eq('key', key)
+    .single();
+  if (error || !data) {
+    throw new Error(`Failed reading ${key}: ${error?.message ?? 'missing'}`);
+  }
+  return Number(data.value_numeric);
+}
+
+export async function setPlatformCommissionRateWithAdmin(
+  party: 'company' | 'vendor',
+  pct: number
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const key =
+    party === 'company' ? 'commission_company_pct' : 'commission_vendor_pct';
+  const { error } = await admin
+    .from('platform_settings')
+    .upsert({ key, value_numeric: pct }, { onConflict: 'key' });
+  if (error) {
+    throw new Error(`Failed setting ${key}=${pct}: ${error.message}`);
+  }
+}
+
+export async function activateSubscriptionWithAdmin(params: {
+  userId: string;
+  planCode: 'host_monthly' | 'company_pro' | 'vendor_pro';
+  billingCycle: 'monthly' | 'annual';
+  periodStart?: string;
+}): Promise<unknown> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin.rpc('activate_subscription', {
+    p_user_id: params.userId,
+    p_plan_code: params.planCode,
+    p_billing_cycle: params.billingCycle,
+    ...(params.periodStart ? { p_period_start: params.periodStart } : {}),
+  });
+  if (error) {
+    throw new Error(`activate_subscription failed: ${error.message}`);
+  }
+  return data;
+}
+
+export async function processSubscriptionExpiriesWithAdmin(): Promise<unknown> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin.rpc('process_subscription_expiries');
+  if (error) {
+    throw new Error(`process_subscription_expiries failed: ${error.message}`);
+  }
+  return data;
+}
+
+export async function readUserSubscriptionRowWithAdmin(subscriberId: string) {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('subscriptions')
+    .select(
+      '*, subscription_plans!subscriptions_plan_id_fkey(code, tier, can_transact, max_events_lifetime, max_active_services)'
+    )
+    .eq('subscriber_id', subscriberId)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return data;
+}
+
+export async function setUserSubscriptionPeriodWithAdmin(params: {
+  subscriberId: string;
+  planCode: string;
+  status: Database['public']['Enums']['subscription_status'];
+  currentPeriodStart: string;
+  currentPeriodEnd: string;
+  gracePeriodEnd?: string | null;
+  cancelAtPeriodEnd?: boolean;
+}): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data: plan, error: planErr } = await admin
+    .from('subscription_plans')
+    .select('id')
+    .eq('code', params.planCode)
+    .single();
+  if (planErr || !plan) {
+    throw new Error(`Plan "${params.planCode}" not found: ${planErr?.message ?? 'missing'}`);
+  }
+
+  await admin.from('subscriptions').delete().eq('subscriber_id', params.subscriberId);
+
+  const { error } = await admin.from('subscriptions').insert({
+    subscriber_id: params.subscriberId,
+    plan_id: plan.id,
+    billing_cycle: 'monthly',
+    status: params.status,
+    current_period_start: params.currentPeriodStart,
+    current_period_end: params.currentPeriodEnd,
+    grace_period_end: params.gracePeriodEnd ?? null,
+    cancel_at_period_end: params.cancelAtPeriodEnd ?? false,
+  });
+  if (error) {
+    throw new Error(`Failed setting subscription dates: ${error.message}`);
+  }
+}
+
+export async function listSubscriptionReminderLogsWithAdmin(
+  subscriberId: string
+) {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data } = await admin
+    .from('notifications')
+    .select('id, type, params, email_required, created_at')
+    .eq('recipient_id', subscriberId)
+    .eq('type', 'subscription_expiring')
+    .order('created_at', { ascending: false });
+  return data ?? [];
+}
+
+export async function seedEventInvitationWithAdmin(params: {
+  eventId: string;
+  companyId: string;
+  hostId: string;
+  status?: Database['public']['Enums']['invitation_status'];
+  message?: string | null;
+}): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { error } = await admin.from('event_invitations').insert({
+    event_id: params.eventId,
+    company_id: params.companyId,
+    invited_by: params.hostId,
+    status: params.status ?? 'pending',
+    message: params.message ?? null,
+  });
+  if (error) {
+    throw new Error(`seedEventInvitationWithAdmin failed: ${error.message}`);
+  }
 }

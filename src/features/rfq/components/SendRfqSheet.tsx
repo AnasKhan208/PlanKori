@@ -11,11 +11,11 @@ import {
 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import { CompanyUpgradeDialog } from '@/features/bidding/components/CompanyUpgradeDialog';
 import {
   getVendorRfqTargetDetailsAction,
   sendRfq,
 } from '@/features/rfq/actions';
+import { SubscriptionRequiredDialog } from '@/features/subscriptions/components/SubscriptionRequiredDialog';
 import { useRfqValidationMessages } from '@/features/rfq/components/useRfqValidationMessages';
 import type { CompanyRfqQuotaSummary } from '@/features/rfq/queries';
 import { createSendRfqSchema } from '@/features/rfq/schemas';
@@ -113,7 +113,7 @@ function computeInitialDeadlineParts(defaultDate: string): {
 }
 
 export function SendRfqSheet(props: SendRfqSheetProps) {
-  const { open, onOpenChange, vendor, quota } = props;
+  const { open, onOpenChange, vendor } = props;
   const [upgradeOpen, setUpgradeOpen] = useState(false);
 
   return (
@@ -129,12 +129,11 @@ export function SendRfqSheet(props: SendRfqSheetProps) {
         )}
       </Sheet>
 
-      <CompanyUpgradeDialog
+      <SubscriptionRequiredDialog
         open={upgradeOpen}
         onOpenChange={setUpgradeOpen}
-        plans={quota.allCompanyPlans}
-        currentPlanCode={quota.activePlan.code}
-        reason="rfqLimit"
+        role="company"
+        reason="companyQuota"
       />
     </>
   );
@@ -323,7 +322,10 @@ function SendRfqSheetForm({
     try {
       const res = await sendRfq(parsed.data);
       if (!res.success) {
-        if (res.error.code === 'QUOTA_EXCEEDED') {
+        if (
+          res.error.code === 'SUBSCRIPTION_REQUIRED' ||
+          res.error.code === 'QUOTA_EXCEEDED'
+        ) {
           onQuotaExceeded();
         }
         toast.error(res.error.message);

@@ -45,6 +45,7 @@ test.describe('S7 RFQ, Quotation & Booking Security + Concurrency Suite', () => 
       labelPrefix: 'rfqsec',
       eventDate: serviceDate,
       awardAmount: 500_000,
+      companyPlanCode: 'company_pro',
     });
     createdUserIds.push(setup.host.userId, setup.company.userId);
 
@@ -61,7 +62,7 @@ test.describe('S7 RFQ, Quotation & Booking Security + Concurrency Suite', () => 
       businessName: `Sec Catering ${runId}`,
       primaryCategorySlug: 'catering',
     });
-    await setUserPlanWithAdmin(vendor.userId, 'vendor_basic');
+    await setUserPlanWithAdmin(vendor.userId, 'vendor_pro');
     createdUserIds.push(vendor.userId);
 
     const cateringCat = await getVendorCategoryIdBySlugWithAdmin('catering');
@@ -274,6 +275,7 @@ test.describe('S7 RFQ, Quotation & Booking Security + Concurrency Suite', () => 
       email: buildTestEmail('conc1.vend', runId),
       fullName: `Conc1 Vendor ${runId}`,
       businessName: `Conc1 Caterer ${runId}`,
+      planCode: 'vendor_pro',
       primaryCategorySlug: 'catering',
     });
     createdUserIds.push(vendor.userId);
@@ -321,14 +323,14 @@ test.describe('S7 RFQ, Quotation & Booking Security + Concurrency Suite', () => 
     expect(milestones).toHaveLength(3);
   });
 
-  test('CONCURRENCY 2 & 3: company_free RFQ quota (8 -> 4 parallel = 2 ok, 2 QUOTA_EXCEEDED, count=10) and parallel duplicate send_rfq', async () => {
+  test('CONCURRENCY 2 & 3: company_pro fair-use RFQ cap (198 -> 4 parallel = 2 ok, 2 QUOTA_EXCEEDED, count=200) and parallel duplicate send_rfq', async () => {
     const runId = createTestRunId('conc23');
     const eventDate = addDaysToDhakaDate(getTodayInDhaka(), 40);
     const setup = await createThrowawayAwardedCompanySetup({
       runId,
       eventDate,
       awardAmount: 900_000,
-      companyPlanCode: 'company_free',
+      companyPlanCode: 'company_pro',
     });
     createdUserIds.push(setup.host.userId, setup.company.userId);
 
@@ -338,6 +340,7 @@ test.describe('S7 RFQ, Quotation & Booking Security + Concurrency Suite', () => 
           email: buildTestEmail(`conc2.v${idx}`, runId),
           fullName: `Conc2 V${idx} ${runId}`,
           businessName: `Conc2 Caterer ${idx} ${runId}`,
+          planCode: 'vendor_pro',
           primaryCategorySlug: 'catering',
         })
       )
@@ -348,9 +351,9 @@ test.describe('S7 RFQ, Quotation & Booking Security + Concurrency Suite', () => 
     const compSession = await createUserSupabaseTestClient(setup.company.email);
     const deadlineIso = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
 
-    // Concurrency 2: preset rfqs_sent_count = 8, send 4 RFQs in parallel -> 2 ok, 2 QUOTA_EXCEEDED
+    // Concurrency 2: preset rfqs_sent_count = 198, send 4 RFQs in parallel -> 2 ok, 2 QUOTA_EXCEEDED
     await setSubscriptionUsageWithAdmin(setup.company.userId, {
-      rfqs_sent_count: 8,
+      rfqs_sent_count: 198,
     });
 
     const parallelSends = await Promise.all(
@@ -381,7 +384,7 @@ test.describe('S7 RFQ, Quotation & Booking Security + Concurrency Suite', () => 
       setup.company.userId,
       getCurrentMonthStartInDhaka()
     );
-    expect(usageAfter2?.rfqs_sent_count).toBe(10);
+    expect(usageAfter2?.rfqs_sent_count).toBe(200);
 
     // Concurrency 3: reset rfqs_sent_count = 0, send 2 parallel send_rfq for SAME (event, vendor, category)
     const catDecor = await getVendorCategoryIdBySlugWithAdmin('decoration-stage');
@@ -427,7 +430,7 @@ test.describe('S7 RFQ, Quotation & Booking Security + Concurrency Suite', () => 
     expect(usageAfter3?.rfqs_sent_count).toBe(1);
   });
 
-  test('CONCURRENCY 4, 5 & 6: vendor_free quotation quota (3 -> 4 parallel = 2 ok), duplicate submit_quotation race, and accept vs withdraw race', async () => {
+  test('CONCURRENCY 4, 5 & 6: vendor_pro fair-use quotation cap (198 -> 4 parallel = 2 ok), duplicate submit_quotation race, and accept vs withdraw race', async () => {
     const runId = createTestRunId('conc456');
     const eventDate = addDaysToDhakaDate(getTodayInDhaka(), 42);
 
@@ -435,22 +438,22 @@ test.describe('S7 RFQ, Quotation & Booking Security + Concurrency Suite', () => 
       createThrowawayAwardedCompanySetup({
         runId: `${runId}a`,
         eventDate,
-        companyPlanCode: 'company_premium',
+        companyPlanCode: 'company_pro',
       }),
       createThrowawayAwardedCompanySetup({
         runId: `${runId}b`,
         eventDate,
-        companyPlanCode: 'company_premium',
+        companyPlanCode: 'company_pro',
       }),
       createThrowawayAwardedCompanySetup({
         runId: `${runId}c`,
         eventDate,
-        companyPlanCode: 'company_premium',
+        companyPlanCode: 'company_pro',
       }),
       createThrowawayAwardedCompanySetup({
         runId: `${runId}d`,
         eventDate,
-        companyPlanCode: 'company_premium',
+        companyPlanCode: 'company_pro',
       }),
     ]);
     for (const s of setups) {
@@ -461,6 +464,7 @@ test.describe('S7 RFQ, Quotation & Booking Security + Concurrency Suite', () => 
       email: buildTestEmail('conc4.vend', runId),
       fullName: `Conc4 Vendor ${runId}`,
       businessName: `Conc4 Catering ${runId}`,
+      planCode: 'vendor_pro',
       primaryCategorySlug: 'catering',
     });
     createdUserIds.push(vendor.userId);
@@ -494,9 +498,9 @@ test.describe('S7 RFQ, Quotation & Booking Security + Concurrency Suite', () => 
       })
     );
 
-    // Concurrency 4: preset quotations_submitted_count = 3, submit 4 quotations in parallel -> 2 ok, 2 QUOTA_EXCEEDED
+    // Concurrency 4: preset quotations_submitted_count = 198, submit 4 quotations in parallel -> 2 ok, 2 QUOTA_EXCEEDED
     await setSubscriptionUsageWithAdmin(vendor.userId, {
-      quotations_submitted_count: 3,
+      quotations_submitted_count: 198,
     });
 
     const quoteRace = await Promise.all(
@@ -521,10 +525,12 @@ test.describe('S7 RFQ, Quotation & Booking Security + Concurrency Suite', () => 
       vendor.userId,
       getCurrentMonthStartInDhaka()
     );
-    expect(usageAfter4?.quotations_submitted_count).toBe(5);
+    expect(usageAfter4?.quotations_submitted_count).toBe(200);
 
-    // Concurrency 5: upgrade vendor_free -> vendor_basic so quota passes, send new RFQ & submit 2 parallel submit_quotation for SAME RFQ
-    await setUserPlanWithAdmin(vendor.userId, 'vendor_basic');
+    // Concurrency 5: reset usage so fair-use cap passes, send new RFQ & submit 2 parallel submit_quotation for SAME RFQ
+    await setSubscriptionUsageWithAdmin(vendor.userId, {
+      quotations_submitted_count: 0,
+    });
     const { data: sameRfqId } = await sendRfqViaCompanyClient(
       compSessions[0]!.client,
       {

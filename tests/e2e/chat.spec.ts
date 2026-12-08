@@ -65,6 +65,7 @@ test.describe('S9 Realtime Chat, Redaction, Attachments, Pagination & Hygiene E2
       email: `e2e.s9chat.c2.${runId}@plankori.test`,
       fullName: 'Second Bidder Lead',
       businessName: `Second Bidder Co ${runId}`,
+      planCode: 'company_pro',
     });
     createdUserIds.push(secondComp.userId);
 

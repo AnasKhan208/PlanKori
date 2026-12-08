@@ -324,6 +324,7 @@ test.describe('S9 Chat & Notifications Security, Privileges & Concurrency Tests'
         email: `e2e.s9conc.c2.${runId}@plankori.test`,
         fullName: 'Conc Company Two',
         businessName: `Conc Two ${runId}`,
+        planCode: 'company_pro',
       }),
       getVendorCategoryIdBySlugWithAdmin('catering'),
     ]);

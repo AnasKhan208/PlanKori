@@ -1,42 +1,48 @@
 'use client';
 
 import { useState } from 'react';
-import { useLocale } from 'next-intl';
+import { FairUseMeter } from '@/features/subscriptions/components/FairUseMeter';
+import { SubscriptionRequiredDialog } from '@/features/subscriptions/components/SubscriptionRequiredDialog';
 import type { VendorPlanSummary } from '@/features/vendors/queries';
-import { QuotaUsageMeter } from '@/components/shared/QuotaUsageMeter';
-import { ServiceLimitDialog } from '@/features/vendors/components/ServiceLimitDialog';
 
 interface VendorDashboardQuotaSectionProps {
   activeCount: number;
   activePlan: VendorPlanSummary;
-  allVendorPlans: VendorPlanSummary[];
+  isPaid?: boolean;
+  canTransact?: boolean;
+  currentPeriodEnd?: string | null;
 }
 
 export function VendorDashboardQuotaSection({
   activeCount,
   activePlan,
-  allVendorPlans,
+  isPaid,
+  canTransact,
+  currentPeriodEnd = null,
 }: VendorDashboardQuotaSectionProps) {
-  const locale = useLocale();
   const [upgradeOpen, setUpgradeOpen] = useState(false);
-
-  const planName = locale === 'bn' ? activePlan.nameBn : activePlan.nameEn;
+  const resolvedPaid = isPaid ?? activePlan.maxActiveServices === null;
+  const resolvedCanTransact = canTransact ?? resolvedPaid;
 
   return (
     <>
-      <QuotaUsageMeter
-        namespace="vendors.quotaMeter"
-        planName={planName}
+      <FairUseMeter
+        kind="services"
+        planNameEn={activePlan.nameEn}
+        planNameBn={activePlan.nameBn}
+        isPaid={resolvedPaid}
+        canTransact={resolvedCanTransact}
+        currentPeriodEnd={currentPeriodEnd}
         used={activeCount}
         limit={activePlan.maxActiveServices}
         onUpgradeClick={() => setUpgradeOpen(true)}
       />
 
-      <ServiceLimitDialog
+      <SubscriptionRequiredDialog
         open={upgradeOpen}
         onOpenChange={setUpgradeOpen}
-        plans={allVendorPlans}
-        currentPlanCode={activePlan.code}
+        role="vendor"
+        reason="vendorServiceLimit"
       />
     </>
   );

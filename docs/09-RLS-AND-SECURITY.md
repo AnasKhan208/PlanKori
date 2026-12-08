@@ -40,9 +40,10 @@
 | 18 | `conversation_participants` | `is_conversation_participant(conversation_id)` or Admin | **None** (DB Triggers / internal `ensure_*` RPCs only) | **None** (`mark_conversation_read()` RPC updates own `last_read_at`) | **None** (`ADR-061`) |
 | 19 | `messages` | `is_conversation_participant(conversation_id)` or Admin (**Realtime enabled**) | **None** (`send_chat_message()` RPC & system triggers only) | **None** (immutable) | **None** (`ADR-061`) |
 | 20 | `notifications` | Own (`recipient_id = auth.uid()`) or Admin (**column-scoped**: omits `email_attempts`, `email_last_error`, `emailed_at`, `email_claimed_at`) | **None** (DB Triggers / internal `create_notification()` only) | **None** (`mark_notifications_read()` / `mark_conversation_read()` / service-role email RPCs only) | **None** (`ADR-061`) |
-| 21 | `subscription_plans` | Public (`is_active = true`) or Admin | Admin only | Admin only | Admin only |
-| 22 | `subscriptions` | Own (`subscriber_id = auth.uid()`) or Admin | Server Action / Admin | Server Action / Admin | Admin only |
-| 23 | `subscription_usage` | Own (`subscriber_id = auth.uid()`) or Admin | RPC / Admin | RPC / Admin | Admin only |
+| 21 | `subscription_plans` | Public (`is_active = true`) or Admin | **None** (Service Role / Migration only) | **None** | **None** |
+| 22 | `subscriptions` | Own (`subscriber_id = auth.uid()`) or Admin (via `get_my_subscription_summary()` / `admin_search_user_subscriptions()`) | **None** (`activate_subscription` / `admin_grant_subscription` RPCs only) | **None** (`schedule_cancel_at_period_end` / `resume_subscription` / `admin_revoke_subscription` / cron RPCs only) | **None** |
+| 23 | `subscription_usage` | Own (`subscriber_id = auth.uid()`) or Admin | **None** (`consume_monthly_quota()` internal RPC only) | **None** | **None** |
+| 30 | `platform_settings` | **None** (`get_public_pricing()` & `get_commission_rate()` only) | **None** | **None** (`admin_set_commission_rate()` RPC only) | **None** |
 | 24 | `escrow_milestones` | `payer_id`, `payee_id`, Parent Event Host (**Track 1 `host_to_company` only** per `ADR-052`), or Admin | **None** (`award_event_to_bid` / `accept_quotation` RPCs only) | **None** (Server/RPC state transitions in S11+) | **None** (immutable) |
 | 25 | `payments` | `payer_id`, `payee_id`, or Admin | **Service Role / Admin only** | **Service Role / Admin only** | None (immutable) |
 | 26 | `reviews` | Public (`is_public = true`), Reviewer Own, or Admin | Authenticated Participant (`reviewer_id = auth.uid()`) | Reviewer Own (48h window) or Admin | Reviewer Own (48h) or Admin |

@@ -113,11 +113,12 @@ erDiagram
 
 | # | Table Name | Purpose | Key Columns & Constraints |
 | :-: | :--- | :--- | :--- |
-| 21 | `subscription_plans` | Catalog of the 9 canonical plans (`host_*`, `company_*`, `vendor_*`) and their quotas/rates. | `id` (PK), `code` (UNIQUE), `target_role`, `tier`, `price_monthly_bdt`, `price_annual_bdt`, `max_*`, `max_invites_per_event`, `commission_rate_pct`, `is_featured_eligible`, `has_analytics_access`. |
+| 21 | `subscription_plans` | Catalog of the 6 active S10 plans (`host_free`/`host_monthly`, `company_free`/`company_pro`, `vendor_free`/`vendor_pro`); 6 legacy rows kept inactive (`is_active = false`). | `id` (PK), `code` (UNIQUE), `target_role`, `tier`, `price_monthly_bdt`, `price_annual_bdt`, `can_transact`, `max_events_lifetime`, `max_*`, `max_invites_per_event`, `commission_rate_pct` (`DEPRECATED`, set `0`). |
 | 22 | `subscriptions` | Active/past-due/expired user subscription state and billing period. | `id` (PK), `subscriber_id` (FK `profiles`), `plan_id` (FK), `billing_cycle`, `status subscription_status`, `current_period_start`, `current_period_end`, `grace_period_end`, `scheduled_downgrade_plan_id`. |
-| 23 | `subscription_usage` | Atomic monthly quota counters anchored to `Asia/Dhaka` calendar month. | `id` (PK), `subscriber_id`, `period_month date`, `events_posted_count`, `bids_submitted_count`, `rfqs_sent_count`, `quotations_submitted_count`, `UNIQUE (subscriber_id, period_month)`. |
+| 23 | `subscription_usage` | Atomic monthly fair-use counters anchored to `Asia/Dhaka` calendar month. | `id` (PK), `subscriber_id`, `period_month date`, `events_posted_count`, `bids_submitted_count`, `rfqs_sent_count`, `quotations_submitted_count`, `UNIQUE (subscriber_id, period_month)`. |
 | 24 | `escrow_milestones` | Two-track milestone schedule (`advance`, `milestone`, `final`) with snapshotted commission math. | `id` (PK), `track escrow_track`, `event_id`, `bid_id`, `booking_id` (plain nullable uuid until S8 FK), `payer_id`, `payee_id`, `milestone_type`, `gross_amount`, `commission_rate_pct`, `commission_amount`, `net_payout_amount`, `status milestone_status`. Partial unique `(bid_id, sequence_order) WHERE track = 'host_to_company'`. Check enforces `gross = commission + net`. |
-| 25 | `payments` | Immutable gateway payment ledger for subscriptions and escrow funding. | `id` (PK), `payment_reference` (UNIQUE), `payer_id`, `payee_id`, `purpose`, `gateway`, `subscription_id`, `milestone_id`, `amount`, `status payment_status`, `gateway_trx_id` (partial UNIQUE per gateway), `gateway_raw_payload jsonb`. |
+| 25 | `payments` | Immutable gateway payment ledger for subscriptions and escrow funding *(S11)*. | `id` (PK), `payment_reference` (UNIQUE), `payer_id`, `payee_id`, `purpose`, `gateway`, `subscription_id`, `milestone_id`, `amount`, `status payment_status`, `gateway_trx_id` (partial UNIQUE per gateway), `gateway_raw_payload jsonb`. |
+| 30 | `platform_settings` | Admin-configurable platform settings (`commission_company_pct`, `commission_vendor_pct` defaulting to `3.00%`, `[3.00, 5.00]`). *(Added in S10)* | `key` (PK), `value_numeric numeric(5,2)`, `updated_by` (FK `profiles`), `updated_at`. Zero client privileges. |
 
 ### 3.6 Trust, Disputes, Audit & Rate Limiting
 
@@ -138,5 +139,8 @@ erDiagram
   - `set_updated_at()`: Updates `updated_at = now()` on every `UPDATE`.
   - `handle_new_auth_user()`: Auto-creates `profiles`, role-specific `companies`/`vendors` stub, and initial `free` `subscriptions` row on `auth.users` signup.
   - `refresh_entity_ratings()`: Recalculates `avg_rating` and `review_count` on `companies` and `vendors` on review changes.
-  - `consume_monthly_quota(p_user_id, p_quota_type)`: Atomic server-side quota check + increment.
+  - `consume_monthly_quota(p_user_id, p_quota_type)`: Atomic server-side fair-use counter increment.
+  - `effective_plan(p_user_id)` & `get_my_subscription_summary()`: Cron-independent effective plan resolution honoring active, trialing, and `+3d` grace states.
+  - `get_commission_rate(p_party)`, `admin_set_commission_rate(p_party, p_pct)`, `get_public_pricing()`: Platform commission configuration & safe public pricing lookup.
+  - `schedule_cancel_at_period_end()`, `resume_subscription()`, `activate_subscription()`, `admin_grant_subscription()`, `admin_revoke_subscription()`, `admin_search_user_subscriptions()`, `process_subscription_expiries()`: Full S10 subscription lifecycle & admin overrides.
   - `check_rate_limit(p_key, p_max_requests, p_window_seconds)`: Atomic rate-limit enforcement.

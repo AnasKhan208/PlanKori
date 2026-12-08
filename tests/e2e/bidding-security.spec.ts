@@ -25,6 +25,7 @@ import {
   seedEventAttachmentForTestUserWithAdmin,
   seedEventForTestUserWithAdmin,
   setEventBiddingDeadlineWithAdmin,
+  setSubscriptionUsageWithAdmin,
   updateBidStatusWithAdmin,
   type ThrowawayTestUser,
   type ThrowawayVerifiedCompany,
@@ -89,7 +90,7 @@ test.describe('S4 Bidding API, RLS, Column Privilege, Redaction & Concurrency Se
       email: buildTestEmail('bidsec.compa', runId),
       fullName: 'Verified Comp A',
       businessName: `Comp A ${runId}`,
-      planCode: 'company_basic',
+      planCode: 'company_pro',
     });
     createdUserIds.push(compA.userId);
 
@@ -97,7 +98,7 @@ test.describe('S4 Bidding API, RLS, Column Privilege, Redaction & Concurrency Se
       email: buildTestEmail('bidsec.compb', runId),
       fullName: 'Verified Comp B',
       businessName: `Comp B ${runId}`,
-      planCode: 'company_basic',
+      planCode: 'company_pro',
     });
     createdUserIds.push(compB.userId);
 
@@ -111,15 +112,17 @@ test.describe('S4 Bidding API, RLS, Column Privilege, Redaction & Concurrency Se
 
     compConcurrentFree = await createThrowawayVerifiedCompany({
       email: buildTestEmail('bidsec.conc', runId),
-      fullName: 'Concurrent Free Comp',
-      businessName: `Conc Free ${runId}`,
+      fullName: 'Concurrent Pro Comp',
+      businessName: `Conc Pro ${runId}`,
+      planCode: 'company_pro',
     });
     createdUserIds.push(compConcurrentFree.userId);
 
     compDupFree = await createThrowawayVerifiedCompany({
       email: buildTestEmail('bidsec.dup', runId),
-      fullName: 'Duplicate Free Comp',
-      businessName: `Dup Free ${runId}`,
+      fullName: 'Duplicate Pro Comp',
+      businessName: `Dup Pro ${runId}`,
+      planCode: 'company_pro',
     });
     createdUserIds.push(compDupFree.userId);
 
@@ -498,7 +501,7 @@ test.describe('S4 Bidding API, RLS, Column Privilege, Redaction & Concurrency Se
     expect(rebidRes.error?.message ?? '').toContain('DUPLICATE_BID');
   });
 
-  test('CONCURRENCY: 5 parallel submit_bid calls on 5 events for company_free allow 3 and reject 2 with QUOTA_EXCEEDED; 2 parallel calls on same event allow 1 and reject 1 with DUPLICATE_BID', async () => {
+  test('CONCURRENCY: 5 parallel submit_bid calls from 97/100 on company_pro allow 3 and reject 2 with QUOTA_EXCEEDED; 2 parallel calls on same event allow 1 and reject 1 with DUPLICATE_BID', async () => {
     const todayDhaka = getTodayInDhaka();
     const eventDate = addDaysToDhakaDate(todayDhaka, 60);
     const deadlineIso = dhakaLocalDateTimeToIso(
@@ -520,6 +523,10 @@ test.describe('S4 Bidding API, RLS, Column Privilege, Redaction & Concurrency Se
     const { client: concClient } = await createUserSupabaseTestClient(
       compConcurrentFree.email
     );
+
+    await setSubscriptionUsageWithAdmin(compConcurrentFree.userId, {
+      bids_submitted_count: 97,
+    });
 
     const quotaResults = await Promise.all(
       fiveEvents.map((evt) =>
@@ -546,7 +553,7 @@ test.describe('S4 Bidding API, RLS, Column Privilege, Redaction & Concurrency Se
       compConcurrentFree.userId,
       getCurrentMonthStartInDhaka()
     );
-    expect(concUsage?.bids_submitted_count).toBe(3);
+    expect(concUsage?.bids_submitted_count).toBe(100);
 
     // Parallel duplicate test on the same event
     const sameEvent = await publishEventForTestHostWithAdmin({

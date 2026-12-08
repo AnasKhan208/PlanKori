@@ -11,6 +11,7 @@ import {
   setVendorServiceActiveSchema,
   type VendorValidationMessages,
 } from '@/features/vendors/schemas';
+import { getActiveSubscriptionWithUsage } from '@/features/subscriptions/queries';
 import type { UserRole } from '@/lib/supabase/database.types';
 import { createServerSupabase } from '@/lib/supabase/server';
 import {
@@ -285,7 +286,7 @@ export async function upsertVendorService(
   }
 
   try {
-    const [vendorRes, categoryRes, subRes] = await Promise.all([
+    const [vendorRes, categoryRes, summary] = await Promise.all([
       caller.supabase
         .from('vendors')
         .select('id, slug, verification_status, logo_url, cover_url')
@@ -298,14 +299,7 @@ export async function upsertVendorService(
         .eq('id', parsed.data.categoryId)
         .eq('is_active', true)
         .maybeSingle(),
-      caller.supabase
-        .from('subscriptions')
-        .select(
-          'subscription_plans!subscriptions_plan_id_fkey ( max_portfolio_images )'
-        )
-        .eq('subscriber_id', caller.userId)
-        .in('status', ['trialing', 'active', 'past_due'])
-        .maybeSingle(),
+      getActiveSubscriptionWithUsage(),
     ]);
 
     const vendor = vendorRes.data;
@@ -325,10 +319,8 @@ export async function upsertVendorService(
       );
     }
 
-    const rawPlan = subRes.data?.subscription_plans;
-    const planObj = Array.isArray(rawPlan) ? rawPlan[0] : rawPlan;
     const maxPortfolioImages =
-      planObj?.max_portfolio_images ?? DEFAULT_VENDOR_FREE_MAX_IMAGES;
+      summary?.limits.maxPortfolioImages ?? DEFAULT_VENDOR_FREE_MAX_IMAGES;
 
     if (canonicalUrls.length > maxPortfolioImages) {
       return actionError(

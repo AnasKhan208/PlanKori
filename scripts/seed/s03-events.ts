@@ -177,6 +177,7 @@ export const s03EventsSeed: SeedSliceModule = {
         bidding_deadline: biddingDeadline,
         is_invite_only: spec.isInviteOnly,
         status: spec.status,
+        published_at: spec.status === 'draft' ? null : new Date().toISOString(),
         deleted_at: null,
       };
 

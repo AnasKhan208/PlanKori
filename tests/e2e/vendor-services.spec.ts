@@ -40,7 +40,7 @@ test.describe('S6 Vendor Services & Availability Calendar', () => {
     await deleteThrowawayTestUsers({ userIds: createdUserIds });
   });
 
-  test('verified vendor_free manages services with WebP cap (4 max, 5th rejected), active cap (2 max, 3rd dialog + saved inactive), edit, deactivate, and archive', async ({
+  test('verified vendor_free manages services with WebP cap (4 max, 5th rejected), active cap (3 max, 4th dialog + saved inactive), edit, deactivate, and archive', async ({
     browser,
   }, testInfo) => {
     test.setTimeout(120_000);
@@ -63,7 +63,7 @@ test.describe('S6 Vendor Services & Availability Calendar', () => {
 
     try {
       await page.goto('/vendor/services');
-      await expect(page.getByText('0 of 2 active')).toBeVisible();
+      await expect(page.getByText('0 / 3 active')).toBeVisible();
 
       // 1. Create Service 1 with 4 WebP images; 5th is rejected
       await page.getByRole('button', { name: 'Create First Package' }).click();
@@ -111,7 +111,7 @@ test.describe('S6 Vendor Services & Availability Calendar', () => {
 
       await page.getByRole('button', { name: 'Save Service Package' }).click();
       await expect(page.getByText('Service package saved.')).toBeVisible();
-      await expect(page.getByText('1 of 2 active')).toBeVisible();
+      await expect(page.getByText('1 / 3 active')).toBeVisible();
 
       // Edit Service 1 title & confirm persistence
       await page.getByRole('button', { name: 'Edit' }).first().click();
@@ -142,9 +142,23 @@ test.describe('S6 Vendor Services & Availability Calendar', () => {
           'Fresh marigold and rajnigandha stage setup with warm lighting and bridal sofa.'
         );
       await page.getByRole('button', { name: 'Save Service Package' }).click();
-      await expect(page.getByText('2 of 2 active')).toBeVisible();
+      await expect(page.getByText('2 / 3 active')).toBeVisible();
 
-      // 3. Create Service 3 with publish switch ON -> shows ServiceLimitDialog & stays saved as Inactive
+      // 3. Create Service 3 (active = true) -> 3 / 3 active
+      await page.getByRole('button', { name: 'Add Service Package' }).click();
+      await page
+        .getByLabel('Package Title')
+        .fill(`Mehendi & Floral Gate ${runId}`);
+      await page.getByLabel('Base Price (BDT)').fill('35000');
+      await page
+        .getByLabel('Package Description')
+        .fill(
+          'Fresh marigold entrance gate and dedicated mehendi corner seating package.'
+        );
+      await page.getByRole('button', { name: 'Save Service Package' }).click();
+      await expect(page.getByText('3 / 3 active')).toBeVisible();
+
+      // 4. Create Service 4 with publish switch ON -> shows SubscriptionRequiredDialog & stays saved as Inactive
       await page.getByRole('button', { name: 'Add Service Package' }).click();
       await page
         .getByLabel('Package Title')
@@ -158,10 +172,10 @@ test.describe('S6 Vendor Services & Availability Calendar', () => {
       await page.getByRole('button', { name: 'Save Service Package' }).click();
 
       await expect(
-        page.getByTestId('vendor-service-limit-dialog')
+        page.getByTestId('subscription-required-dialog')
       ).toBeVisible();
       await page
-        .getByTestId('vendor-service-limit-dialog')
+        .getByTestId('subscription-required-dialog')
         .getByRole('button', { name: 'Close' })
         .first()
         .click();
@@ -169,7 +183,7 @@ test.describe('S6 Vendor Services & Availability Calendar', () => {
       await expect(
         page.getByText(`Holud Palki Addon ${runId}`)
       ).toBeVisible();
-      await expect(page.getByText('2 of 2 active')).toBeVisible();
+      await expect(page.getByText('3 / 3 active')).toBeVisible();
 
       const servicesBefore = await listVendorServicesWithAdmin(vendor.vendorId);
       const svc3 = servicesBefore.find((s) =>
@@ -181,14 +195,14 @@ test.describe('S6 Vendor Services & Availability Calendar', () => {
       expect(svc3?.is_active).toBe(false);
       expect(svc2?.is_active).toBe(true);
 
-      // 4. Deactivate Service 2, then activate Service 3
+      // 5. Deactivate Service 2, then activate Service 4
       await page
         .getByRole('switch', {
           name: `Toggle active status for ${svc2!.title}`,
         })
         .click();
       await expect(page.getByText('Service package paused.')).toBeVisible();
-      await expect(page.getByText('1 of 2 active')).toBeVisible();
+      await expect(page.getByText('2 / 3 active')).toBeVisible();
 
       await page
         .getByRole('switch', {
@@ -196,7 +210,7 @@ test.describe('S6 Vendor Services & Availability Calendar', () => {
         })
         .click();
       await expect(page.getByText('Service package activated.')).toBeVisible();
-      await expect(page.getByText('2 of 2 active')).toBeVisible();
+      await expect(page.getByText('3 / 3 active')).toBeVisible();
 
       // 5. Archive Service 2
       const svc2Card = page.getByTestId(`vendor-service-card-${svc2!.id}`);

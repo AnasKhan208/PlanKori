@@ -16,6 +16,8 @@ export type ErrorCode =
   | 'VALIDATION_ERROR'
   | 'NOT_FOUND'
   | 'VERIFICATION_REQUIRED'
+  | 'SUBSCRIPTION_REQUIRED'
+  | 'VENDOR_NOT_ACCEPTING_RFQS'
   | 'QUOTA_EXCEEDED'
   | 'DUPLICATE_BID'
   | 'DUPLICATE_RFQ'
@@ -131,14 +133,19 @@ export type ActionResult<T = void> =
 | `markConversationRead` | `{ conversationId }` | `{ readAt }` | Participant; rate limit `mark-read:<uid>` (`120/hr`); sets `last_read_at = now()` and marks unread `chat_message` notifications read. | `UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED` |
 | `markNotificationsRead` | `{ notificationIds?: uuid[] }` | `{ updatedCount }` | Authenticated user (`recipient_id = auth.uid()`); rate limit `mark-read:<uid>` (`120/hr`); calls `mark_notifications_read()` RPC. | `UNAUTHENTICATED`, `VALIDATION_ERROR`, `RATE_LIMITED` |
 
-### 2.9 Subscriptions & Payments (`src/features/subscriptions/actions.ts`, `src/features/payments/actions.ts`)
+### 2.9 Subscriptions & Admin Commission (`src/features/subscriptions/actions.ts`, S10) + Payments (`S11`)
 | Action | Input | Output | Auth Guard & Validations | Errors |
 | :--- | :--- | :--- | :--- | :--- |
-| `initiateSubscriptionCheckout` | `{ planCode, billingCycle: 'monthly' \| 'annual', gateway: 'sslcommerz' \| 'bkash' }` | `{ checkoutUrl, paymentReference }` | Authenticated user matching `plan.target_role`; computes exact BDT amount (including pro-rata credit if upgrading Basic→Premium); creates `payments` row and gateway session. | `PAYMENT_ERROR`, `RATE_LIMITED` |
-| `schedulePlanDowngradeOrCancel` | `{ targetPlanCode? }` | `{ cancelAtPeriodEnd: true }` | Authenticated paid subscriber. | `INVALID_STATE_TRANSITION` |
-| `initiateMilestonePayment` | `{ milestoneId, gateway: 'sslcommerz' \| 'bkash' }` | `{ checkoutUrl, paymentReference }` | `milestone.payer_id = auth.uid()` and `status = 'pending'`; creates `payments` row for exact `gross_amount`; calls gateway session API. | `FORBIDDEN`, `PAYMENT_ERROR` |
-| `requestMilestoneRelease` | `{ milestoneId, releaseNote? }` | `{ status: 'release_requested' }` | `milestone.payee_id = auth.uid()` and `status = 'funded'`. | `INVALID_STATE_TRANSITION` |
-| `approveMilestoneRelease` | `{ milestoneId }` | `{ status: 'released' }` | `milestone.payer_id = auth.uid()` and `status IN ('funded', 'release_requested')`; updates milestone (`released_at = now()` in Sandbox) + logs notification. | `FORBIDDEN`, `INVALID_STATE_TRANSITION` |
+| `scheduleCancelAtPeriodEndAction` | `void` | `{ cancelAtPeriodEnd: true, currentPeriodEnd }` | Active paid subscriber (`role IN ('host','company','vendor')`); rate limit `sub_cancel:<uid>` (`20/hr`); invokes `schedule_cancel_at_period_end()` RPC. | `UNAUTHENTICATED`, `FORBIDDEN`, `INVALID_STATE_TRANSITION`, `RATE_LIMITED` |
+| `resumeSubscriptionAction` | `void` | `{ cancelAtPeriodEnd: false, currentPeriodEnd }` | Active cancelling subscriber; rate limit `sub_resume:<uid>` (`20/hr`); invokes `resume_subscription()` RPC. | `UNAUTHENTICATED`, `FORBIDDEN`, `INVALID_STATE_TRANSITION`, `RATE_LIMITED` |
+| `initiateSubscriptionCheckoutAction` | `{ planCode, billingCycle: 'monthly' \| 'annual' }` | — | Paid plan matching caller role; rate limit `sub_checkout:<uid>` (`20/hr`); verifies active plan and returns S11 payment-not-enabled placeholder (`PAYMENT_ERROR`). | `UNAUTHENTICATED`, `FORBIDDEN`, `VALIDATION_ERROR`, `NOT_FOUND`, `PAYMENT_ERROR`, `RATE_LIMITED` |
+| `grantSubscriptionAction` | `{ userId, planCode, days, status, reason }` | `{ subscriptionId, status, currentPeriodEnd }` | `role = 'admin'`; rate limit `admin_sub_grant:<uid>` (`60/hr`); `days 1..365`, `reason 3..500`; invokes `admin_grant_subscription()` RPC (`audit_logs` entry). | `UNAUTHENTICATED`, `FORBIDDEN`, `VALIDATION_ERROR`, `NOT_FOUND`, `RATE_LIMITED` |
+| `revokeSubscriptionAction` | `{ userId, reason }` | `{ effectivePlanCode, revoked }` | `role = 'admin'`; rate limit `admin_sub_revoke:<uid>` (`60/hr`); `reason 3..500`; invokes `admin_revoke_subscription()` RPC (falls back to free plan, pauses excess vendor services >3 keeping oldest 3, logs `audit_logs`). | `UNAUTHENTICATED`, `FORBIDDEN`, `VALIDATION_ERROR`, `NOT_FOUND`, `RATE_LIMITED` |
+| `setCommissionRateAction` | `{ party: 'company' \| 'vendor', pct }` | `{ party, pct }` | `role = 'admin'`; rate limit `admin_commission:<uid>` (`60/hr`); `3.00 <= pct <= 5.00` (max 2 decimals); invokes `admin_set_commission_rate()` RPC (logs old & new in `audit_logs`). | `UNAUTHENTICATED`, `FORBIDDEN`, `VALIDATION_ERROR`, `RATE_LIMITED` |
+| `searchAdminSubscriptionsAction` | `{ query }` | `{ rows: AdminUserSubscriptionRow[] }` | `role = 'admin'`; calls `admin_search_user_subscriptions()` RPC. | `UNAUTHENTICATED`, `FORBIDDEN`, `VALIDATION_ERROR` |
+| `initiateMilestonePayment` *(S11)* | `{ milestoneId, gateway: 'sslcommerz' \| 'bkash' }` | `{ checkoutUrl, paymentReference }` | `milestone.payer_id = auth.uid()` and `status = 'pending'`; creates `payments` row for exact `gross_amount`; calls gateway session API. | `FORBIDDEN`, `PAYMENT_ERROR` |
+| `requestMilestoneRelease` *(S11)* | `{ milestoneId, releaseNote? }` | `{ status: 'release_requested' }` | `milestone.payee_id = auth.uid()` and `status = 'funded'`. | `INVALID_STATE_TRANSITION` |
+| `approveMilestoneRelease` *(S11)* | `{ milestoneId }` | `{ status: 'released' }` | `milestone.payer_id = auth.uid()` and `status IN ('funded', 'release_requested')`; updates milestone (`released_at = now()` in Sandbox) + logs notification. | `FORBIDDEN`, `INVALID_STATE_TRANSITION` |
 
 ### 2.10 Reviews, Disputes & Admin (`src/features/reviews`, `disputes`, `admin`)
 | Action | Input | Output | Auth Guard & Validations | Errors |
@@ -148,7 +155,7 @@ export type ActionResult<T = void> =
 | `submitDisputeResponse` | `{ disputeId, response, evidencePaths[] }` | `{ status: 'under_review' }` | `against_profile_id = auth.uid()` while `status IN ('open','awaiting_response')`. | `FORBIDDEN` |
 | `adminReviewVerification` | `{ entityType: 'company' \| 'vendor', entityId, decision: 'verified' \| 'rejected', reason? }` | `{ status }` | `role = 'admin'`; calls `admin_review_verification()` `SECURITY DEFINER` RPC via normal server client (no service-role key); requires non-empty `reason` if rejecting; atomically updates entity + `verification_documents` + `audit_logs` (`ADR-027`). Provider suspension (`FR-ADM-002`) completes in `S13`; email alerts complete in `S9` (`ADR-032`). | `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INVALID_STATE_TRANSITION`, `VALIDATION_ERROR` |
 | `adminResolveDispute` | `{ disputeId, outcome: 'resolved_refund_payer' \| 'resolved_release_payee' \| 'resolved_split', payerRefundAmount, payeeReleaseAmount, resolutionNotes }` | `{ disputeId, status }` | `role = 'admin'`; asserts `payerRefundAmount + payeeReleaseAmount === milestone.gross_amount`; updates milestone + `audit_logs`. | `VALIDATION_ERROR`, `FORBIDDEN` |
-| `adminOverrideSubscription` | `{ userId, planCode, durationDays, reason }` | `{ subscriptionId }` | `role = 'admin'`; writes `audit_logs`. | `FORBIDDEN` |
+| `adminOverrideSubscription` *(Superseded by S10 `grantSubscriptionAction` / `revokeSubscriptionAction`)* | See §2.9 | See §2.9 | Moved to `src/features/subscriptions/actions.ts` in S10. | `FORBIDDEN`, `VALIDATION_ERROR` |
 
 ---
 

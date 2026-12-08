@@ -155,7 +155,7 @@ export type NotificationType =
   | 'review_received';
 
 /**
- * Hand-maintained Supabase Database type covering Slices S1–S9 objects.
+ * Hand-maintained Supabase Database type covering Slices S1–S10 objects.
  * Can be regenerated via `supabase gen types typescript --project-id <ref>` against hosted DB.
  */
 export type Database = {
@@ -597,6 +597,8 @@ export type Database = {
           max_quotations_per_month: number | null;
           max_active_services: number | null;
           max_portfolio_images: number;
+          max_events_lifetime: number | null;
+          can_transact: boolean;
           commission_rate_pct: number;
           is_featured_eligible: boolean;
           has_analytics_access: boolean;
@@ -622,6 +624,8 @@ export type Database = {
           max_quotations_per_month?: number | null;
           max_active_services?: number | null;
           max_portfolio_images?: number;
+          max_events_lifetime?: number | null;
+          can_transact?: boolean;
           commission_rate_pct?: number;
           is_featured_eligible?: boolean;
           has_analytics_access?: boolean;
@@ -647,6 +651,8 @@ export type Database = {
           max_quotations_per_month?: number | null;
           max_active_services?: number | null;
           max_portfolio_images?: number;
+          max_events_lifetime?: number | null;
+          can_transact?: boolean;
           commission_rate_pct?: number;
           is_featured_eligible?: boolean;
           has_analytics_access?: boolean;
@@ -804,6 +810,7 @@ export type Database = {
           cancellation_reason: string | null;
           cancelled_by: string | null;
           cancelled_at: string | null;
+          published_at: string | null;
           ready_for_completion_at: string | null;
           completed_at: string | null;
           deleted_at: string | null;
@@ -835,6 +842,7 @@ export type Database = {
           cancellation_reason?: string | null;
           cancelled_by?: string | null;
           cancelled_at?: string | null;
+          published_at?: string | null;
           ready_for_completion_at?: string | null;
           completed_at?: string | null;
           deleted_at?: string | null;
@@ -866,6 +874,7 @@ export type Database = {
           cancellation_reason?: string | null;
           cancelled_by?: string | null;
           cancelled_at?: string | null;
+          published_at?: string | null;
           ready_for_completion_at?: string | null;
           completed_at?: string | null;
           deleted_at?: string | null;
@@ -1878,6 +1887,27 @@ export type Database = {
           },
         ];
       };
+      platform_settings: {
+        Row: {
+          key: string;
+          value_numeric: number;
+          updated_by: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          key: string;
+          value_numeric: number;
+          updated_by?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          key?: string;
+          value_numeric?: number;
+          updated_by?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       notifications: {
         Row: {
           id: string;
@@ -2061,6 +2091,7 @@ export type Database = {
           review_count: number;
           completed_events_count: number;
           is_featured: boolean;
+          accepts_rfqs: boolean;
           verified_at: string | null;
         };
         Relationships: [];
@@ -2082,6 +2113,7 @@ export type Database = {
           review_count: number;
           completed_bookings_count: number;
           is_featured: boolean;
+          accepts_rfqs: boolean;
           verified_at: string | null;
         };
         Relationships: [
@@ -2414,6 +2446,7 @@ export type Database = {
           review_count: number;
           completed_bookings_count: number;
           is_featured: boolean;
+          accepts_rfqs: boolean;
           verified_at: string | null;
           min_base_price: number | null;
           active_services_count: number;
@@ -2660,6 +2693,103 @@ export type Database = {
           p_error?: string | null;
         };
         Returns: undefined;
+      };
+      effective_plan: {
+        Args: {
+          p_user_id: string;
+        };
+        Returns: Array<{
+          plan_id: string;
+          plan_code: string;
+          target_role: UserRole;
+          tier: PlanTier;
+          name_en: string;
+          name_bn: string;
+          can_transact: boolean;
+          max_events_lifetime: number | null;
+          max_events_per_month: number | null;
+          max_invites_per_event: number | null;
+          max_bids_per_month: number | null;
+          max_rfqs_per_month: number | null;
+          max_quotations_per_month: number | null;
+          max_active_services: number | null;
+          max_portfolio_images: number;
+          is_paid: boolean;
+          is_in_grace: boolean;
+          subscription_id: string | null;
+          subscription_status: SubscriptionStatus | null;
+          billing_cycle: BillingCycle | null;
+          current_period_start: string | null;
+          current_period_end: string | null;
+          grace_period_end: string | null;
+          cancel_at_period_end: boolean;
+        }>;
+      };
+      get_my_subscription_summary: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      get_commission_rate: {
+        Args: {
+          p_party: string;
+        };
+        Returns: number;
+      };
+      admin_set_commission_rate: {
+        Args: {
+          p_party: string;
+          p_pct: number;
+        };
+        Returns: number;
+      };
+      get_public_pricing: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      schedule_cancel_at_period_end: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      resume_subscription: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      activate_subscription: {
+        Args: {
+          p_user_id: string;
+          p_plan_code: string;
+          p_billing_cycle?: BillingCycle;
+          p_period_start?: string;
+        };
+        Returns: string;
+      };
+      admin_grant_subscription: {
+        Args: {
+          p_user_id: string;
+          p_plan_code: string;
+          p_days: number;
+          p_status: SubscriptionStatus;
+          p_reason: string;
+        };
+        Returns: string;
+      };
+      admin_revoke_subscription: {
+        Args: {
+          p_user_id: string;
+          p_reason: string;
+        };
+        Returns: string;
+      };
+      admin_search_user_subscriptions: {
+        Args: {
+          p_query?: string | null;
+          p_limit?: number;
+        };
+        Returns: Json;
+      };
+      process_subscription_expiries: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
       };
     };
     Enums: {

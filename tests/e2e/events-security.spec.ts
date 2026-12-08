@@ -3,7 +3,6 @@ import { generateSolidPngBuffer } from '../../scripts/seed/png';
 import {
   addDaysToDhakaDate,
   dhakaLocalDateTimeToIso,
-  getCurrentMonthStartInDhaka,
   getTodayInDhaka,
 } from '../../src/lib/utils/date';
 import {
@@ -17,7 +16,6 @@ import {
   createThrowawayTestUser,
   deleteThrowawayTestUsers,
   readEventByIdWithAdmin,
-  readSubscriptionUsageWithAdmin,
   seedEventAttachmentForTestUserWithAdmin,
   seedEventForTestUserWithAdmin,
   type ThrowawayTestUser,
@@ -261,28 +259,53 @@ test.describe('S3 Events API, RLS, Column Privilege & Concurrency Security Suite
     expect(signRes.error).not.toBeNull();
   });
 
-  test('host_free cannot enable invite-only via set_event_invite_only RPC (D3)', async () => {
+  test('host_free can toggle invite-only via set_event_invite_only RPC (D5/S10)', async () => {
     const { client: hostAClient } = await createUserSupabaseTestClient(
       hostA.email
     );
 
-    const { data, error } = await hostAClient.rpc('set_event_invite_only', {
-      p_event_id: hostADraftId,
-      p_value: true,
-    });
+    const { data: enableData, error: enableErr } = await hostAClient.rpc(
+      'set_event_invite_only',
+      {
+        p_event_id: hostADraftId,
+        p_value: true,
+      }
+    );
 
-    expect(data).toBeNull();
-    expect(error).not.toBeNull();
-    expect(error?.message ?? '').toMatch(/FORBIDDEN|Host Basic/i);
+    expect(enableErr).toBeNull();
+    expect(enableData).toBe(true);
+
+    // Revert to public draft for downstream publish tests
+    const { data: revertData, error: revertErr } = await hostAClient.rpc(
+      'set_event_invite_only',
+      {
+        p_event_id: hostADraftId,
+        p_value: false,
+      }
+    );
+    expect(revertErr).toBeNull();
+    expect(revertData).toBe(false);
   });
 
-  test('CONCURRENCY: 4 parallel publish_event calls on 4 drafts for host_free allow exactly 2 and return QUOTA_EXCEEDED for 2, and parallel calls on same draft consume 1 slot (D2/D3)', async () => {
+  test('CONCURRENCY: 4 parallel publish_event calls with 3/5 lifetime published allow exactly 2 and return SUBSCRIPTION_REQUIRED for 2, and parallel calls on same draft publish 1 (D5)', async () => {
     const todayDhaka = getTodayInDhaka();
     const eventDate = addDaysToDhakaDate(todayDhaka, 60);
     const deadlineIso = dhakaLocalDateTimeToIso(
       addDaysToDhakaDate(todayDhaka, 30),
       '18:00'
     )!;
+
+    await Promise.all(
+      [1, 2, 3].map((idx) =>
+        seedEventForTestUserWithAdmin({
+          hostId: hostConcurrent.userId,
+          title: `Prior Published Conc #${idx}`,
+          eventDate: addDaysToDhakaDate(todayDhaka, 55 + idx),
+          biddingDeadline: deadlineIso,
+          status: 'published',
+        })
+      )
+    );
 
     const drafts = await Promise.all(
       [1, 2, 3, 4].map((idx) =>
@@ -300,26 +323,20 @@ test.describe('S3 Events API, RLS, Column Privilege & Concurrency Security Suite
       hostConcurrent.email
     );
 
-    // 1) Fire 4 parallel publish_event calls across 4 drafts (limit = 2)
+    // 1) Fire 4 parallel publish_event calls across 4 drafts (3/5 already used => 2 slots left)
     const results = await Promise.all(
       drafts.map((d) => concClient.rpc('publish_event', { p_event_id: d.id }))
     );
 
     const succeeded = results.filter((r) => !r.error && r.data === 'published');
-    const quotaErrors = results.filter((r) =>
-      (r.error?.message ?? '').includes('QUOTA_EXCEEDED')
+    const subErrors = results.filter((r) =>
+      (r.error?.message ?? '').includes('SUBSCRIPTION_REQUIRED')
     );
 
     expect(succeeded).toHaveLength(2);
-    expect(quotaErrors).toHaveLength(2);
+    expect(subErrors).toHaveLength(2);
 
-    const usageRow = await readSubscriptionUsageWithAdmin(
-      hostConcurrent.userId,
-      getCurrentMonthStartInDhaka()
-    );
-    expect(usageRow?.events_posted_count).toBe(2);
-
-    // 2) Parallel double-publish on the SAME draft for hostA consumes at most 1 quota slot
+    // 2) Parallel double-publish on the SAME draft for hostA succeeds once
     const [dup1, dup2] = await Promise.all([
       (await createUserSupabaseTestClient(hostA.email)).client.rpc(
         'publish_event',
@@ -340,11 +357,5 @@ test.describe('S3 Events API, RLS, Column Privilege & Concurrency Security Suite
 
     expect(dupSuccessCount).toBe(1);
     expect(dupInvalidStateCount).toBe(1);
-
-    const hostAUsage = await readSubscriptionUsageWithAdmin(
-      hostA.userId,
-      getCurrentMonthStartInDhaka()
-    );
-    expect(hostAUsage?.events_posted_count).toBe(1);
   });
 });

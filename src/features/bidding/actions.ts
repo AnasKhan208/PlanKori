@@ -180,6 +180,9 @@ function mapBidRpcError<T>(
       'PHONE_REQUIRED'
     );
   }
+  if (errorMessage.includes('SUBSCRIPTION_REQUIRED')) {
+    return actionError('SUBSCRIPTION_REQUIRED', tErr('subscriptionRequired'));
+  }
   if (errorMessage.includes('VERIFICATION_REQUIRED')) {
     return actionError('VERIFICATION_REQUIRED', tErr('verificationRequired'));
   }

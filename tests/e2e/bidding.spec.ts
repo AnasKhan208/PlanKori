@@ -13,8 +13,7 @@ import {
   deleteThrowawayTestUsers,
   getFirstActiveEventCategoryIdWithAdmin,
   publishEventForTestHostWithAdmin,
-  readProfileByEmailWithAdmin,
-  setEventBiddingDeadlineWithAdmin,
+  setSubscriptionUsageWithAdmin,
   type ThrowawayTestUser,
   type ThrowawayVerifiedCompany,
 } from './fixtures/test-users';
@@ -54,6 +53,7 @@ test.describe('S4 Company Job Board, Brief Viewer, Structured Bidding & Tracker'
         email: buildTestEmail('bid.comp', runId),
         fullName: 'Verified Agency Rep',
         businessName: `Bid Test Agency ${runId}`,
+        planCode: 'company_pro',
       });
     createdUserIds.push(companyUser.userId);
 
@@ -289,10 +289,12 @@ test.describe('S4 Company Job Board, Brief Viewer, Structured Bidding & Tracker'
       '18:00'
     )!;
 
-    const hostProfile = await readProfileByEmailWithAdmin(
-      'host.dhaka@plankori.test'
-    );
-    expect(hostProfile).not.toBeNull();
+    const hostUser = await createThrowawayTestUser({
+      email: buildTestEmail('bid.unv.host', runId),
+      role: 'host',
+      fullName: 'Unverified Gate Host',
+    });
+    createdUserIds.push(hostUser.userId);
 
     const unverifiedCompany = await createThrowawayTestUser({
       email: buildTestEmail('bid.unv', runId),
@@ -303,7 +305,7 @@ test.describe('S4 Company Job Board, Brief Viewer, Structured Bidding & Tracker'
     createdUserIds.push(unverifiedCompany.userId);
 
     const openEvent = await publishEventForTestHostWithAdmin({
-      hostId: hostProfile!.id,
+      hostId: hostUser.userId,
       title: `Unverified Gate Probe ${runId}`,
       eventDate,
       biddingDeadline: deadlineIso,
@@ -327,15 +329,10 @@ test.describe('S4 Company Job Board, Brief Viewer, Structured Bidding & Tracker'
       await expect(page.getByTestId('bid-form-card')).toHaveCount(0);
     } finally {
       await context.close();
-      // Remove probe event so seeded host stays clean
-      await setEventBiddingDeadlineWithAdmin(
-        openEvent.id,
-        new Date(Date.now() - 60_000).toISOString()
-      );
     }
   });
 
-  test('verified company_free hitting 3/3 monthly bids sees quota exhausted gate and upgrade dialog on 4th event', async ({
+  test('company_free sees paywall card on job board/detail and company_pro hitting 100/100 fair-use cap sees quota alert and dialog', async ({
     browser,
   }, testInfo) => {
     const runId = createTestRunId(`bidq-${testInfo.project.name}`);
@@ -352,57 +349,69 @@ test.describe('S4 Company Job Board, Brief Viewer, Structured Bidding & Tracker'
     });
     createdUserIds.push(hostUser.userId);
 
-    const companyUser = await createThrowawayVerifiedCompany({
-      email: buildTestEmail('bidq.comp', runId),
-      fullName: 'Quota Probe Company',
+    const companyFreeUser = await createThrowawayVerifiedCompany({
+      email: buildTestEmail('bidq.freecomp', runId),
+      fullName: 'Free Company',
       businessName: `Quota Free Agency ${runId}`,
+      planCode: 'company_free',
     });
-    createdUserIds.push(companyUser.userId);
+    const companyProUser = await createThrowawayVerifiedCompany({
+      email: buildTestEmail('bidq.procomp', runId),
+      fullName: 'Pro Fair-Use Company',
+      businessName: `Quota Pro Agency ${runId}`,
+      planCode: 'company_pro',
+    });
+    createdUserIds.push(companyFreeUser.userId, companyProUser.userId);
 
-    const events = await Promise.all(
-      [1, 2, 3, 4].map((idx) =>
-        publishEventForTestHostWithAdmin({
-          hostId: hostUser.userId,
-          title: `Quota Event #${idx} ${runId}`,
-          eventDate: addDaysToDhakaDate(todayDhaka, 60 + idx),
-          biddingDeadline: deadlineIso,
-        })
-      )
-    );
+    const openEvent = await publishEventForTestHostWithAdmin({
+      hostId: hostUser.userId,
+      title: `Quota Event ${runId}`,
+      eventDate: addDaysToDhakaDate(todayDhaka, 60),
+      biddingDeadline: deadlineIso,
+    });
 
-    const context = await browser.newContext();
-    await attachThrowawaySessionCookies(context, companyUser.email);
-    const page = await context.newPage();
+    // Preset companyProUser to 100/100 fair-use bids used this month
+    await setSubscriptionUsageWithAdmin(companyProUser.userId, {
+      bids_submitted_count: 100,
+    });
+
+    const freeCtx = await browser.newContext();
+    await attachThrowawaySessionCookies(freeCtx, companyFreeUser.email);
+    const freePage = await freeCtx.newPage();
+
+    const proCtx = await browser.newContext();
+    await attachThrowawaySessionCookies(proCtx, companyProUser.email);
+    const proPage = await proCtx.newPage();
 
     try {
-      for (let i = 0; i < 3; i += 1) {
-        await page.goto(`/company/jobs/${events[i]!.id}`);
-        await page.locator('#pkg-title-0').fill(`Package Item ${i + 1}`);
-        await page
-          .locator('#bid-cover-letter')
-          .fill(
-            `Comprehensive event planning proposal #${i + 1} with full decor, sound, and hospitality coordination.`
-          );
-        await page.getByRole('button', { name: 'Submit Bid' }).click();
-        await expect(page.getByTestId('bid-summary-card')).toBeVisible();
-      }
-
-      // 4th event displays quota exhausted gate & opens CompanyUpgradeDialog
-      await page.goto(`/company/jobs/${events[3]!.id}`);
+      // 1. Free company sees paywall on /company/jobs & /company/jobs/[eventId]
+      await freePage.goto('/company/jobs');
       await expect(
-        page.getByTestId('bid-quota-exhausted-alert')
+        freePage.getByTestId('subscription-required-card')
       ).toBeVisible();
-      await expect(page.getByTestId('bid-form-card')).toHaveCount(0);
-
-      await page.getByRole('button', { name: 'Compare Plans' }).click();
+      await freePage.goto(`/company/jobs/${openEvent.id}`);
       await expect(
-        page.getByTestId('company-upgrade-dialog')
+        freePage.getByTestId('subscription-required-card')
+      ).toBeVisible();
+      await expect(freePage.getByTestId('bid-form-card')).toHaveCount(0);
+
+      // 2. Pro company at 100/100 sees quota exhausted gate & opens SubscriptionRequiredDialog
+      await proPage.goto(`/company/jobs/${openEvent.id}`);
+      await expect(
+        proPage.getByTestId('bid-quota-exhausted-alert')
+      ).toBeVisible();
+      await expect(proPage.getByTestId('bid-form-card')).toHaveCount(0);
+
+      await proPage.getByRole('button', { name: 'Compare Plans' }).click();
+      await expect(
+        proPage.getByTestId('subscription-required-dialog')
       ).toBeVisible();
       await expect(
-        page.getByTestId('company-upgrade-dialog')
-      ).toContainText('Company Basic');
+        proPage.getByTestId('subscription-required-dialog')
+      ).toContainText('Company Pro');
     } finally {
-      await context.close();
+      await freeCtx.close();
+      await proCtx.close();
     }
   });
 });

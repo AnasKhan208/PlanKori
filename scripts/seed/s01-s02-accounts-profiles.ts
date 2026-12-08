@@ -25,7 +25,7 @@ interface AdminSeedSpec extends BaseSeedSpec {
 
 interface HostSeedSpec extends BaseSeedSpec {
   kind: 'host';
-  planCode: 'host_free' | 'host_basic' | 'host_premium';
+  planCode: 'host_free' | 'host_monthly';
 }
 
 interface CompanySeedSpec extends BaseSeedSpec {
@@ -40,7 +40,7 @@ interface CompanySeedSpec extends BaseSeedSpec {
   serviceAreas: string[];
   tradeLicenseNo: string;
   tinNo: string;
-  planCode: 'company_free' | 'company_basic' | 'company_premium';
+  planCode: 'company_free' | 'company_pro';
   verificationStatus: 'verified' | 'pending';
   isFeatured: boolean;
   seedPendingDocs?: boolean;
@@ -57,7 +57,7 @@ interface VendorSeedSpec extends BaseSeedSpec {
   serviceAreas: string[];
   nidOrTradeLicenseNo: string;
   tinNo: string;
-  planCode: 'vendor_free' | 'vendor_basic' | 'vendor_premium';
+  planCode: 'vendor_free' | 'vendor_pro';
   verificationStatus: 'verified' | 'pending';
   isFeatured: boolean;
 }
@@ -93,7 +93,7 @@ export const SEEDED_ACCOUNT_SPECS: readonly AccountSeedSpec[] = [
     phone: '01811223344',
     division: 'Chattogram',
     district: 'Chattogram',
-    planCode: 'host_premium',
+    planCode: 'host_monthly',
   },
   {
     kind: 'company',
@@ -114,7 +114,7 @@ export const SEEDED_ACCOUNT_SPECS: readonly AccountSeedSpec[] = [
     serviceAreas: ['Dhaka', 'Chattogram', 'Sylhet'],
     tradeLicenseNo: 'TRAD/DNCC/104582/2025',
     tinNo: '482910374651',
-    planCode: 'company_basic',
+    planCode: 'company_pro',
     verificationStatus: 'verified',
     isFeatured: false,
   },
@@ -137,7 +137,7 @@ export const SEEDED_ACCOUNT_SPECS: readonly AccountSeedSpec[] = [
     serviceAreas: ['Dhaka', 'Mymensingh', 'Rajshahi'],
     tradeLicenseNo: 'TRAD/GCC/209341/2025',
     tinNo: '593028471625',
-    planCode: 'company_free',
+    planCode: 'company_pro',
     verificationStatus: 'verified',
     isFeatured: false,
   },
@@ -182,7 +182,7 @@ export const SEEDED_ACCOUNT_SPECS: readonly AccountSeedSpec[] = [
     serviceAreas: ['Chattogram', 'Dhaka'],
     nidOrTradeLicenseNo: 'TRAD/CCC/774210/2025',
     tinNo: '719283746510',
-    planCode: 'vendor_basic',
+    planCode: 'vendor_pro',
     verificationStatus: 'verified',
     isFeatured: false,
   },
@@ -204,7 +204,7 @@ export const SEEDED_ACCOUNT_SPECS: readonly AccountSeedSpec[] = [
     serviceAreas: ['Dhaka', 'Chattogram', 'Sylhet', 'Rajshahi'],
     nidOrTradeLicenseNo: '1991269482716',
     tinNo: '820394857612',
-    planCode: 'vendor_premium',
+    planCode: 'vendor_pro',
     verificationStatus: 'verified',
     isFeatured: true,
   },
@@ -225,7 +225,7 @@ export const SEEDED_ACCOUNT_SPECS: readonly AccountSeedSpec[] = [
     serviceAreas: ['Dhaka', 'Khulna', 'Rajshahi'],
     nidOrTradeLicenseNo: 'TRAD/DNCC/882190/2025',
     tinNo: '931405968723',
-    planCode: 'vendor_free',
+    planCode: 'vendor_pro',
     verificationStatus: 'verified',
     isFeatured: false,
   },

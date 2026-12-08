@@ -1,14 +1,18 @@
 import { expect, test } from '@playwright/test';
 import { ensureTestFixtureFiles } from './fixtures/files';
 import {
+  buildTestEmail,
   cleanupSingleUserMedia,
   createTestRunId,
+  createThrowawayVerifiedCompany,
+  deleteThrowawayTestUsers,
   readProfileByEmailWithAdmin,
 } from './fixtures/test-users';
 import {
   AUTH_STORAGE_PATHS,
   SEEDED_ROLE_CREDENTIALS,
 } from './helpers/auth-paths';
+import { attachThrowawaySessionCookies } from './helpers/browser-session';
 import { selectComboboxOption } from './helpers/select';
 
 test.describe('S2 Role Profiles, Slugs & Media Quotas', () => {
@@ -64,8 +68,8 @@ test.describe('S2 Role Profiles, Slugs & Media Quotas', () => {
       // Restore canonical seed values for host.dhaka@plankori.test
       await page.getByLabel('Full name').fill('Farhana Rahman');
       await page.getByLabel('Bangladesh Mobile Number').fill('01711223344');
-      await selectComboboxOption(page, 'Division', 'Dhaka');
-      await selectComboboxOption(page, 'District', 'Dhaka');
+      await selectComboboxOption(page, /^Division$/, 'Dhaka');
+      await selectComboboxOption(page, /^District$/, 'Dhaka');
       await page.getByRole('button', { name: 'Save Host Profile' }).click();
       await expect(page.getByText('Host profile saved.')).toBeVisible();
     } finally {
@@ -206,14 +210,19 @@ test.describe('S2 Role Profiles, Slugs & Media Quotas', () => {
     }
   });
 
-  test('company uploads portfolio images and enforces company_free max_portfolio_images cap (6 max, 7th rejected)', async ({
+  test('company_free uploads portfolio images and enforces max_portfolio_images cap (6 max, 7th rejected)', async ({
     browser,
-  }) => {
-    touchedSeedEmails.add(SEEDED_ROLE_CREDENTIALS.company.email);
-
-    const context = await browser.newContext({
-      storageState: AUTH_STORAGE_PATHS.company,
+  }, testInfo) => {
+    const runId = createTestRunId(`profimg-${testInfo.project.name}`);
+    const freeCompany = await createThrowawayVerifiedCompany({
+      email: buildTestEmail('prof.freecomp', runId),
+      fullName: `Portfolio Cap Comp ${runId}`,
+      businessName: `Portfolio Cap Agency ${runId}`,
+      planCode: 'company_free',
     });
+
+    const context = await browser.newContext();
+    await attachThrowawaySessionCookies(context, freeCompany.email);
     const page = await context.newPage();
 
     try {
@@ -256,21 +265,14 @@ test.describe('S2 Role Profiles, Slugs & Media Quotas', () => {
       ).toBeVisible();
       await expect(page.getByText('6 / 6 images')).toBeVisible();
 
-      // Save the 6 valid images and confirm persistence
-      await page.getByRole('button', { name: 'Save Agency Profile' }).click();
-      await expect(page.getByText('Agency profile updated.')).toBeVisible();
-
-      // Clean up all 6 uploaded portfolio images
-      for (let i = 0; i < 6; i += 1) {
-        await page
-          .getByRole('button', { name: /Remove portfolio photo/i })
-          .first()
-          .click();
-      }
-      await expect(page.getByText('0 / 6 images')).toBeVisible();
+      // Fill required location fields and save the 6 valid images
+      await selectComboboxOption(page, /^Division$/, 'Dhaka');
+      await selectComboboxOption(page, /^District$/, 'Dhaka');
+      await page.getByRole('checkbox', { name: 'Dhaka' }).check();
       await page.getByRole('button', { name: 'Save Agency Profile' }).click();
       await expect(page.getByText('Agency profile updated.')).toBeVisible();
     } finally {
+      await deleteThrowawayTestUsers({ userIds: [freeCompany.userId] });
       await context.close();
     }
   });

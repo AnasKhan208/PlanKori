@@ -170,7 +170,7 @@ function getLocalizedCopy(
         return {
           subject: 'সাবস্ক্রিপশন মেয়াদ শীঘ্রই শেষ হচ্ছে',
           heading: 'সাবস্ক্রিপশন রিনিউয়াল স্মরণিকা',
-          body: 'আপনার PlanKori সাবস্ক্রিপশনের মেয়াদ শীঘ্রই শেষ হবে। বিরতিহীন সুবিধা পেতে নবায়ন করুন।',
+          body: 'আপনার PlanKori সাবস্ক্রিপশনের মেয়াদ শীঘ্রই শেষ হবে। বিরতিহীন সুবিধা পেতে নবায়ন বা পরিচালনা করুন।',
           ctaLabel,
           footer,
         };
@@ -258,7 +258,7 @@ function getLocalizedCopy(
       return {
         subject: 'Your PlanKori subscription is expiring soon',
         heading: 'Subscription Renewal Reminder',
-        body: 'Your paid PlanKori subscription period is ending soon. Renew to keep your quotas and lower commission rate.',
+        body: 'Your paid PlanKori subscription period is ending soon. Visit Subscription Settings to review or manage your plan.',
         ctaLabel,
         footer,
       };

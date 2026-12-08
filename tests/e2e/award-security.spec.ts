@@ -22,6 +22,7 @@ import {
   readEventByIdWithAdmin,
   readInvitationsForEventWithAdmin,
   readMilestonesForEventWithAdmin,
+  seedEventInvitationWithAdmin,
   setUserPhoneWithAdmin,
   type ThrowawayVerifiedCompany,
 } from './fixtures/test-users';
@@ -48,13 +49,13 @@ test.describe('S5 Invitation, Host Notes & Award Security + Concurrency Suite', 
         email: buildTestEmail('awsec.host1', runId),
         role: 'host',
         fullName: `Sec Host 1 ${runId}`,
-        planCode: 'host_basic',
+        planCode: 'host_monthly',
       }),
       createThrowawayTestUser({
         email: buildTestEmail('awsec.host2', runId),
         role: 'host',
         fullName: `Sec Host 2 ${runId}`,
-        planCode: 'host_basic',
+        planCode: 'host_monthly',
       }),
     ]);
     await setUserPhoneWithAdmin(hostOwner.userId, '+8801711000111');
@@ -65,11 +66,13 @@ test.describe('S5 Invitation, Host Notes & Award Security + Concurrency Suite', 
         email: buildTestEmail('awsec.compa', runId),
         fullName: 'Sec Comp A',
         businessName: `SecCompA_${runId}`,
+        planCode: 'company_pro',
       },
       {
         email: buildTestEmail('awsec.compb', runId),
         fullName: 'Sec Comp B',
         businessName: `SecCompB_${runId}`,
+        planCode: 'company_pro',
       },
     ]);
     createdUserIds.push(
@@ -200,7 +203,7 @@ test.describe('S5 Invitation, Host Notes & Award Security + Concurrency Suite', 
     expect(awardOtherHost.error).not.toBeNull();
   });
 
-  test('CONCURRENCY: parallel award_event_to_bid allows exactly 1 winner; parallel invites by host_free enforce cap 3; parallel award vs withdraw is mutually exclusive', async () => {
+  test('CONCURRENCY: parallel award_event_to_bid allows exactly 1 winner; parallel invites by host_free enforce cap 10; parallel award vs withdraw is mutually exclusive', async () => {
     const runId = createTestRunId('awconc');
     const todayDhaka = getTodayInDhaka();
     const eventDate = addDaysToDhakaDate(todayDhaka, 40);
@@ -220,12 +223,21 @@ test.describe('S5 Invitation, Host Notes & Award Security + Concurrency Suite', 
       createThrowawayTestUser({
         email: buildTestEmail('conc.hostbasic', runId),
         role: 'host',
-        fullName: `Conc Basic ${runId}`,
-        planCode: 'host_basic',
+        fullName: `Conc Monthly ${runId}`,
+        planCode: 'host_monthly',
       }),
     ]);
     await setUserPhoneWithAdmin(hostFree.userId, '+8801711000333');
     await setUserPhoneWithAdmin(hostBasic.userId, '+8801711000444');
+
+    const preCompanies: ThrowawayVerifiedCompany[] =
+      await createThrowawayVerifiedCompanies(
+        [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+          email: buildTestEmail(`conc.preco${n}`, runId),
+          fullName: `Conc Pre Co ${n}`,
+          businessName: `ConcPreCo_${runId}_${n}`,
+        }))
+      );
 
     const companies: ThrowawayVerifiedCompany[] =
       await createThrowawayVerifiedCompanies(
@@ -233,12 +245,14 @@ test.describe('S5 Invitation, Host Notes & Award Security + Concurrency Suite', 
           email: buildTestEmail(`conc.comp${n}`, runId),
           fullName: `Conc Comp ${n}`,
           businessName: `ConcCo_${runId}_${n}`,
+          planCode: 'company_pro',
         }))
       );
 
     createdUserIds.push(
       hostFree.userId,
       hostBasic.userId,
+      ...preCompanies.map((c) => c.userId),
       ...companies.map((c) => c.userId)
     );
 
@@ -329,7 +343,17 @@ test.describe('S5 Invitation, Host Notes & Award Security + Concurrency Suite', 
       'rejected',
     ]);
 
-    // Case 2: Five parallel invite_company_to_event calls by host_free (limit 3)
+    await Promise.all(
+      preCompanies.map((c) =>
+        seedEventInvitationWithAdmin({
+          eventId: evtParallelInvite.id,
+          companyId: c.companyId,
+          hostId: hostFree.userId,
+        })
+      )
+    );
+
+    // Case 2: Five parallel invite_company_to_event calls after 7 pre-invites (cap 10 -> 3 ok, 2 rejected)
     const inviteResults = await Promise.all(
       companies.map((c) =>
         hostFreeClient.rpc('invite_company_to_event', {
@@ -348,7 +372,7 @@ test.describe('S5 Invitation, Host Notes & Award Security + Concurrency Suite', 
     const storedInvs = await readInvitationsForEventWithAdmin(
       evtParallelInvite.id
     );
-    expect(storedInvs).toHaveLength(3);
+    expect(storedInvs).toHaveLength(10);
 
     // Case 3: Parallel award_event_to_bid racing withdraw_bid on same bid
     const [raceAward, raceWithdraw] = await Promise.all([

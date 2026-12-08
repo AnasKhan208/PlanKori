@@ -1,10 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { useLocale } from 'next-intl';
-import { CompanyUpgradeDialog } from '@/features/bidding/components/CompanyUpgradeDialog';
 import type { CompanyQuotaSummary } from '@/features/bidding/queries';
-import { QuotaUsageMeter } from '@/components/shared/QuotaUsageMeter';
+import { FairUseMeter } from '@/features/subscriptions/components/FairUseMeter';
+import { SubscriptionRequiredDialog } from '@/features/subscriptions/components/SubscriptionRequiredDialog';
 
 interface CompanyDashboardQuotaSectionProps {
   quota: CompanyQuotaSummary;
@@ -13,27 +12,27 @@ interface CompanyDashboardQuotaSectionProps {
 export function CompanyDashboardQuotaSection({
   quota,
 }: CompanyDashboardQuotaSectionProps) {
-  const locale = useLocale();
   const [upgradeOpen, setUpgradeOpen] = useState(false);
-
-  const planName =
-    locale === 'bn' ? quota.activePlan.nameBn : quota.activePlan.nameEn;
 
   return (
     <>
-      <QuotaUsageMeter
-        planName={planName}
+      <FairUseMeter
+        kind="bids"
+        planNameEn={quota.activePlan.nameEn}
+        planNameBn={quota.activePlan.nameBn}
+        isPaid={quota.isPaid}
+        canTransact={quota.canTransact}
+        currentPeriodEnd={quota.currentPeriodEnd}
         used={quota.bidsSubmittedCount}
         limit={quota.activePlan.maxBidsPerMonth}
-        namespace="bidding.quotaMeter"
         onUpgradeClick={() => setUpgradeOpen(true)}
       />
 
-      <CompanyUpgradeDialog
+      <SubscriptionRequiredDialog
         open={upgradeOpen}
         onOpenChange={setUpgradeOpen}
-        plans={quota.allCompanyPlans}
-        currentPlanCode={quota.activePlan.code}
+        role="company"
+        reason="companyQuota"
       />
     </>
   );

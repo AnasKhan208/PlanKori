@@ -30,7 +30,7 @@
 | **S7** RFQ & Negotiation | Max 5 negotiation round limit, line-item total match | Unrelated vendor cannot read RFQ; accepting quote creates `bookings` + 3 milestones | Company sends RFQ → Vendor quotes → 1 counter-offer → Accept |
 | **S8** Bookings & Checklist | Task status transitions, booking state guard | `vendor_availability` flips to `'booked'` on confirm; Host only sees `is_visible_to_host = true` | Company builds checklist → Vendor marks `delivered` |
 | **S9** Chat & Notifications | BD phone/email redaction (`017...`, `+88018...`, email) | Non-participant cannot `SELECT`/`INSERT` messages; locked thread rejects messages | Two-context Realtime chat delivery + unread badge reset |
-| **S10** Subscriptions & Gating | Pro-rata Basic→Premium BDT calculation | Concurrent bid calls respect `consume_monthly_quota` limit without overshooting | Free quota exhausted → Upgrade CTA → Analytics paywall check |
+| **S10** Subscriptions & Gating | Annual (`10×`), `[3.00, 5.00]` commission bounds, cron-independent `effective_plan`, oldest-3 service pause | RLS/privilege probes on `platform_settings` & billing tables + 4 concurrency tests (host 4/5 publish race, parallel `activate_subscription`, parallel `process_subscription_expiries`, commission change vs `award_event_to_bid`) | `/pricing` EN/BN toggle, host 5/5 paywall + admin grant, company/vendor gating, `3.00%`→`4.25%` commission snapshot isolation (`docs/sql/tests/s10-verify.sql`) |
 | **S11** Payments & Escrow | SSLCommerz `verify_sign` check, exact BDT match | Duplicate `gateway_trx_id` IPN returns 200 idempotently without double-funding | Checkout session init + verified callback/IPN simulation → milestone `funded` → `released` (real SSLCommerz/bKash hosted UI checked manually) |
 | **S12** Reviews & Disputes | Rating bounds `1..5`, split sum `refund + release == gross` | Cannot review before `completed`; duplicate review blocked; dispute freezes milestone | Post-completion 2-way reviews + dispute filing with evidence |
 | **S13** Admin Panel | Audit log payload formatting | Non-admin gets `FORBIDDEN` on `/admin/*` & admin actions | Admin approves KYC, resolves split dispute, inspects audit log |
@@ -71,15 +71,15 @@
 | Role | Email | Persona / Entity Name | Division / District | Plan & Verification |
 | :--- | :--- | :--- | :--- | :--- |
 | `admin` | `admin@plankori.test` | Nusrat Jahan (Platform Admin) | Dhaka / Dhaka | Admin (`profiles.role = 'admin'`) |
-| `host` | `host.dhaka@plankori.test` | Farhana Rahman | Dhaka / Dhaka (Dhanmondi) | `host_free` |
-| `host` | `host.corp@plankori.test` | Grameen Tech Events Team | Chattogram / Chattogram | `host_premium` |
-| `company` | `company.utsab@plankori.test` | Utsab Architects BD | Dhaka / Dhaka (Banani) | `company_basic`, `verified` |
-| `company` | `company.shonar@plankori.test` | Shonar Bangla Events | Dhaka / Gazipur | `company_free`, `verified` |
+| `host` | `host.dhaka@plankori.test` | Farhana Rahman | Dhaka / Dhaka (Dhanmondi) | `host_free` (4/5 lifetime published events used) |
+| `host` | `host.corp@plankori.test` | Grameen Tech Events Team | Chattogram / Chattogram | `host_monthly` (+20d active) |
+| `company` | `company.utsab@plankori.test` | Utsab Architects BD | Dhaka / Dhaka (Banani) | `company_pro` (+4d expiring-soon banner), `verified` |
+| `company` | `company.shonar@plankori.test` | Shonar Bangla Events | Dhaka / Gazipur | `company_pro` (+20d active), `verified` |
 | `company` | `company.pending@plankori.test` | Sylhet Royal Planners | Sylhet / Sylhet | `company_free`, `pending` + 3 generated KYC PNGs (`nid_front`, `nid_back`, `trade_license`) |
-| `vendor` | `vendor.nawab@plankori.test` | Nawab Catering & Shahi Decor (`catering`) | Chattogram / Chattogram | `vendor_basic`, `verified` |
-| `vendor` | `vendor.chaya@plankori.test` | Chaya Chobi Wedding Films (`photography-cinema`) | Dhaka / Dhaka (Mirpur) | `vendor_premium`, `verified` |
-| `vendor` | `vendor.dhoni@plankori.test` | Dhoni Pro Sound & LED (`sound-lighting`) | Dhaka / Dhaka | `vendor_free`, `verified` |
-| `vendor` | `vendor.poribohon@plankori.test` | Royal Wedding Fleet BD (`transport-fleet`) | Sylhet / Sylhet | `vendor_free`, `verified` |
+| `vendor` | `vendor.nawab@plankori.test` | Nawab Catering & Shahi Decor (`catering`) | Chattogram / Chattogram | `vendor_pro` (+20d active), `verified` |
+| `vendor` | `vendor.chaya@plankori.test` | Chaya Chobi Wedding Films (`photography-cinema`) | Dhaka / Dhaka (Mirpur) | `vendor_pro` (+30d active), `verified` |
+| `vendor` | `vendor.dhoni@plankori.test` | Dhoni Pro Sound & LED (`sound-lighting`) | Dhaka / Dhaka | `vendor_pro` (+5d active), `verified` |
+| `vendor` | `vendor.poribohon@plankori.test` | Royal Wedding Fleet BD (`transport-fleet`) | Sylhet / Sylhet | `vendor_free` (`accepts_rfqs = false`), `verified` |
 
 ### 4.2 Planned Seed Modules for Upcoming Slices (`S3+`)
 1. **Biye & Reception — Dhanmondi/Sena Malancha, Dhaka (`s03-events.ts`):** 450 guests, Budget `৳ 8,00,000 – ৳ 12,00,000`, status `published` (open for bidding QA).

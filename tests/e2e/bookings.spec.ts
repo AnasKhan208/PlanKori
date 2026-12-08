@@ -50,8 +50,8 @@ test.describe('S8 Booking Lifecycle, Date Locking, Execution Checklist & Complet
       eventDate: futureDate,
       serviceDate: futureDate,
       agreedAmount: 120_000,
-      companyPlanCode: 'company_basic',
-      vendorPlanCode: 'vendor_basic',
+      companyPlanCode: 'company_pro',
+      vendorPlanCode: 'vendor_pro',
     });
     createdUserIds.push(
       setup.host.userId,

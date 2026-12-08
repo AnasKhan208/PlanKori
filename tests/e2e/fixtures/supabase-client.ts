@@ -420,3 +420,77 @@ export async function markNotificationsReadViaClient(
     p_ids: ids ?? undefined,
   });
 }
+
+export async function publishEventViaHostClient(
+  client: SupabaseClient<Database>,
+  eventId: string
+) {
+  return client.rpc('publish_event', {
+    p_event_id: eventId,
+  });
+}
+
+export async function getMySubscriptionSummaryViaClient(
+  client: SupabaseClient<Database>
+) {
+  return client.rpc('get_my_subscription_summary');
+}
+
+export async function getPublicPricingViaClient(
+  client: SupabaseClient<Database>
+) {
+  return client.rpc('get_public_pricing');
+}
+
+export async function adminSetCommissionRateViaClient(
+  client: SupabaseClient<Database>,
+  party: 'company' | 'vendor',
+  pct: number
+) {
+  return client.rpc('admin_set_commission_rate', {
+    p_party: party,
+    p_pct: pct,
+  });
+}
+
+export async function adminGrantSubscriptionViaClient(
+  client: SupabaseClient<Database>,
+  params: {
+    userId: string;
+    planCode: string;
+    days: number;
+    status?: 'active' | 'trialing';
+    reason: string;
+  }
+) {
+  return client.rpc('admin_grant_subscription', {
+    p_user_id: params.userId,
+    p_plan_code: params.planCode,
+    p_days: params.days,
+    p_status: params.status ?? 'active',
+    p_reason: params.reason,
+  });
+}
+
+export async function adminRevokeSubscriptionViaClient(
+  client: SupabaseClient<Database>,
+  userId: string,
+  reason: string
+) {
+  return client.rpc('admin_revoke_subscription', {
+    p_user_id: userId,
+    p_reason: reason,
+  });
+}
+
+export async function scheduleCancelAtPeriodEndViaClient(
+  client: SupabaseClient<Database>
+) {
+  return client.rpc('schedule_cancel_at_period_end');
+}
+
+export async function resumeSubscriptionViaClient(
+  client: SupabaseClient<Database>
+) {
+  return client.rpc('resume_subscription');
+}

@@ -12,7 +12,7 @@ import {
 import { useLocale, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { submitBid, updateBid } from '@/features/bidding/actions';
-import { CompanyUpgradeDialog } from '@/features/bidding/components/CompanyUpgradeDialog';
+import { SubscriptionRequiredDialog } from '@/features/subscriptions/components/SubscriptionRequiredDialog';
 import { useBidValidationMessages } from '@/features/bidding/components/useBidValidationMessages';
 import type {
   CompanyBidItem,
@@ -88,7 +88,6 @@ export function BidForm({
   biddingDeadline,
   budgetMin,
   budgetMax,
-  quota,
   initialBid,
   onCancelEdit,
   onSaved,
@@ -362,7 +361,10 @@ export function BidForm({
       });
 
       if (!res.success) {
-        if (res.error.code === 'QUOTA_EXCEEDED') {
+        if (
+          res.error.code === 'SUBSCRIPTION_REQUIRED' ||
+          res.error.code === 'QUOTA_EXCEEDED'
+        ) {
           setUpgradeOpen(true);
         }
         setFormError(res.error.message);
@@ -833,11 +835,11 @@ export function BidForm({
         </form>
       </Card>
 
-      <CompanyUpgradeDialog
+      <SubscriptionRequiredDialog
         open={upgradeOpen}
         onOpenChange={setUpgradeOpen}
-        plans={quota.allCompanyPlans}
-        currentPlanCode={quota.activePlan.code}
+        role="company"
+        reason="companyBid"
       />
     </>
   );

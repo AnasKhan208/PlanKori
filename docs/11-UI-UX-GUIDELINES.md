@@ -15,7 +15,7 @@
 | `/companies/[slug]` | Company public profile, verified badge, portfolio gallery, ratings & reviews | Public |
 | `/vendors` | Searchable directory of verified Vendors with category, division & date availability filters | Public |
 | `/vendors/[slug]` | Vendor public profile, service packages (`per_plate`/`per_event`), 90-day calendar preview, reviews | Public |
-| `/pricing` | Host, Company & Vendor Free/Basic/Premium BDT comparison & FAQ | Public |
+| `/pricing` | Host, Company & Vendor one-paid-plan-per-role BDT comparison (`host_monthly`, `company_pro`, `vendor_pro`), live platform commission explainer & FAQ | Public |
 | `/login` | Email/password sign-in | Public (unauth) |
 | `/register` | Signup with role selector (`host` / `company` / `vendor`) | Public (unauth) |
 | `/forgot-password` | Password reset request | Public (unauth) |
@@ -24,7 +24,7 @@
 | `/notifications` | Full chronological notification center | Authenticated |
 | `/payments/result` | SSLCommerz/bKash post-checkout confirmation & status view | Authenticated |
 | `/settings/profile` | Shared account locale (`EN` / `বাংলা`), password & profile settings | Authenticated |
-| `/settings/subscription` | Current plan, monthly quota meter, billing history, upgrade/downgrade | Authenticated |
+| `/settings/subscription` | Current plan, status/grace countdown, host free-events or fair-use meter, cancel/resume, and S11 payment placeholder | Authenticated |
 
 ### 1.2 Role Workspace Routes
 
@@ -47,7 +47,7 @@
 | | `/company/events/[id]` | Awarded Event Workspace: Host milestones, Vendor directory picker & RFQs, Bookings summary, Execution Checklist (S8) |
 | | `/company/rfqs` & `/company/rfqs/[id]` | Sent RFQs table & itemized quotation counter-offer / acceptance detail |
 | | `/company/bookings` & `/company/bookings/[id]` | Vendor bookings list (tabs/filters), lifecycle status, delivery confirmation, pending-advance cancel, linked tasks |
-| | `/company/analytics` | Bid conversion funnel, revenue & vendor spend breakdown (`Basic`/`Premium`) |
+| | `/company/analytics` | Bid conversion funnel, revenue & vendor spend breakdown (deferred to S14; analytics paywalls cancelled in S10) |
 | **`vendor`** | `/vendor/dashboard` | Verification banner, incoming RFQs, upcoming 30d bookings, quota meter |
 | | `/vendor/profile` | Business profile, primary category, service areas |
 | | `/vendor/verification` | KYC document upload & rejection reason view |
@@ -55,11 +55,12 @@
 | | `/vendor/availability` | Interactive 90-day calendar (`available`, `tentative`, `blocked`, locked `booked`) |
 | | `/vendor/rfqs` & `/vendor/rfqs/[id]` | Incoming RFQs, itemized quotation builder & counter-offer negotiation |
 | | `/vendor/bookings` & `/vendor/bookings/[id]` | Confirmed bookings, delivery progress (`in_delivery`→`delivered`), milestone release requests |
-| | `/vendor/analytics` | Quote win rate, calendar utilization & payout revenue (`Basic`/`Premium`) |
+| | `/vendor/analytics` | Quote win rate, calendar utilization & payout revenue (deferred to S14; analytics paywalls cancelled in S10) |
 | **`admin`** | `/admin/dashboard` | Marketplace KPIs: pending KYC, open disputes, GMV, MRR, commission earned |
 | | `/admin/verifications` | KYC verification queue with signed document viewer & Approve/Reject actions |
 | | `/admin/disputes` & `/admin/disputes/[id]` | Dispute mediation workspace (chat history, evidence, split escrow calculator) |
 | | `/admin/users` | User & provider search, account suspension, subscription overrides |
+| | `/admin/subscriptions` | User subscription search, grant/revoke plans, platform commission 3%–5% editor & audit history (S10) |
 | | `/admin/events` | Event & flagged review moderation |
 | | `/admin/audit-logs` | Filterable immutable governance audit log viewer |
 

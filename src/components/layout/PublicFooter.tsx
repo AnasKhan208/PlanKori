@@ -10,6 +10,7 @@ interface PublicFooterProps {
 
 export async function PublicFooter({ session }: PublicFooterProps) {
   const tCommon = await getTranslations('common');
+  const tNav = await getTranslations('navbar');
   const tFooter = await getTranslations('footer');
   const tRoles = await getTranslations('roles');
 
@@ -59,6 +60,12 @@ export async function PublicFooter({ session }: PublicFooterProps) {
                 className="inline-flex min-h-11 items-center text-sm font-medium text-foreground hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none rounded-sm"
               >
                 {tCommon('vendorsDirectory')}
+              </Link>
+              <Link
+                href="/pricing"
+                className="inline-flex min-h-11 items-center text-sm font-medium text-foreground hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none rounded-sm"
+              >
+                {tNav('pricing')}
               </Link>
               {session ? (
                 <>

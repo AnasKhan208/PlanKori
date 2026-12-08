@@ -53,7 +53,7 @@ test.describe('S7 Company-to-Vendor RFQs, Quotations, Negotiation & Bookings E2E
       eventTitle: `S7 Golden Biye ${runId}`,
       eventDate,
       awardAmount: 500_000,
-      companyPlanCode: 'company_basic',
+      companyPlanCode: 'company_pro',
       addressLine: streetAddress,
     });
     createdUserIds.push(setup.host.userId, setup.company.userId);
@@ -63,6 +63,7 @@ test.describe('S7 Company-to-Vendor RFQs, Quotations, Negotiation & Bookings E2E
       email: buildTestEmail('rfqgp.vend', runId),
       fullName: `S7 Golden Vendor ${runId}`,
       businessName: vendorBusinessName,
+      planCode: 'vendor_pro',
       primaryCategorySlug: 'catering',
       division: 'Dhaka',
       district: 'Dhaka',
@@ -262,8 +263,8 @@ test.describe('S7 Company-to-Vendor RFQs, Quotations, Negotiation & Bookings E2E
       await expect(
         bookingCardVendor.getByTestId('booking-delivery-address')
       ).toContainText(streetAddress);
-      await expect(bookingCardVendor).toContainText('57,000');
-      await expect(bookingCardVendor).toContainText('76,000');
+      await expect(bookingCardVendor).toContainText('58,200');
+      await expect(bookingCardVendor).toContainText('77,600');
 
       // 9. Company Sourcing Cost Summary updates: Award 5,00,000 / Accepted 2,00,000 / Margin 3,00,000
       await companyPage.goto(`/company/events/${setup.event.id}?tab=sourcing`);
@@ -282,14 +283,14 @@ test.describe('S7 Company-to-Vendor RFQs, Quotations, Negotiation & Bookings E2E
       const bookingRow = await readBookingByRfqIdWithAdmin(rfqId);
       expect(bookingRow?.status).toBe('pending_advance');
       expect(Number(bookingRow?.agreed_amount)).toBe(200_000);
-      expect(Number(bookingRow?.commission_rate_pct)).toBe(5);
+      expect(Number(bookingRow?.commission_rate_pct)).toBe(3);
       const milestones = await readTrack2MilestonesForBookingWithAdmin(
         bookingRow!.id
       );
       expect(milestones).toHaveLength(3);
       const expectedSched = calculateMilestoneSchedule({
         totalAmount: 200_000,
-        commissionRatePct: 5,
+        commissionRatePct: 3,
         eventDate,
         awardDate: todayDhaka,
       });
@@ -318,7 +319,7 @@ test.describe('S7 Company-to-Vendor RFQs, Quotations, Negotiation & Bookings E2E
       labelPrefix: 'rfqflows',
       eventDate,
       awardAmount: 600_000,
-      companyPlanCode: 'company_premium',
+      companyPlanCode: 'company_pro',
     });
     createdUserIds.push(setup.host.userId, setup.company.userId);
 
@@ -334,8 +335,8 @@ test.describe('S7 Company-to-Vendor RFQs, Quotations, Negotiation & Bookings E2E
       businessName: `Flow Decor B ${runId}`,
       primaryCategorySlug: 'decoration-stage',
     });
-    await setUserPlanWithAdmin(vendorA.userId, 'vendor_premium');
-    await setUserPlanWithAdmin(vendorB.userId, 'vendor_premium');
+    await setUserPlanWithAdmin(vendorA.userId, 'vendor_pro');
+    await setUserPlanWithAdmin(vendorB.userId, 'vendor_pro');
     createdUserIds.push(vendorA.userId, vendorB.userId);
 
     const [catCatering, catDecor, catPhoto, catSound, catFleet] =
@@ -591,6 +592,7 @@ test.describe('S7 Company-to-Vendor RFQs, Quotations, Negotiation & Bookings E2E
       email: buildTestEmail('rfqauth.vend', runId),
       fullName: `Public CTA Vendor ${runId}`,
       businessName: `Public CTA Floral ${runId}`,
+      planCode: 'vendor_pro',
       primaryCategorySlug: 'decoration-stage',
     });
     createdUserIds.push(noWinCompany.userId);

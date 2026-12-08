@@ -198,7 +198,7 @@ describe('line-item subtotal, job filters & budget overlap helpers', () => {
 });
 
 describe('company bid quota meter & bid state helpers', () => {
-  it('calculates quota meter state for company_free (3), company_basic (20), and company_premium (null)', () => {
+  it('calculates quota meter state for capped fair-use limits and unlimited plans', () => {
     const freeAtTwo = computeQuotaMeterState(2, 3);
     expect(freeAtTwo.isExhausted).toBe(false);
     expect(freeAtTwo.remaining).toBe(1);
@@ -209,13 +209,13 @@ describe('company bid quota meter & bid state helpers', () => {
     expect(freeAtThree.remaining).toBe(0);
     expect(freeAtThree.statusLevel).toBe('exceeded');
 
-    const basicAtFive = computeQuotaMeterState(5, 20);
-    expect(basicAtFive.percent).toBe(25);
-    expect(basicAtFive.statusLevel).toBe('ok');
+    const fairUseFive = computeQuotaMeterState(5, 100);
+    expect(fairUseFive.percent).toBe(5);
+    expect(fairUseFive.statusLevel).toBe('ok');
 
-    const premium = computeQuotaMeterState(42, null);
-    expect(premium.isUnlimited).toBe(true);
-    expect(premium.isExhausted).toBe(false);
+    const unlimited = computeQuotaMeterState(42, null);
+    expect(unlimited.isUnlimited).toBe(true);
+    expect(unlimited.isExhausted).toBe(false);
   });
 
   it('derives expired label for submitted bids past valid_until and guards edit/withdraw', () => {
