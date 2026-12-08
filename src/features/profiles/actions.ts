@@ -14,6 +14,7 @@ import {
   submitVerificationDocumentSchema,
   type ProfileValidationMessages,
 } from '@/features/profiles/schemas';
+import { getActiveSubscriptionWithUsage } from '@/features/subscriptions/queries';
 import type { DocumentType, UserRole } from '@/lib/supabase/database.types';
 import { createServerSupabase } from '@/lib/supabase/server';
 import { scheduleEmailDispatch } from '@/lib/email/dispatcher';
@@ -340,19 +341,14 @@ export async function updateCompanyProfile(
   }
 
   try {
-    const [companyRes, subRes] = await Promise.all([
+    const [companyRes, summary] = await Promise.all([
       caller.supabase
         .from('companies')
         .select('id, slug, logo_url, cover_url, portfolio_images')
         .eq('owner_id', caller.userId)
         .is('deleted_at', null)
         .maybeSingle(),
-      caller.supabase
-        .from('subscriptions')
-        .select('subscription_plans!subscriptions_plan_id_fkey ( max_portfolio_images )')
-        .eq('subscriber_id', caller.userId)
-        .in('status', ['trialing', 'active', 'past_due'])
-        .maybeSingle(),
+      getActiveSubscriptionWithUsage(),
     ]);
 
     const existingCompany = companyRes.data;
@@ -360,10 +356,8 @@ export async function updateCompanyProfile(
       return actionError('NOT_FOUND', tErr('profileNotFound'));
     }
 
-    const rawPlan = subRes.data?.subscription_plans;
-    const planObj = Array.isArray(rawPlan) ? rawPlan[0] : rawPlan;
     const maxPortfolioImages =
-      planObj?.max_portfolio_images ?? DEFAULT_COMPANY_FREE_MAX_PORTFOLIO;
+      summary?.limits.maxPortfolioImages ?? DEFAULT_COMPANY_FREE_MAX_PORTFOLIO;
 
     if (canonicalPortfolioImages.length > maxPortfolioImages) {
       return actionError(

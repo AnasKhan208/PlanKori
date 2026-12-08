@@ -477,21 +477,25 @@ GRANT SELECT ON TABLE public.event_tasks TO authenticated;
 --   public.host_event_tasks (id, event_id, title, description, due_at, status, display_order, completed_at)
 --   public.host_event_booking_status (event_id, vendor_category_id, status, service_date)
 
--- 4.14 Subscriptions & Plans
+-- 4.14 Subscriptions, Plans & Platform Commission Settings (Updated in S10: zero direct client writes)
 CREATE POLICY "subscription_plans_select" ON public.subscription_plans
   FOR SELECT USING (is_active = true OR public.is_admin());
-CREATE POLICY "subscription_plans_admin_all" ON public.subscription_plans
-  FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+REVOKE ALL ON TABLE public.subscription_plans FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.subscription_plans TO anon, authenticated;
 
 CREATE POLICY "subscriptions_select" ON public.subscriptions
   FOR SELECT USING (subscriber_id = auth.uid() OR public.is_admin());
-CREATE POLICY "subscriptions_admin_all" ON public.subscriptions
-  FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+REVOKE ALL ON TABLE public.subscriptions FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.subscriptions TO authenticated;
 
 CREATE POLICY "subscription_usage_select" ON public.subscription_usage
   FOR SELECT USING (subscriber_id = auth.uid() OR public.is_admin());
-CREATE POLICY "subscription_usage_admin_all" ON public.subscription_usage
-  FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+REVOKE ALL ON TABLE public.subscription_usage FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.subscription_usage TO authenticated;
+
+ALTER TABLE public.platform_settings ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.platform_settings FROM PUBLIC, anon, authenticated;
+GRANT ALL ON TABLE public.platform_settings TO service_role;
 
 -- 4.15 Escrow Milestones & Payments (SELECT-only for clients; writes via SECURITY DEFINER RPCs / service_role)
 CREATE POLICY "escrow_milestones_select" ON public.escrow_milestones

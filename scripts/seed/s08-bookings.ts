@@ -224,33 +224,17 @@ export const s08BookingsSeed: SeedSliceModule = {
       }
     };
 
-    const ensureCommissionRate = async (ownerUserId: string): Promise<number> => {
-      const { data: subRow } = await admin
-        .from('subscriptions')
-        .select('status, grace_period_end, plan_id')
-        .eq('subscriber_id', ownerUserId)
-        .in('status', ['trialing', 'active', 'past_due'])
-        .limit(1)
+    const ensureCommissionRate = async (
+      party: 'company' | 'vendor'
+    ): Promise<number> => {
+      const key =
+        party === 'company' ? 'commission_company_pct' : 'commission_vendor_pct';
+      const { data: settingRow } = await admin
+        .from('platform_settings')
+        .select('value_numeric')
+        .eq('key', key)
         .maybeSingle();
-
-      if (
-        subRow &&
-        (subRow.status === 'trialing' ||
-          subRow.status === 'active' ||
-          (subRow.status === 'past_due' &&
-            (!subRow.grace_period_end ||
-              Date.parse(subRow.grace_period_end) >= Date.now())))
-      ) {
-        const { data: planRow } = await admin
-          .from('subscription_plans')
-          .select('commission_rate_pct')
-          .eq('id', subRow.plan_id)
-          .maybeSingle();
-        if (planRow) {
-          return Number(planRow.commission_rate_pct);
-        }
-      }
-      return 5;
+      return Number(settingRow?.value_numeric ?? 3.0);
     };
 
     const ensureAwardedEvent = async (params: {
@@ -396,7 +380,7 @@ export const s08BookingsSeed: SeedSliceModule = {
         .eq('track', 'host_to_company')
         .order('sequence_order', { ascending: true });
 
-      const compCommission = await ensureCommissionRate(utsabAccount.userId);
+      const compCommission = await ensureCommissionRate('company');
       const schedule = calculateMilestoneSchedule({
         totalAmount: params.agreedTotal,
         commissionRatePct: compCommission,
@@ -574,7 +558,7 @@ export const s08BookingsSeed: SeedSliceModule = {
         quoteRow = insQ;
       }
 
-      const commissionRatePct = await ensureCommissionRate(params.vendorOwnerId);
+      const commissionRatePct = await ensureCommissionRate('vendor');
       let { data: bkgRow } = await admin
         .from('bookings')
         .select('id, status')

@@ -46,10 +46,13 @@ describe('isProtectedPath & isAuthEntryPath', () => {
     expect(isProtectedPath('/vendor/dashboard')).toBe(true);
     expect(isProtectedPath('/admin/dashboard')).toBe(true);
     expect(isProtectedPath('/settings/profile')).toBe(true);
+    expect(isProtectedPath('/settings/subscription')).toBe(true);
+    expect(isProtectedPath('/admin/subscriptions')).toBe(true);
     expect(isProtectedPath('/messages')).toBe(true);
     expect(isProtectedPath('/notifications')).toBe(true);
 
     expect(isProtectedPath('/')).toBe(false);
+    expect(isProtectedPath('/pricing')).toBe(false);
     expect(isProtectedPath('/login')).toBe(false);
     expect(isProtectedPath('/companies')).toBe(false);
     expect(isProtectedPath('/vendors')).toBe(false);

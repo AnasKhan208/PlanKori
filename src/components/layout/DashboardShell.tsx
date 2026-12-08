@@ -33,6 +33,7 @@ import { LogoutButton } from '@/features/auth/components/LogoutButton';
 import { UnreadBadge } from '@/features/chat/components/UnreadBadge';
 import { NotificationBell } from '@/features/notifications/components/NotificationBell';
 import type { NotificationItemData } from '@/features/notifications/queries';
+import { SubscriptionExpiringBanner } from '@/features/subscriptions/components/SubscriptionExpiringBanner';
 import { Link, usePathname } from '@/i18n/navigation';
 import { getRealtimeChannelCount } from '@/lib/supabase/client';
 import type { UserRole } from '@/lib/supabase/database.types';
@@ -73,7 +74,8 @@ type NavLabelKey =
   | 'moderation'
   | 'auditLogs'
   | 'settings'
-  | 'subscription';
+  | 'subscription'
+  | 'subscriptions';
 
 interface NavItemConfig {
   key: NavLabelKey;
@@ -120,6 +122,7 @@ const SIDEBAR_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
   admin: [
     { key: 'home', href: '/admin/dashboard', icon: HomeIcon },
     { key: 'kycQueue', href: '/admin/verifications', icon: FileCheck2Icon },
+    { key: 'subscriptions', href: '/admin/subscriptions', icon: CreditCardIcon },
     { key: 'messages', href: '/messages', icon: MessageSquareIcon },
     { key: 'notifications', href: '/notifications', icon: BellIcon },
     { key: 'disputes', icon: ShieldAlertIcon, comingSoon: true },
@@ -159,7 +162,7 @@ const MOBILE_PRIMARY_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
 
 const ACCOUNT_ITEMS: NavItemConfig[] = [
   { key: 'settings', href: '/settings/profile', icon: SettingsIcon },
-  { key: 'subscription', icon: CreditCardIcon, comingSoon: true },
+  { key: 'subscription', href: '/settings/subscription', icon: CreditCardIcon },
 ];
 
 interface DashboardShellProps {
@@ -432,7 +435,25 @@ export function DashboardShell({
 
         {/* Page Body (pb-24 on mobile clears sticky 5-item bottom bar) */}
         <main className="flex-1 px-4 py-6 pb-24 sm:px-6 lg:pb-8">
-          <div className="mx-auto max-w-5xl">{children}</div>
+          <div className="mx-auto max-w-5xl">
+            {session.plan?.isPaid &&
+              (session.plan.expiringSoon || session.plan.isInGrace) && (
+                <div className="mb-6">
+                  <SubscriptionExpiringBanner
+                    planNameEn={session.plan.nameEn}
+                    planNameBn={session.plan.nameBn}
+                    isPaid={session.plan.isPaid}
+                    isInGrace={session.plan.isInGrace}
+                    expiringSoon={session.plan.expiringSoon}
+                    daysRemaining={session.plan.daysRemaining}
+                    graceDaysRemaining={session.plan.graceDaysRemaining}
+                    currentPeriodEnd={session.plan.currentPeriodEnd}
+                    cancelAtPeriodEnd={session.plan.cancelAtPeriodEnd}
+                  />
+                </div>
+              )}
+            {children}
+          </div>
         </main>
 
         {/* Sticky 5-Item Mobile Bottom Navigation Bar (< 1024px) */}

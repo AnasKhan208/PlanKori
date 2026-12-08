@@ -10,7 +10,9 @@ import {
   getCompanyBiddingContext,
   getCompanyJobDetail,
   getCompanyMonthlyQuotaSummary,
+  getCompanyPendingInvitationsCount,
 } from '@/features/bidding/queries';
+import { SubscriptionRequiredCard } from '@/features/subscriptions/components/SubscriptionRequiredCard';
 import { Link } from '@/i18n/navigation';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -89,6 +91,33 @@ export default async function CompanyJobDetailPage({
   ]);
 
   if (!detail) {
+    if (!quota.canTransact) {
+      const pendingInvitationsCount = await getCompanyPendingInvitationsCount(
+        context.companyId
+      );
+      return (
+        <div className="space-y-6">
+          <div>
+            <Link
+              href="/company/jobs"
+              className={cn(
+                buttonVariants({ variant: 'ghost', size: 'sm' }),
+                'min-h-11 gap-1.5 px-3 text-xs font-semibold sm:text-sm'
+              )}
+            >
+              <ArrowLeftIcon className="size-4" />
+              <span>{t('backToJobs')}</span>
+            </Link>
+          </div>
+
+          <SubscriptionRequiredCard
+            role="company"
+            reason="companyJobBoard"
+            pendingInvitationsCount={pendingInvitationsCount}
+          />
+        </div>
+      );
+    }
     notFound();
   }
 

@@ -3,13 +3,14 @@
 import { useState } from 'react';
 import { useRouter } from '@/i18n/navigation';
 import { AlertTriangleIcon, PackagePlusIcon, PlusIcon } from 'lucide-react';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import {
   archiveVendorService,
   setVendorServiceActive,
 } from '@/features/vendors/actions';
-import { ServiceLimitDialog } from '@/features/vendors/components/ServiceLimitDialog';
+import { FairUseMeter } from '@/features/subscriptions/components/FairUseMeter';
+import { SubscriptionRequiredDialog } from '@/features/subscriptions/components/SubscriptionRequiredDialog';
 import { VendorServiceCard } from '@/features/vendors/components/VendorServiceCard';
 import { VendorServiceForm } from '@/features/vendors/components/VendorServiceForm';
 import type {
@@ -18,7 +19,6 @@ import type {
   VendorWorkspaceContext,
 } from '@/features/vendors/queries';
 import { VENDOR_SERVICE_MAX_NON_DELETED } from '@/features/vendors/schemas';
-import { QuotaUsageMeter } from '@/components/shared/QuotaUsageMeter';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -49,7 +49,6 @@ export function VendorServicesManager({
   isOverCap,
   categories,
 }: VendorServicesManagerProps) {
-  const locale = useLocale();
   const router = useRouter();
   const t = useTranslations('vendors.servicesPage');
 
@@ -58,9 +57,6 @@ export function VendorServicesManager({
     useState<VendorServiceItem | null>(null);
   const [limitDialogOpen, setLimitDialogOpen] = useState(false);
   const [busyServiceId, setBusyServiceId] = useState<string | null>(null);
-
-  const planName =
-    locale === 'bn' ? context.activePlan.nameBn : context.activePlan.nameEn;
 
   const isSuspended = context.verificationStatus === 'suspended';
   const atStorageGuardCap = totalCount >= VENDOR_SERVICE_MAX_NON_DELETED;
@@ -141,9 +137,13 @@ export function VendorServicesManager({
         </Button>
       </div>
 
-      <QuotaUsageMeter
-        namespace="vendors.quotaMeter"
-        planName={planName}
+      <FairUseMeter
+        kind="services"
+        planNameEn={context.activePlan.nameEn}
+        planNameBn={context.activePlan.nameBn}
+        isPaid={context.isPaid}
+        canTransact={context.canTransact}
+        currentPeriodEnd={context.currentPeriodEnd}
         used={activeCount}
         limit={context.activePlan.maxActiveServices}
         onUpgradeClick={() => setLimitDialogOpen(true)}
@@ -252,11 +252,11 @@ export function VendorServicesManager({
         </SheetContent>
       </Sheet>
 
-      <ServiceLimitDialog
+      <SubscriptionRequiredDialog
         open={limitDialogOpen}
         onOpenChange={setLimitDialogOpen}
-        plans={context.allVendorPlans}
-        currentPlanCode={context.activePlan.code}
+        role="vendor"
+        reason="vendorServiceLimit"
       />
     </div>
   );

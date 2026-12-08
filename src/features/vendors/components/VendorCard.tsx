@@ -118,6 +118,16 @@ export function VendorCard({ vendor, footerSlot }: VendorCardProps) {
       </CardHeader>
 
       <CardContent className="mt-auto space-y-3 pt-0">
+        {!vendor.acceptsRfqs && (
+          <Badge
+            variant="secondary"
+            data-testid="vendor-not-accepting-rfqs-badge"
+            className="text-[11px]"
+          >
+            {t('notAcceptingRfqsBadge')}
+          </Badge>
+        )}
+
         {vendor.tentativeOnDate && (
           <Badge
             variant="warning"

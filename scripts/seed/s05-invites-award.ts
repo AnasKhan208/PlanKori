@@ -278,36 +278,14 @@ export const s05InvitesAwardSeed: SeedSliceModule = {
       );
     }
 
-    // Look up awarded company's current commission_rate_pct (mirrors award_event_to_bid)
-    const { data: subRow } = await admin
-      .from('subscriptions')
-      .select('status, grace_period_end, subscription_plans!subscriptions_plan_id_fkey(commission_rate_pct)')
-      .eq('subscriber_id', utsabAccount.userId)
-      .in('status', ['trialing', 'active', 'past_due'])
+    // Look up company commission rate from platform_settings (D4; mirrors award_event_to_bid)
+    const { data: settingRow } = await admin
+      .from('platform_settings')
+      .select('value_numeric')
+      .eq('key', 'commission_company_pct')
       .maybeSingle();
 
-    let commissionRatePct = 5.0;
-    const planRel = subRow?.subscription_plans;
-    const subPct =
-      planRel && !Array.isArray(planRel) ? planRel.commission_rate_pct : null;
-    if (
-      subPct !== null &&
-      subPct !== undefined &&
-      (subRow?.status !== 'past_due' ||
-        !subRow.grace_period_end ||
-        Date.parse(subRow.grace_period_end) >= Date.now())
-    ) {
-      commissionRatePct = Number(subPct);
-    } else {
-      const { data: freePlan } = await admin
-        .from('subscription_plans')
-        .select('commission_rate_pct')
-        .eq('code', 'company_free')
-        .maybeSingle();
-      if (freePlan) {
-        commissionRatePct = Number(freePlan.commission_rate_pct);
-      }
-    }
+    const commissionRatePct = Number(settingRow?.value_numeric ?? 3.0);
 
     const { data: existingMilestones } = await admin
       .from('escrow_milestones')

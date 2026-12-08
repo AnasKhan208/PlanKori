@@ -22,7 +22,8 @@ import {
   EventAttachmentsUploader,
   type UploadedAttachmentItem,
 } from '@/features/events/components/EventAttachmentsUploader';
-import { HostUpgradeDialog } from '@/features/events/components/HostUpgradeDialog';
+import { FreeEventsMeter } from '@/features/subscriptions/components/FreeEventsMeter';
+import { SubscriptionRequiredDialog } from '@/features/subscriptions/components/SubscriptionRequiredDialog';
 import { useEventValidationMessages } from '@/features/events/components/useEventValidationMessages';
 import type {
   EventCategoryRow,
@@ -51,7 +52,6 @@ import {
 } from '@/lib/utils/date';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
 import { LocationSelector } from '@/components/shared/LocationSelector';
-import { QuotaUsageMeter } from '@/components/shared/QuotaUsageMeter';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
@@ -185,9 +185,6 @@ export function EventWizardForm({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
-  const [upgradeReason, setUpgradeReason] = useState<'quota' | 'inviteOnly'>(
-    'quota'
-  );
   const [isPending, startTransition] = useTransition();
 
   const fmtNum = (n: number) =>
@@ -323,13 +320,6 @@ export function EventWizardForm({
           if (result.error.fieldErrors) {
             setFieldErrors(result.error.fieldErrors);
           }
-          if (
-            result.error.code === 'FORBIDDEN' &&
-            result.error.fieldErrors?.isInviteOnly
-          ) {
-            setUpgradeReason('inviteOnly');
-            setUpgradeOpen(true);
-          }
           setFormError(result.error.message);
           toast.error(result.error.message);
           return;
@@ -374,7 +364,6 @@ export function EventWizardForm({
 
       toast.success(t('draftSavedToast'));
       router.push(`/host/events/${result.data.eventId}`);
-      router.refresh();
     });
   }
 
@@ -400,15 +389,10 @@ export function EventWizardForm({
 
       const pubResult = await publishEvent({ eventId: targetEventId });
       if (!pubResult.success) {
-        if (pubResult.error.code === 'QUOTA_EXCEEDED') {
-          setUpgradeReason('quota');
-          setUpgradeOpen(true);
-        } else if (
-          pubResult.error.code === 'FORBIDDEN' &&
-          isInviteOnly &&
-          !quota.canUseInviteOnly
+        if (
+          pubResult.error.code === 'SUBSCRIPTION_REQUIRED' ||
+          pubResult.error.code === 'QUOTA_EXCEEDED'
         ) {
-          setUpgradeReason('inviteOnly');
           setUpgradeOpen(true);
         }
         setFormError(pubResult.error.message);
@@ -418,7 +402,6 @@ export function EventWizardForm({
 
       toast.success(t('publishedToast'));
       router.push(`/host/events/${targetEventId}`);
-      router.refresh();
     });
   }
 
@@ -471,16 +454,10 @@ export function EventWizardForm({
 
       toast.success(t('publishedUpdatedToast'));
       router.push(`/host/events/${eventId}`);
-      router.refresh();
     });
   }
 
   function handleInviteOnlySwitchChange(checked: boolean) {
-    if (checked && !quota.canUseInviteOnly) {
-      setUpgradeReason('inviteOnly');
-      setUpgradeOpen(true);
-      return;
-    }
     setIsInviteOnly(checked);
   }
 
@@ -496,8 +473,6 @@ export function EventWizardForm({
   );
   const budgetMinNum = Number(budgetMin) || 0;
   const budgetMaxNum = Number(budgetMax) || 0;
-  const activePlanName =
-    locale === 'bn' ? quota.activePlan.nameBn : quota.activePlan.nameEn;
 
   if (isPublishedEdit && initialEvent) {
     return (
@@ -1107,9 +1082,7 @@ export function EventWizardForm({
                       {t('fields.inviteOnlyLabel')}
                     </Label>
                     <p className="text-xs text-muted-foreground">
-                      {quota.canUseInviteOnly
-                        ? t('fields.inviteOnlyDescPaid')
-                        : t('fields.inviteOnlyDescFree')}
+                      {t('fields.inviteOnlyDescPaid')}
                     </p>
                   </div>
                   <Switch
@@ -1141,14 +1114,14 @@ export function EventWizardForm({
           {/* STEP 5: Review & Publish */}
           {step === 5 && (
             <div className="space-y-5">
-              <QuotaUsageMeter
-                planName={activePlanName}
-                used={quota.eventsPostedCount}
-                limit={quota.activePlan.maxEventsPerMonth}
-                onUpgradeClick={() => {
-                  setUpgradeReason('quota');
-                  setUpgradeOpen(true);
-                }}
+              <FreeEventsMeter
+                publishedCount={quota.lifetimeEventsPublished}
+                maxEventsLifetime={quota.maxEventsLifetime}
+                planNameEn={quota.activePlan.nameEn}
+                planNameBn={quota.activePlan.nameBn}
+                isPaid={quota.isPaid}
+                currentPeriodEnd={quota.currentPeriodEnd}
+                onUpgradeClick={() => setUpgradeOpen(true)}
               />
 
               <div className="space-y-4 rounded-xl border border-border bg-muted/25 p-4 text-sm">
@@ -1301,12 +1274,11 @@ export function EventWizardForm({
         </CardFooter>
       </Card>
 
-      <HostUpgradeDialog
+      <SubscriptionRequiredDialog
         open={upgradeOpen}
         onOpenChange={setUpgradeOpen}
-        reason={upgradeReason}
-        plans={quota.allHostPlans}
-        currentPlanCode={quota.activePlan.code}
+        role="host"
+        reason="hostEventsLimit"
       />
     </div>
   );

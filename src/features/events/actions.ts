@@ -135,26 +135,13 @@ async function getAuthenticatedActiveHost(): Promise<
   };
 }
 
-async function isHostOnPaidPlan(
-  supabase: Awaited<ReturnType<typeof createServerSupabase>>,
-  userId: string
-): Promise<boolean> {
-  const { data } = await supabase
-    .from('subscriptions')
-    .select('subscription_plans!subscriptions_plan_id_fkey ( tier )')
-    .eq('subscriber_id', userId)
-    .in('status', ['trialing', 'active', 'past_due'])
-    .maybeSingle();
-
-  const rawPlan = data?.subscription_plans;
-  const planObj = Array.isArray(rawPlan) ? rawPlan[0] : rawPlan;
-  return planObj?.tier === 'basic' || planObj?.tier === 'premium';
-}
-
 function mapEventRpcError<T>(
   errorMessage: string,
   tErr: Awaited<ReturnType<typeof getTranslations<'events.errors'>>>
 ): ActionResult<T> {
+  if (errorMessage.includes('SUBSCRIPTION_REQUIRED')) {
+    return actionError('SUBSCRIPTION_REQUIRED', tErr('subscriptionRequired'));
+  }
   if (errorMessage.includes('INVITE_LIMIT_REACHED')) {
     return actionError('INVITE_LIMIT_REACHED', tErr('inviteLimitReached'));
   }
@@ -474,15 +461,6 @@ export async function createOrUpdateEventDraft(
       return actionError('VALIDATION_ERROR', validationMsgs.categoryRequired, {
         categoryId: [validationMsgs.categoryRequired],
       });
-    }
-
-    if (parsed.data.isInviteOnly) {
-      const paidPlan = await isHostOnPaidPlan(caller.supabase, caller.userId);
-      if (!paidPlan) {
-        return actionError('FORBIDDEN', tErr('inviteOnlyUpgradeRequired'), {
-          isInviteOnly: [tErr('inviteOnlyUpgradeRequired')],
-        });
-      }
     }
 
     if (parsed.data.eventId) {

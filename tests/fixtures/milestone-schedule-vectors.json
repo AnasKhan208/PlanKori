@@ -43,7 +43,7 @@
     ]
   },
   {
-    "name": "rounding_100001_01_free_multiday",
+    "name": "rounding_100001_01_rate_5_multiday",
     "totalAmount": 100001.01,
     "commissionRatePct": 5,
     "awardDate": "2027-03-01",
@@ -86,9 +86,9 @@
     ]
   },
   {
-    "name": "rounding_333333_33_premium_within_7d",
+    "name": "rounding_333333_33_rate_4_within_7d",
     "totalAmount": 333333.33,
-    "commissionRatePct": 1.5,
+    "commissionRatePct": 4,
     "awardDate": "2027-04-10",
     "eventDate": "2027-04-15",
     "eventEndDate": null,
@@ -99,9 +99,9 @@
         "title": "Advance (30%)",
         "percentage": 30,
         "grossAmount": 100000,
-        "commissionRatePct": 1.5,
-        "commissionAmount": 1500,
-        "netPayoutAmount": 98500,
+        "commissionRatePct": 4,
+        "commissionAmount": 4000,
+        "netPayoutAmount": 96000,
         "dueDate": "2027-04-10"
       },
       {
@@ -110,9 +110,9 @@
         "title": "Pre-event milestone (40%)",
         "percentage": 40,
         "grossAmount": 133333.33,
-        "commissionRatePct": 1.5,
-        "commissionAmount": 2000,
-        "netPayoutAmount": 131333.33,
+        "commissionRatePct": 4,
+        "commissionAmount": 5333.33,
+        "netPayoutAmount": 128000,
         "dueDate": "2027-04-14"
       },
       {
@@ -121,17 +121,17 @@
         "title": "Final payment (30%)",
         "percentage": 30,
         "grossAmount": 100000,
-        "commissionRatePct": 1.5,
-        "commissionAmount": 1500,
-        "netPayoutAmount": 98500,
+        "commissionRatePct": 4,
+        "commissionAmount": 4000,
+        "netPayoutAmount": 96000,
         "dueDate": "2027-04-15"
       }
     ]
   },
   {
-    "name": "large_2500000_premium_last_minute",
+    "name": "large_2500000_rate_4_last_minute",
     "totalAmount": 2500000,
-    "commissionRatePct": 1.5,
+    "commissionRatePct": 4,
     "awardDate": "2027-05-10",
     "eventDate": "2027-05-11",
     "eventEndDate": null,
@@ -142,9 +142,9 @@
         "title": "Advance (30%)",
         "percentage": 30,
         "grossAmount": 750000,
-        "commissionRatePct": 1.5,
-        "commissionAmount": 11250,
-        "netPayoutAmount": 738750,
+        "commissionRatePct": 4,
+        "commissionAmount": 30000,
+        "netPayoutAmount": 720000,
         "dueDate": "2027-05-10"
       },
       {
@@ -153,9 +153,9 @@
         "title": "Pre-event milestone (40%)",
         "percentage": 40,
         "grossAmount": 1000000,
-        "commissionRatePct": 1.5,
-        "commissionAmount": 15000,
-        "netPayoutAmount": 985000,
+        "commissionRatePct": 4,
+        "commissionAmount": 40000,
+        "netPayoutAmount": 960000,
         "dueDate": "2027-05-10"
       },
       {
@@ -164,15 +164,15 @@
         "title": "Final payment (30%)",
         "percentage": 30,
         "grossAmount": 750000,
-        "commissionRatePct": 1.5,
-        "commissionAmount": 11250,
-        "netPayoutAmount": 738750,
+        "commissionRatePct": 4,
+        "commissionAmount": 30000,
+        "netPayoutAmount": 720000,
         "dueDate": "2027-05-11"
       }
     ]
   },
   {
-    "name": "seeded_300000_basic_exact_7d_boundary",
+    "name": "seeded_300000_rate_3_exact_7d_boundary",
     "totalAmount": 300000,
     "commissionRatePct": 3,
     "awardDate": "2027-06-10",
@@ -215,7 +215,7 @@
     ]
   },
   {
-    "name": "rounding_half_up_333333_35_basic",
+    "name": "rounding_half_up_333333_35_rate_3",
     "totalAmount": 333333.35,
     "commissionRatePct": 3,
     "awardDate": "2027-07-01",

@@ -51,7 +51,7 @@ export default async function VendorDashboardPage() {
   const fmtNum = (n: number | string) =>
     locale === 'bn' ? toBengaliDigits(String(n)) : String(n);
 
-  const servicesLimit = data.context?.activePlan.maxActiveServices ?? 2;
+  const servicesLimit = data.context?.activePlan.maxActiveServices ?? 3;
   const servicesUsedText =
     servicesLimit === null
       ? `${fmtNum(data.activeServicesCount)} / ${t('unlimitedShort')}`
@@ -213,7 +213,9 @@ export default async function VendorDashboardPage() {
           <VendorDashboardQuotaSection
             activeCount={data.activeServicesCount}
             activePlan={data.context.activePlan}
-            allVendorPlans={data.context.allVendorPlans}
+            isPaid={data.context.isPaid}
+            canTransact={data.context.canTransact}
+            currentPeriodEnd={data.context.currentPeriodEnd}
           />
           <VendorQuotationQuotaSection quota={s7Stats.quotationQuota} />
         </div>

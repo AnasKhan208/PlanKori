@@ -55,9 +55,8 @@ export function getVendorImageLimitByPlanTier(
 ): number {
   switch (tier) {
     case 'premium':
-      return 10;
     case 'basic':
-      return 6;
+      return 10;
     case 'free':
     default:
       return 4;
@@ -69,12 +68,11 @@ export function getVendorActiveServiceLimitByPlanTier(
 ): number | null {
   switch (tier) {
     case 'premium':
-      return null;
     case 'basic':
-      return 10;
+      return null;
     case 'free':
     default:
-      return 2;
+      return 3;
   }
 }
 

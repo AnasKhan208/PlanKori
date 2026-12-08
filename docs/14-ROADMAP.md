@@ -160,17 +160,18 @@ flowchart TD
 
 ---
 
-### Slice 10 (`S10`): Subscription Plans, Usage Meters & Feature Gating
-- **1. Goal:** Build the `/pricing` showcase, `/settings/subscription` quota meter & upgrade/downgrade management, and complete server-side feature gating across all paid perks.
-- **2. Scope:** Public `/pricing` page, `/settings/subscription` dashboard, upgrade checkout trigger (wired to `S11` gateway), scheduled downgrades, pro-rata Basic→Premium calculator, analytics/featured/invite-only paywall guards.
-- **3. Database Changes:** `0010_s10_subscription_enhancements.sql` — helper view/RPCs for usage summary & featured flag sync triggers/functions.
-- **4. Pages / Routes:** `/pricing`, `/settings/subscription`, gated paywall cards on `/company/analytics` & `/vendor/analytics`.
-- **5. Server Logic:** `getActiveSubscriptionWithUsage`, `initiateSubscriptionCheckout` (session prep), `schedulePlanDowngradeOrCancel`, `assertPlanFeature()`.
-- **6. RLS & Storage Changes:** Verify `subscription_plans`, `subscriptions`, `subscription_usage` RLS policies prevent client plan tampering.
-- **7. Acceptance Criteria:** Free users cannot access `has_analytics_access` data or `is_invite_only`; Basic→Premium pro-rata credit computes accurately in BDT; scheduled downgrade preserves paid tier until `current_period_end`.
-- **8. Test Checklist:** Unit test pro-rata math & downgrade scheduling; integration test concurrent `consume_monthly_quota` race-condition safety.
-- **9. Dependencies:** `S1`–`S8`.
-- **10. Definition of Done:** All plan limits, badges, and paywalls enforce accurately on server and display clear meters in UI.
+### Slice 10 (`S10`): One-Paid-Plan-Per-Role Subscriptions, Admin Commission & Server Gating *(Replaces Original S10 Roadmap Text)*
+> **SUPERSEDED ROADMAP NOTICE (`S10`):** The original Basic→Premium pro-rata calculator, analytics paywalls (`/company/analytics`, `/vendor/analytics`), and featured-placement tier sync are **CANCELLED / SUPERSEDED**.
+- **1. Goal:** Implement the one-paid-plan-per-role subscription catalog (`host_monthly`, `company_pro`, `vendor_pro`), `platform_settings` commission (`3.00%–5.00%`), cron-independent `effective_plan()` gating across all existing workflows, subscription lifecycle RPCs, `/pricing`, `/settings/subscription`, and minimal `/admin/subscriptions`.
+- **2. Scope:** 6 active plans (`subscription_plans`), legacy plan migration, `platform_settings` commission overrides with `audit_logs`, `events.published_at` host 5-lifetime gate, `can_transact` company/vendor gating, neutral `public_vendors.accepts_rfqs`, cancel/resume/grace/expiry/oldest-3-service-pause/reminders, public `/pricing` (EN/BN), `/settings/subscription`, `/admin/subscriptions`.
+- **3. Database Changes:** `0010_s10_subscription_model.sql` — `platform_settings`, `subscription_plans.can_transact` & `max_events_lifetime`, `events.published_at`, `effective_plan()`, `get_my_subscription_summary()`, `get_commission_rate()`, `admin_set_commission_rate()`, `get_public_pricing()`, lifecycle RPCs (`schedule_cancel_at_period_end`, `resume_subscription`, `activate_subscription`, `admin_grant_subscription`, `admin_revoke_subscription`, `admin_search_user_subscriptions`, `process_subscription_expiries`), and updated S3–S8 functions/views/triggers.
+- **4. Pages / Routes:** `/pricing`, `/settings/subscription`, `/admin/subscriptions` + `SubscriptionRequiredCard`/`Dialog` & `SubscriptionExpiringBanner` across dashboards and S3–S7 flows.
+- **5. Server Logic:** `src/features/subscriptions/{helpers,schemas,queries,actions}.ts` + updated `events`, `bidding`, `rfq`, `vendors`, `profiles`, and `auth` loaders.
+- **6. RLS & Storage Changes:** Zero client writes on billing tables and `platform_settings`; `events.published_at` excluded from client `INSERT`/`UPDATE` grants.
+- **7. Acceptance Criteria:** `host_free` publishes 5 events free (6th blocked `SUBSCRIPTION_REQUIRED`); `company_free` & `vendor_free` blocked from new transactions (`SUBSCRIPTION_REQUIRED` / `VENDOR_NOT_ACCEPTING_RFQS`) while existing awarded contracts/bookings continue; commission updates preserve old contract snapshots; parallel publish/activation/expiry/commission calls stay atomic.
+- **8. Test Checklist:** Unit tests (`s10-subscriptions.test.ts`, shared vectors `3%/4%/5%`), SQL verification (`docs/sql/tests/s10-verify.sql`), and Playwright pricing, gating, security, 4 concurrency scenarios, and layout checks.
+- **9. Dependencies:** `S1`–`S9`.
+- **10. Definition of Done:** All S10 routes, RPCs, server/UI paywalls, and automated tests pass with EN/BN parity and zero regressions across S1–S9.
 
 ---
 
@@ -181,7 +182,7 @@ flowchart TD
 - **4. Pages / Routes:** `/payments/result`, `/host/payments`, `/host/events/[id]` (Escrow tab), `/company/events/[id]` (Milestones tab), `/vendor/bookings/[id]` (Milestones), `/api/payments/sslcommerz/ipn`, `/api/payments/sslcommerz/callback`, `/api/payments/bkash/callback`.
 - **5. Server Logic:** `initiateMilestonePayment`, `initiateSubscriptionCheckout`, `requestMilestoneRelease`, `approveMilestoneRelease`, SSLCommerz/bKash server-only clients & webhook handlers.
 - **6. RLS & Storage Changes:** Enable RLS on `escrow_milestones` & `payments` (browser clients cannot insert/update `payments`!).
-- **7. Acceptance Criteria:** Commission (`5%`/`3%`/`1.5%`) snapshots accurately onto milestones (`gross = commission + net`); duplicate IPNs are idempotent; funding Advance transitions event to `in_progress` and booking to `confirmed` (+ locks `vendor_availability`).
+- **7. Acceptance Criteria:** Commission (`3.00%–5.00%` from `platform_settings`) snapshots accurately onto milestones (`gross = commission + net`); duplicate IPNs are idempotent; funding Advance transitions event to `in_progress` and booking to `confirmed` (+ locks `vendor_availability`).
 - **8. Test Checklist:** Unit test 30/40/30 BDT split & commission math; integration test webhook signature/amount mismatch rejection & idempotency; Sandbox end-to-end checkout test.
 - **9. Dependencies:** `S5`, `S8`, `S10`.
 - **10. Definition of Done:** Both SSLCommerz and bKash Sandboxes fund subscriptions and milestones end-to-end with server validation.

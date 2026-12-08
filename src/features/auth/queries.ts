@@ -1,7 +1,8 @@
 import 'server-only';
 import { redirect } from 'next/navigation';
+import { getActiveSubscriptionWithUsage } from '@/features/subscriptions/queries';
 import { createServerSupabase } from '@/lib/supabase/server';
-import type { UserRole } from '@/lib/supabase/database.types';
+import type { SubscriptionStatus, UserRole } from '@/lib/supabase/database.types';
 import { getDashboardPathForRole } from '@/lib/utils/auth-routing';
 
 export interface AuthenticatedSessionData {
@@ -17,6 +18,15 @@ export interface AuthenticatedSessionData {
     nameEn: string;
     nameBn: string;
     maxPortfolioImages: number;
+    canTransact: boolean;
+    isPaid: boolean;
+    isInGrace: boolean;
+    expiringSoon: boolean;
+    daysRemaining: number;
+    graceDaysRemaining: number;
+    currentPeriodEnd: string | null;
+    cancelAtPeriodEnd: boolean;
+    subscriptionStatus: SubscriptionStatus | null;
   } | null;
 }
 
@@ -44,18 +54,9 @@ export async function getOptionalSessionProfile(): Promise<AuthenticatedSessionD
     return null;
   }
 
-  // Read current subscription + plan strictly through RLS (never admin client)
-  const { data: subscription } = await supabase
-    .from('subscriptions')
-    .select(
-      'status, subscription_plans!subscriptions_plan_id_fkey ( code, tier, name_en, name_bn, max_portfolio_images )'
-    )
-    .eq('subscriber_id', user.id)
-    .in('status', ['trialing', 'active', 'past_due'])
-    .maybeSingle();
-
-  const rawPlan = subscription?.subscription_plans;
-  const planObj = Array.isArray(rawPlan) ? rawPlan[0] : rawPlan;
+  // Read effective plan strictly via cron-independent get_my_subscription_summary() RPC (D3)
+  const summary =
+    profile.role === 'admin' ? null : await getActiveSubscriptionWithUsage();
 
   return {
     userId: profile.id,
@@ -64,15 +65,25 @@ export async function getOptionalSessionProfile(): Promise<AuthenticatedSessionD
     avatarUrl: profile.avatar_url,
     role: profile.role,
     preferredLocale: profile.preferred_locale === 'bn' ? 'bn' : 'en',
-    plan: planObj
-      ? {
-          code: planObj.code,
-          tier: planObj.tier,
-          nameEn: planObj.name_en,
-          nameBn: planObj.name_bn,
-          maxPortfolioImages: planObj.max_portfolio_images,
-        }
-      : null,
+    plan:
+      summary && summary.effectiveTier !== 'admin'
+        ? {
+            code: summary.effectivePlanCode,
+            tier: summary.effectiveTier,
+            nameEn: summary.effectivePlanNameEn,
+            nameBn: summary.effectivePlanNameBn,
+            maxPortfolioImages: summary.limits.maxPortfolioImages,
+            canTransact: summary.canTransact,
+            isPaid: summary.isPaid,
+            isInGrace: summary.isInGrace,
+            expiringSoon: summary.expiringSoon,
+            daysRemaining: summary.daysRemaining,
+            graceDaysRemaining: summary.graceDaysRemaining,
+            currentPeriodEnd: summary.currentPeriodEnd,
+            cancelAtPeriodEnd: summary.cancelAtPeriodEnd,
+            subscriptionStatus: summary.subscriptionStatus,
+          }
+        : null,
   };
 }
 

@@ -86,7 +86,8 @@ export default async function PublicVendorProfilePage({
     vendor.id,
     services,
     availability,
-    categories
+    categories,
+    vendor.acceptsRfqs
   );
 
   const fmtNum = (n: number | string) =>
@@ -160,6 +161,14 @@ export default async function PublicVendorProfilePage({
                 <VerificationBadge status="verified" />
                 {primaryCategoryName && (
                   <Badge variant="outline">{primaryCategoryName}</Badge>
+                )}
+                {!vendor.acceptsRfqs && (
+                  <Badge
+                    variant="secondary"
+                    data-testid="public-vendor-not-accepting-badge"
+                  >
+                    {t('notAcceptingRfqsBadge')}
+                  </Badge>
                 )}
               </div>
 

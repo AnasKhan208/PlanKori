@@ -18,7 +18,7 @@ import {
   RFQ_LINE_ITEMS_MAX,
   type QuotationLineItem,
 } from '@/features/rfq/schemas';
-import { VendorUpgradeDialog } from '@/features/vendors/components/ServiceLimitDialog';
+import { SubscriptionRequiredDialog } from '@/features/subscriptions/components/SubscriptionRequiredDialog';
 import { useRouter } from '@/i18n/navigation';
 import { calculateLineItemsTotal, toBengaliDigits } from '@/lib/utils/currency';
 import {
@@ -57,7 +57,6 @@ export function QuotationBuilder({
   rfqId,
   rfqTitle,
   defaultGuestCount,
-  quota,
 }: QuotationBuilderProps) {
   const locale = useLocale();
   const router = useRouter();
@@ -164,7 +163,10 @@ export function QuotationBuilder({
     try {
       const res = await submitQuotation(parsed.data);
       if (!res.success) {
-        if (res.error.code === 'QUOTA_EXCEEDED') {
+        if (
+          res.error.code === 'SUBSCRIPTION_REQUIRED' ||
+          res.error.code === 'QUOTA_EXCEEDED'
+        ) {
           setUpgradeOpen(true);
         }
         toast.error(res.error.message);
@@ -445,12 +447,11 @@ export function QuotationBuilder({
         </CardContent>
       </Card>
 
-      <VendorUpgradeDialog
+      <SubscriptionRequiredDialog
         open={upgradeOpen}
         onOpenChange={setUpgradeOpen}
-        plans={quota.allVendorPlans}
-        currentPlanCode={quota.activePlan.code}
-        reason="quotationLimit"
+        role="vendor"
+        reason="vendorQuote"
       />
     </>
   );

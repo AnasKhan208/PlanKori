@@ -259,7 +259,7 @@ test.describe('S6 Vendor Security, Privilege & Concurrency Suite', () => {
     expect(serialized).not.toContain('address');
   });
 
-  test('CONCURRENCY: parallel set_vendor_service_active on vendor_free allows exactly 2 of 4 and parallel set_vendor_availability settles cleanly', async () => {
+  test('CONCURRENCY: parallel set_vendor_service_active on vendor_free allows exactly 3 of 5 and parallel set_vendor_availability settles cleanly', async () => {
     const runId = createTestRunId('vconc');
     const todayDhaka = getTodayInDhaka();
     const d1 = addDaysToDhakaDate(todayDhaka, 20);
@@ -275,7 +275,7 @@ test.describe('S6 Vendor Security, Privilege & Concurrency Suite', () => {
     createdUserIds.push(vendor.userId);
 
     const services = await Promise.all(
-      [1, 2, 3, 4].map((idx) =>
+      [1, 2, 3, 4, 5].map((idx) =>
         seedVendorServiceWithAdmin({
           vendorId: vendor.vendorId,
           title: `Concurrent Service #${idx} ${runId}`,
@@ -288,7 +288,7 @@ test.describe('S6 Vendor Security, Privilege & Concurrency Suite', () => {
       vendor.email
     );
 
-    // 1. Fire all 4 activations in parallel on vendor_free (cap = 2)
+    // 1. Fire all 5 activations in parallel on vendor_free (cap = 3)
     const activationResults = await Promise.all(
       services.map((svc) =>
         vendorClient.rpc('set_vendor_service_active', {
@@ -303,14 +303,14 @@ test.describe('S6 Vendor Security, Privilege & Concurrency Suite', () => {
       r.error?.message.includes('SERVICE_LIMIT_REACHED')
     );
 
-    expect(successes).toHaveLength(2);
+    expect(successes).toHaveLength(3);
     expect(limitErrors).toHaveLength(2);
 
     const persistedServices = await listVendorServicesWithAdmin(
       vendor.vendorId
     );
     const activeCount = persistedServices.filter((s) => s.is_active).length;
-    expect(activeCount).toBe(2);
+    expect(activeCount).toBe(3);
 
     // 2. Fire 2 overlapping set_vendor_availability calls in parallel
     const [availRes1, availRes2] = await Promise.all([

@@ -16,11 +16,11 @@ import {
   closeEventBidding,
   publishEvent,
 } from '@/features/events/actions';
-import { HostUpgradeDialog } from '@/features/events/components/HostUpgradeDialog';
+import { SubscriptionRequiredDialog } from '@/features/subscriptions/components/SubscriptionRequiredDialog';
 import type { HostQuotaSummary } from '@/features/events/queries';
 import { createCancelEventSchema } from '@/features/events/schemas';
 import { useEventValidationMessages } from '@/features/events/components/useEventValidationMessages';
-import { Link, useRouter } from '@/i18n/navigation';
+import { Link } from '@/i18n/navigation';
 import {
   canHostCancelEventInS3,
   canHostEditEventContent,
@@ -51,10 +51,8 @@ interface EventDetailActionsProps {
 export function EventDetailActions({
   eventId,
   status,
-  quota,
   activeBidsCount = 0,
 }: EventDetailActionsProps) {
-  const router = useRouter();
   const t = useTranslations('events.detail');
   const validationMsgs = useEventValidationMessages();
 
@@ -65,9 +63,6 @@ export function EventDetailActions({
     null
   );
   const [upgradeOpen, setUpgradeOpen] = useState(false);
-  const [upgradeReason, setUpgradeReason] = useState<'quota' | 'inviteOnly'>(
-    'quota'
-  );
 
   const isPublishedBidsLocked = status === 'published' && activeBidsCount > 0;
   const canEdit = canHostEditEventContent(status) && !isPublishedBidsLocked;
@@ -83,8 +78,10 @@ export function EventDetailActions({
     startTransition(async () => {
       const res = await publishEvent({ eventId });
       if (!res.success) {
-        if (res.error.code === 'QUOTA_EXCEEDED') {
-          setUpgradeReason('quota');
+        if (
+          res.error.code === 'SUBSCRIPTION_REQUIRED' ||
+          res.error.code === 'QUOTA_EXCEEDED'
+        ) {
           setUpgradeOpen(true);
         }
         toast.error(res.error.message);
@@ -92,7 +89,6 @@ export function EventDetailActions({
       }
 
       toast.success(t('publishedToast'));
-      router.refresh();
     });
   }
 
@@ -105,7 +101,6 @@ export function EventDetailActions({
       }
 
       toast.success(t('biddingClosedToast'));
-      router.refresh();
     });
   }
 
@@ -140,7 +135,6 @@ export function EventDetailActions({
       setCancelDialogOpen(false);
       setCancelReason('');
       toast.success(t('cancelledToast'));
-      router.refresh();
     });
   }
 
@@ -289,12 +283,11 @@ export function EventDetailActions({
         </DialogContent>
       </Dialog>
 
-      <HostUpgradeDialog
+      <SubscriptionRequiredDialog
         open={upgradeOpen}
         onOpenChange={setUpgradeOpen}
-        reason={upgradeReason}
-        plans={quota.allHostPlans}
-        currentPlanCode={quota.activePlan.code}
+        role="host"
+        reason="hostEventsLimit"
       />
     </>
   );

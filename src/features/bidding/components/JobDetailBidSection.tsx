@@ -2,21 +2,20 @@
 
 import { useState } from 'react';
 import { ClockIcon, GaugeIcon } from 'lucide-react';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { BidForm } from '@/features/bidding/components/BidForm';
 import { BidSummaryCard } from '@/features/bidding/components/BidSummaryCard';
-import { CompanyUpgradeDialog } from '@/features/bidding/components/CompanyUpgradeDialog';
 import { InvitationBanner } from '@/features/bidding/components/InvitationBanner';
 import type {
   CompanyBidItem,
   CompanyJobDetail,
   CompanyQuotaSummary,
 } from '@/features/bidding/queries';
+import { FairUseMeter } from '@/features/subscriptions/components/FairUseMeter';
+import { SubscriptionRequiredCard } from '@/features/subscriptions/components/SubscriptionRequiredCard';
+import { SubscriptionRequiredDialog } from '@/features/subscriptions/components/SubscriptionRequiredDialog';
 import { canCompanyEditBid } from '@/lib/constants/state-transitions';
-import {
-  computeQuotaMeterState,
-  QuotaUsageMeter,
-} from '@/components/shared/QuotaUsageMeter';
+import { computeQuotaMeterState } from '@/components/shared/QuotaUsageMeter';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 
@@ -31,7 +30,6 @@ export function JobDetailBidSection({
   quota,
   initialEditing = false,
 }: JobDetailBidSectionProps) {
-  const locale = useLocale();
   const t = useTranslations('bidding.detail');
   const [isEditing, setIsEditing] = useState(initialEditing);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
@@ -39,8 +37,6 @@ export function JobDetailBidSection({
     detail.job.invitationStatus === 'declined'
   );
 
-  const planName =
-    locale === 'bn' ? quota.activePlan.nameBn : quota.activePlan.nameEn;
   const quotaState = computeQuotaMeterState(
     quota.bidsSubmittedCount,
     quota.activePlan.maxBidsPerMonth
@@ -117,15 +113,28 @@ export function JobDetailBidSection({
     );
   }
 
+  if (!quota.canTransact) {
+    return (
+      <div className="space-y-4">
+        {invitationBanner}
+        <SubscriptionRequiredCard role="company" reason="companyBid" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       {invitationBanner}
 
-      <QuotaUsageMeter
-        planName={planName}
+      <FairUseMeter
+        kind="bids"
+        planNameEn={quota.activePlan.nameEn}
+        planNameBn={quota.activePlan.nameBn}
+        isPaid={quota.isPaid}
+        canTransact={quota.canTransact}
+        currentPeriodEnd={quota.currentPeriodEnd}
         used={quota.bidsSubmittedCount}
         limit={quota.activePlan.maxBidsPerMonth}
-        namespace="bidding.quotaMeter"
         onUpgradeClick={() => setUpgradeOpen(true)}
       />
 
@@ -157,11 +166,11 @@ export function JobDetailBidSection({
         />
       )}
 
-      <CompanyUpgradeDialog
+      <SubscriptionRequiredDialog
         open={upgradeOpen}
         onOpenChange={setUpgradeOpen}
-        plans={quota.allCompanyPlans}
-        currentPlanCode={quota.activePlan.code}
+        role="company"
+        reason="companyBid"
       />
     </div>
   );

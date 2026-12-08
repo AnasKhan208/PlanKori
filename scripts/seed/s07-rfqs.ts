@@ -463,33 +463,14 @@ export const s07RfqsSeed: SeedSliceModule = {
       fleetQuote = insertedQuote;
     }
 
-    // Resolve vendor commission snapshot from current subscription plan (with past_due grace & vendor_free fallback)
-    const { data: subRow } = await admin
-      .from('subscriptions')
-      .select('status, grace_period_end, plan_id')
-      .eq('subscriber_id', fleetAccount.userId)
-      .in('status', ['trialing', 'active', 'past_due'])
-      .limit(1)
+    // Resolve vendor commission snapshot from platform_settings (D4; mirrors accept_quotation)
+    const { data: settingRow } = await admin
+      .from('platform_settings')
+      .select('value_numeric')
+      .eq('key', 'commission_vendor_pct')
       .maybeSingle();
 
-    let commissionRatePct = 5;
-    if (
-      subRow &&
-      (subRow.status === 'trialing' ||
-        subRow.status === 'active' ||
-        (subRow.status === 'past_due' &&
-          (!subRow.grace_period_end ||
-            Date.parse(subRow.grace_period_end) >= Date.now())))
-    ) {
-      const { data: planRow } = await admin
-        .from('subscription_plans')
-        .select('commission_rate_pct')
-        .eq('id', subRow.plan_id)
-        .maybeSingle();
-      if (planRow) {
-        commissionRatePct = Number(planRow.commission_rate_pct);
-      }
-    }
+    const commissionRatePct = Number(settingRow?.value_numeric ?? 3.0);
 
     let { data: bookingRow } = await admin
       .from('bookings')

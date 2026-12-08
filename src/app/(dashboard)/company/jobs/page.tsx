@@ -11,8 +11,11 @@ import { JobFilters } from '@/features/bidding/components/JobFilters';
 import { VerificationRequiredCard } from '@/features/bidding/components/VerificationRequiredCard';
 import {
   getCompanyBiddingContext,
+  getCompanyMonthlyQuotaSummary,
+  getCompanyPendingInvitationsCount,
   searchCompanyOpenJobs,
 } from '@/features/bidding/queries';
+import { SubscriptionRequiredCard } from '@/features/subscriptions/components/SubscriptionRequiredCard';
 import type { ParsedJobBoardFilters } from '@/features/bidding/schemas';
 import { Link } from '@/i18n/navigation';
 import { toBengaliDigits } from '@/lib/utils/currency';
@@ -68,10 +71,11 @@ export default async function CompanyJobsPage({
   const session = await requireRoleProfile('company');
   const rawParams = await searchParams;
 
-  const [locale, t, context] = await Promise.all([
+  const [locale, t, context, quota] = await Promise.all([
     getLocale(),
     getTranslations('bidding.jobs'),
     getCompanyBiddingContext(session.userId),
+    getCompanyMonthlyQuotaSummary(session.userId),
   ]);
 
   const fmtNum = (n: number) =>
@@ -90,6 +94,28 @@ export default async function CompanyJobsPage({
         <VerificationRequiredCard
           status={context?.verificationStatus ?? 'unsubmitted'}
           rejectionReason={context?.rejectionReason}
+        />
+      </div>
+    );
+  }
+
+  if (!quota.canTransact) {
+    const pendingInvitationsCount = await getCompanyPendingInvitationsCount(
+      context.companyId
+    );
+    return (
+      <div className="space-y-6">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
+            {t('title')}
+          </h1>
+          <p className="text-sm text-muted-foreground">{t('subtitle')}</p>
+        </div>
+
+        <SubscriptionRequiredCard
+          role="company"
+          reason="companyJobBoard"
+          pendingInvitationsCount={pendingInvitationsCount}
         />
       </div>
     );

@@ -1,42 +1,39 @@
 'use client';
 
 import { useState } from 'react';
-import { useLocale } from 'next-intl';
-import { CompanyUpgradeDialog } from '@/features/bidding/components/CompanyUpgradeDialog';
 import type {
   CompanyRfqQuotaSummary,
   VendorQuotationQuotaSummary,
 } from '@/features/rfq/queries';
-import { VendorUpgradeDialog } from '@/features/vendors/components/ServiceLimitDialog';
-import { QuotaUsageMeter } from '@/components/shared/QuotaUsageMeter';
+import { FairUseMeter } from '@/features/subscriptions/components/FairUseMeter';
+import { SubscriptionRequiredDialog } from '@/features/subscriptions/components/SubscriptionRequiredDialog';
 
 export function CompanyRfqQuotaSection({
   quota,
 }: {
   quota: CompanyRfqQuotaSummary;
 }) {
-  const locale = useLocale();
   const [upgradeOpen, setUpgradeOpen] = useState(false);
-
-  const planName =
-    locale === 'bn' ? quota.activePlan.nameBn : quota.activePlan.nameEn;
 
   return (
     <>
-      <QuotaUsageMeter
-        planName={planName}
+      <FairUseMeter
+        kind="rfqs"
+        planNameEn={quota.activePlan.nameEn}
+        planNameBn={quota.activePlan.nameBn}
+        isPaid={quota.isPaid}
+        canTransact={quota.canTransact}
+        currentPeriodEnd={quota.currentPeriodEnd}
         used={quota.rfqsSentCount}
         limit={quota.activePlan.maxRfqsPerMonth}
-        namespace="rfq.companyQuotaMeter"
         onUpgradeClick={() => setUpgradeOpen(true)}
       />
 
-      <CompanyUpgradeDialog
+      <SubscriptionRequiredDialog
         open={upgradeOpen}
         onOpenChange={setUpgradeOpen}
-        plans={quota.allCompanyPlans}
-        currentPlanCode={quota.activePlan.code}
-        reason="rfqLimit"
+        role="company"
+        reason="companyQuota"
       />
     </>
   );
@@ -47,28 +44,27 @@ export function VendorQuotationQuotaSection({
 }: {
   quota: VendorQuotationQuotaSummary;
 }) {
-  const locale = useLocale();
   const [upgradeOpen, setUpgradeOpen] = useState(false);
-
-  const planName =
-    locale === 'bn' ? quota.activePlan.nameBn : quota.activePlan.nameEn;
 
   return (
     <>
-      <QuotaUsageMeter
-        planName={planName}
+      <FairUseMeter
+        kind="quotations"
+        planNameEn={quota.activePlan.nameEn}
+        planNameBn={quota.activePlan.nameBn}
+        isPaid={quota.isPaid}
+        canTransact={quota.canTransact}
+        currentPeriodEnd={quota.currentPeriodEnd}
         used={quota.quotationsSubmittedCount}
         limit={quota.activePlan.maxQuotationsPerMonth}
-        namespace="rfq.vendorQuotaMeter"
         onUpgradeClick={() => setUpgradeOpen(true)}
       />
 
-      <VendorUpgradeDialog
+      <SubscriptionRequiredDialog
         open={upgradeOpen}
         onOpenChange={setUpgradeOpen}
-        plans={quota.allVendorPlans}
-        currentPlanCode={quota.activePlan.code}
-        reason="quotationLimit"
+        role="vendor"
+        reason="vendorQuota"
       />
     </>
   );

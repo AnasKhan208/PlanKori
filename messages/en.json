@@ -26,6 +26,7 @@
     "menu": "Menu",
     "more": "More",
     "cancel": "Cancel",
+    "back": "Back",
     "close": "Close",
     "readOnly": "Read-only"
   },
@@ -54,6 +55,7 @@
   "navbar": {
     "companies": "Verified Companies",
     "vendors": "Verified Vendors",
+    "pricing": "Pricing",
     "howItWorks": "How It Works",
     "categories": "Event Categories",
     "getStarted": "Get Started",
@@ -224,6 +226,7 @@
       "verification": "KYC Verification",
       "analytics": "Analytics",
       "kycQueue": "KYC Queue",
+      "subscriptions": "Subscriptions",
       "users": "Users",
       "moderation": "Events & Reviews",
       "auditLogs": "Audit Logs",
@@ -650,8 +653,9 @@
       "maxAttachmentsReached": "Maximum of 5 attachments allowed per event.",
       "attachmentsLocked": "Attachments can only be changed while the event is draft or published.",
       "draftLimitReached": "You have reached the maximum of 20 draft events. Publish or cancel an existing draft first.",
-      "quotaExceeded": "You have reached your monthly published event quota for this plan.",
-      "inviteOnlyUpgradeRequired": "Invite-only events require Host Basic or Host Premium.",
+      "quotaExceeded": "You have reached your fair-use event publishing cap.",
+      "subscriptionRequired": "You have used all 5 free lifetime events. Activate Host Monthly to publish more events.",
+      "inviteOnlyUpgradeRequired": "Invite-only mode is included for all hosts.",
       "publishedFieldsLocked": "Only title, description, venue name, address line, and start time can change after publishing.",
       "publishedBidsLocked": "Published events cannot be edited while active bids exist.",
       "invalidBiddingDeadline": "Bidding deadline must be in the future and before 00:00 Asia/Dhaka on the event date.",
@@ -675,7 +679,7 @@
       "upgradeCta": "Upgrade Plan",
       "progressLabel": "Monthly event quota usage",
       "remainingHint": "{remaining} publishing slot(s) remaining this month (resets 1st of month, Asia/Dhaka).",
-      "limitReachedHint": "Monthly publishing limit reached. Upgrade to Host Basic or Premium to publish more events."
+      "limitReachedHint": "Fair-use limit reached. Activate or manage your Host Monthly plan for unlimited event publishing."
     },
     "upgradeDialog": {
       "quotaTitle": "Monthly Publishing Quota Reached",
@@ -752,7 +756,7 @@
         "deadlineTimeLabel": "Bidding Deadline Time (Asia/Dhaka)",
         "inviteOnlyLabel": "Invite-Only Private Event",
         "inviteOnlyDescPaid": "Only companies you directly invite will be able to view and bid.",
-        "inviteOnlyDescFree": "Available on Host Basic and Host Premium plans.",
+        "inviteOnlyDescFree": "Only companies you directly invite will be able to view and bid.",
         "inviteOnlyS5Hint": "Invite-only events will become visible to invited companies once invitations are available."
       },
       "liveBudgetPreviewLabel": "Formatted BDT budget range:",
@@ -949,7 +953,8 @@
       "unauthenticated": "Please log in to continue.",
       "forbidden": "You do not have permission to perform this action.",
       "verificationRequired": "Your agency must pass KYC verification before submitting or editing bids.",
-      "quotaExceeded": "Monthly bid quota reached. Upgrade your company plan to submit more bids.",
+      "quotaExceeded": "Fair-use monthly bid cap reached.",
+      "subscriptionRequired": "An active Company Pro subscription is required to browse the job board and submit bids.",
       "duplicateBid": "Your agency has already submitted a bid on this event.",
       "notFound": "Bid or event could not be found.",
       "invalidStateTransition": "This action is not allowed in the current bid or event status.",
@@ -970,7 +975,7 @@
       "upgradeCta": "Upgrade Plan",
       "progressLabel": "Monthly bid quota usage",
       "remainingHint": "{remaining} bid slot(s) remaining this month (resets 1st of month, Asia/Dhaka).",
-      "limitReachedHint": "Monthly bid quota reached. Upgrade to Company Basic or Premium to bid on more events."
+      "limitReachedHint": "Monthly fair-use bid limit reached."
     },
     "upgradeDialog": {
       "quotaTitle": "Monthly Bid Quota Reached",
@@ -1195,6 +1200,7 @@
       "browseJobsCta": "Browse Open Jobs",
       "myBidsCta": "My Bids",
       "unlimitedShort": "∞",
+      "kpiSubscriptionRequiredShort": "Pro Required",
       "kpiBidsUsedLabel": "Bids Used This Month",
       "kpiBidsUsedHint": "Resets 1st of month (Asia/Dhaka)",
       "kpiActiveBidsLabel": "My Active Bids",
@@ -1572,6 +1578,7 @@
     },
     "card": {
       "featuredBadge": "Featured",
+      "notAcceptingRfqsBadge": "Not accepting quote requests right now",
       "tentativeOnDateHint": "Tentative on this date",
       "startingFrom": "Starting from",
       "packagesShort": "packages"
@@ -1579,6 +1586,7 @@
     "detail": {
       "backToDirectory": "Back to Vendor Directory",
       "featuredBadge": "Featured",
+      "notAcceptingRfqsBadge": "Not accepting quote requests right now",
       "ratingLabel": "Rating",
       "completedBookingsLabel": "Completed Bookings",
       "activePackagesLabel": "Active Packages",
@@ -1666,7 +1674,9 @@
       "unauthenticated": "Please log in to continue.",
       "forbidden": "You do not have permission to perform this action.",
       "verificationRequired": "KYC verification is required for this action.",
-      "quotaExceeded": "Monthly quota reached. Compare subscription plans to unlock more slots.",
+      "subscriptionRequired": "An active paid subscription is required for this action.",
+      "vendorNotAcceptingRfqs": "This vendor is not accepting quote requests right now.",
+      "quotaExceeded": "Fair-use monthly limit reached.",
       "dateUnavailable": "The vendor is unavailable (blocked or booked) on the selected service date.",
       "duplicateRfq": "An active RFQ already exists for this event, vendor, and category.",
       "notFound": "RFQ, quotation, or event could not be found.",
@@ -1837,10 +1847,12 @@
       "loading": "Loading vendors...",
       "emptyTitle": "No matching vendors found",
       "emptyBody": "Try clearing your category, division, or date filters to view more verified vendors.",
-      "sendRfqButton": "Send RFQ"
+      "sendRfqButton": "Send RFQ",
+      "vendorNotAcceptingNote": "This vendor is not accepting quote requests right now."
     },
     "publicVendorCta": {
-      "buttonLabel": "Send RFQ"
+      "buttonLabel": "Send RFQ",
+      "vendorNotAcceptingNote": "This vendor is not accepting quote requests right now."
     },
     "sendSheet": {
       "title": "Send RFQ to {vendor}",
@@ -2514,5 +2526,294 @@
     "notFoundBody": "The page you are looking for does not exist or may have moved.",
     "errorTitle": "Something went wrong",
     "errorBody": "We encountered an unexpected issue loading this page. Please try again."
+  },
+  "pricing": {
+    "pageTitle": "Simple, Transparent Pricing in BDT",
+    "pageSubtitle": "One clear paid plan per role—plus generous free access so you can explore, manage awarded work, and only subscribe when you transact.",
+    "billingToggleLabel": "Billing cycle",
+    "monthlyLabel": "Monthly",
+    "annualLabel": "Annual",
+    "twoMonthsFreeBadge": "2 months free",
+    "annualSavingsHint": "Pay 10 months, get 12 months",
+    "freeBadge": "Free",
+    "freeCardSubtitle": "Explore & finish existing work",
+    "whatStaysFreeHeading": "Included on Free",
+    "startFreeCta": "Start Free",
+    "managePlanCta": "Manage Subscription",
+    "recommendedPaidBadge": "Full Access",
+    "paidCardSubtitle": "Full marketplace access",
+    "perMonth": "/ month",
+    "perYear": "/ year",
+    "whatYouUnlockHeading": "Unlocked with paid plan",
+    "getStartedCta": "Get Started",
+    "roles": {
+      "host": {
+        "title": "Event Host",
+        "subtitle": "Organizers of weddings, holuds & corporate events",
+        "freeItem1": "Publish your first 5 events free (lifetime)",
+        "freeItem2": "Public or invite-only events + up to 10 invites per event",
+        "freeItem3": "Compare bids, award contracts & finish active events",
+        "paidItem1": "Unlimited event publishing",
+        "paidItem2": "All invite-only & bid comparison tools",
+        "paidItem3": "Cancel anytime—published events keep running",
+        "commissionNote": "Hosts always pay 0% platform commission."
+      },
+      "company": {
+        "title": "Event Company",
+        "subtitle": "Verified full-service event management agencies",
+        "freeItem1": "Public directory profile & KYC badge",
+        "freeItem2": "View & respond to direct host invitations",
+        "freeItem3": "Manage already-awarded events, checklists, bookings & chat",
+        "paidItem1": "Full open job board access & bid submission",
+        "paidItem2": "Send vendor RFQs & create vendor bookings",
+        "paidItem3": "Up to 100 bids & 200 RFQs/month fair-use anti-spam cap",
+        "commissionNote": "{pct}% commission applies on each awarded event value."
+      },
+      "vendor": {
+        "title": "Service Vendor",
+        "subtitle": "Catering, decor, photo, venue, sound & fleet teams",
+        "freeItem1": "Public directory profile & up to 3 active service packages",
+        "freeItem2": "90-day availability calendar & KYC badge",
+        "freeItem3": "Complete existing bookings, revisions & client chat",
+        "paidItem1": "Receive B2B RFQs & submit structured quotations",
+        "paidItem2": "Unlimited active service packages & up to 10 photos each",
+        "paidItem3": "Up to 200 quotations/month fair-use anti-spam cap",
+        "commissionNote": "{pct}% commission applies on each confirmed booking value."
+      }
+    },
+    "commission": {
+      "title": "How Platform Commission Works",
+      "description": "Platform commission is charged only on confirmed contract or booking milestone values—between {min}% and {max}% (currently {companyPct}% for Event Companies and {vendorPct}% for Vendors).",
+      "hostZeroNote": "Event Hosts never pay commission. Milestone quotes already include all platform adjustments cleanly.",
+      "workedExampleBadge": "Live Worked Examples",
+      "companyExampleHeading": "Awarded Event Contract",
+      "companyExampleContract": "Contract value: {amount}",
+      "vendorExampleHeading": "Confirmed Vendor Booking",
+      "vendorExampleBooking": "Booking value: {amount}",
+      "commissionLine": "Platform fee ({pct}%)",
+      "netPayoutLine": "Net provider payout",
+      "snapshotNote": "Every contract locks its commission rate at the moment of award or booking acceptance. Existing contracts never change if platform rates adjust later."
+    },
+    "faq": {
+      "title": "Frequently Asked Questions",
+      "q1": {
+        "question": "Do hosts really get 5 events completely free?",
+        "answer": "Yes. Your first 5 published events are free forever with no time expiry. Drafts and cancelled un-published drafts do not consume your free allowance."
+      },
+      "q2": {
+        "question": "What happens to ongoing work if a subscription expires or is cancelled?",
+        "answer": "Your contracts never break. Existing published events, submitted bids, active awarded events, bookings, task checklists, and chat threads keep working normally."
+      },
+      "q3": {
+        "question": "Why is there a 3-day grace period?",
+        "answer": "If a subscription period ends without immediate renewal, paid privileges stay active for 3 extra days so you have time to renew smoothly without interrupting bidding or RFQs."
+      },
+      "q4": {
+        "question": "When does commission rate get calculated?",
+        "answer": "The live rate in platform settings is snapshotted onto escrow milestones when an event is awarded or a vendor quotation is accepted, so older contracts keep their original rate."
+      }
+    },
+    "cta": {
+      "title": "Ready to get started on PlanKori?",
+      "subtitle": "Create your account for free or review your active workspace plan anytime.",
+      "manageSubscription": "Open Subscription Settings",
+      "createAccount": "Create Free Account"
+    }
+  },
+  "subscription": {
+    "status": {
+      "free": "Free",
+      "grace": "Grace Period",
+      "cancelling": "Cancelling at period end",
+      "trial": "Trial",
+      "active": "Active"
+    },
+    "paywall": {
+      "title": "{plan} Required",
+      "perMonthOrAnnual": "per month · or {annual} / year (2 months free)",
+      "pendingInvitationsNote": "You still have {count} pending direct invitation(s) from hosts—check your My Bids & Invitations list.",
+      "whatStaysFreeLabel": "What continues working even on Free",
+      "checkoutComingSoonNote": "Online checkout via SSLCommerz & bKash Sandbox launches in Slice S11.",
+      "subscribeButton": "Subscribe (Online Checkout in S11)",
+      "manageSubscriptionLink": "Manage Subscription",
+      "plans": {
+        "hostMonthlyName": "Host Monthly",
+        "companyProName": "Company Pro",
+        "vendorProName": "Vendor Pro"
+      },
+      "staysFree": {
+        "host1": "Existing published events, bid comparison & awarding continue normally",
+        "host2": "Up to 10 direct company invites per event stay included",
+        "company1": "Direct invitations, already-awarded events, checklists & bookings keep working",
+        "company2": "Existing chat threads and bid withdrawals remain unlocked",
+        "vendor1": "Up to 3 active service packages, calendar & active bookings stay unlocked",
+        "vendor2": "Revisions, withdrawals, declines & chat on existing RFQs keep working"
+      },
+      "reasons": {
+        "hostEventsLimit": "You have published all 5 lifetime free events. Activate Host Monthly to keep publishing.",
+        "hostInviteLimit": "You have reached the 10-invite limit for this event.",
+        "companyJobBoard": "An active Company Pro subscription is required to browse the open job board.",
+        "companyBid": "An active Company Pro subscription is required to submit new bids on the job board.",
+        "companyQuota": "Monthly fair-use transaction cap reached or Company Pro subscription required.",
+        "vendorQuote": "An active Vendor Pro subscription is required to submit quotations on new RFQs.",
+        "vendorServiceLimit": "Vendor Free includes up to 3 active service packages. Activate Vendor Pro for unlimited packages.",
+        "vendorImageLimit": "Your current plan's portfolio image limit per service has been reached.",
+        "vendorQuota": "Monthly fair-use quotation cap reached or Vendor Pro subscription required.",
+        "default_host": "Activate Host Monthly for unlimited event publishing.",
+        "default_company": "Activate Company Pro to unlock the job board, bidding, and vendor RFQs.",
+        "default_vendor": "Activate Vendor Pro to receive new RFQs, quote, and list unlimited service packages."
+      }
+    },
+    "banner": {
+      "graceTitle": "{plan} is in its 3-day grace period",
+      "cancellingTitle": "{plan} is scheduled to end",
+      "expiringTitle": "{plan} expires soon",
+      "graceBody": "Full access stays active for {days} more day(s) before falling back to Free.",
+      "expiringBody": "{days} day(s) left in your current billing period (ends {date}).",
+      "manageCta": "Manage"
+    },
+    "freeEventsMeter": {
+      "activeUntil": "Unlimited publishing active until {date}",
+      "unlimitedActive": "Unlimited event publishing active",
+      "usedOfLimit": "{used} / {limit} free lifetime events published",
+      "upgradeCta": "Unlock Unlimited",
+      "manageCta": "Subscription",
+      "progressLabel": "Free lifetime events published",
+      "exhaustedHint": "You have used all 5 free events. Activate Host Monthly (৳100/mo) to publish more.",
+      "remainingHint": "{remaining} free lifetime published event(s) remaining."
+    },
+    "fairUse": {
+      "titles": {
+        "bids": "{plan} · Monthly Bids (Fair-Use)",
+        "rfqs": "{plan} · Monthly RFQs (Fair-Use)",
+        "quotations": "{plan} · Monthly Quotations (Fair-Use)",
+        "services": "{plan} · Active Service Packages"
+      },
+      "subscriptionRequiredLine": "Paid subscription required for new transactions",
+      "unlimitedServicesCount": "{used} active (Unlimited)",
+      "counts": {
+        "bids": "{used} / {limit} this month",
+        "rfqs": "{used} / {limit} this month",
+        "quotations": "{used} / {limit} this month",
+        "services": "{used} / {limit} active"
+      },
+      "subscribeCta": "View Plans",
+      "manageCta": "Manage",
+      "highUsageHint": "Approaching the monthly fair-use anti-spam limit.",
+      "activeUntilHint": "Current period ends {date}."
+    },
+    "cancelDialog": {
+      "cancelledToast": "Cancellation scheduled for {date}.",
+      "resumedToast": "Subscription renewal resumed.",
+      "resumeButton": "Resume Subscription",
+      "triggerButton": "Cancel at Period End",
+      "title": "Cancel {plan}?",
+      "description": "Your paid access will remain active until {date}, then safely move to the Free plan.",
+      "contractsSafeNote": "All existing events, bids, bookings, tasks, and chat threads will continue working normally.",
+      "confirmButton": "Confirm Cancellation"
+    },
+    "settings": {
+      "pageTitle": "Subscription & Billing",
+      "pageSubtitle": "Review your active plan, billing dates, usage allowance, and cancellation options.",
+      "adminNoteTitle": "Platform Administrator Account",
+      "adminNoteBody": "Admin accounts do not hold a subscriber plan. Manage user subscriptions and commission rates in Admin Subscriptions.",
+      "goToAdminSubscriptions": "Open Admin Subscriptions",
+      "viewPricingLink": "Compare Plans & Commission",
+      "usageHeading": "Current Usage & Allowance",
+      "unavailable": "Subscription summary could not be loaded right now.",
+      "currentPlanLabel": "Current Effective Plan",
+      "graceAlertTitle": "Payment Grace Period Active",
+      "graceAlertBody": "Your paid benefits remain active for {days} more day(s) before switching to the Free plan.",
+      "cancellingAlertTitle": "Cancellation Scheduled",
+      "cancellingAlertBody": "Your paid plan will downgrade to Free after {date}. Existing work remains untouched.",
+      "statusFieldLabel": "Status",
+      "statusValues": {
+        "grace": "In Grace ({days}d left)",
+        "trialUntil": "Trial until {date}",
+        "active": "Active",
+        "free": "Free"
+      },
+      "periodStartLabel": "Period Start",
+      "periodEndLabel": "Period End",
+      "liveCommissionLine": "Current live platform commission rate for your role: {pct}% (locked at contract award/acceptance).",
+      "renewalOpensWithPaymentsNote": "Renewals and plan purchases will be enabled online in Slice S11.",
+      "checkoutSectionDesc": "Choose monthly or annual billing (2 months free on annual plans).",
+      "monthlyCycle": "Monthly",
+      "annualCycle": "Annual (2 months free)",
+      "perYear": "/ year",
+      "perMonth": "/ month",
+      "renewButton": "Renew Subscription (Coming in S11)",
+      "paymentHistoryTitle": "Payment History",
+      "paymentHistoryEmpty": "No payment records yet. Payment receipts appear once SSLCommerz & bKash checkout launches in S11."
+    },
+    "admin": {
+      "pageTitle": "Subscriptions & Platform Commission",
+      "pageSubtitle": "Configure platform escrow commission rates (3.00%–5.00%) and grant or revoke user subscriptions.",
+      "commission": {
+        "title": "Platform Commission Rates",
+        "description": "Applies only to new contract awards and new vendor bookings. Existing contracts preserve their snapshotted rate.",
+        "companyRateLabel": "Event Company Commission (%)",
+        "vendorRateLabel": "Vendor Commission (%)",
+        "saveButton": "Save Rate",
+        "savedToast": "Commission rate updated to {pct}%.",
+        "auditHeading": "Recent Commission Changes",
+        "auditEmpty": "No commission rate changes recorded yet.",
+        "parties": {
+          "company": "Company",
+          "vendor": "Vendor"
+        },
+        "adminFallback": "Admin"
+      },
+      "users": {
+        "title": "Subscriber Directory & Manual Grant",
+        "description": "Search users by name or email to inspect effective plan state, grant temporary/trial access, or revoke a subscription.",
+        "searchPlaceholder": "Search by email or name...",
+        "searchButton": "Search",
+        "emptySearch": "No matching subscriber accounts found.",
+        "periodEnd": "Ends {date}",
+        "hostLifetimeCount": "{count} lifetime events published",
+        "companyUsageCount": "{bids} bids · {rfqs} RFQs this month",
+        "vendorUsageCount": "{quotes} quotes this month",
+        "grantButton": "Grant Plan",
+        "revokeButton": "Revoke",
+        "grantedToast": "Subscription granted to {name}.",
+        "revokedToast": "Subscription revoked for {name}.",
+        "auditHeading": "Recent Grant & Revoke Audit Log",
+        "auditEmpty": "No manual subscription changes recorded yet.",
+        "auditGranted": "Granted {plan} ({days} days)",
+        "auditRevoked": "Revoked ({plan})",
+        "adminFallback": "Admin",
+        "grantDialogTitle": "Grant Paid Subscription",
+        "planLabel": "Plan",
+        "daysLabel": "Duration (days)",
+        "statusLabel": "Status",
+        "statusActive": "Active",
+        "statusTrial": "Trialing",
+        "reasonLabel": "Audit Reason",
+        "reasonPlaceholder": "Explain why this grant or revocation is being made...",
+        "confirmGrantButton": "Confirm Grant",
+        "revokeDialogTitle": "Revoke Subscription",
+        "confirmRevokeButton": "Confirm Revoke"
+      }
+    },
+    "errors": {
+      "subscriptionRequired": "An active paid subscription is required for this action.",
+      "vendorNotAcceptingRfqs": "This vendor is not accepting quote requests right now.",
+      "quotaExceeded": "Monthly fair-use limit reached.",
+      "serviceLimitReached": "Free vendors can keep up to 3 active service packages.",
+      "inviteLimitReached": "Maximum of 10 direct invitations per event reached.",
+      "unauthenticated": "Please log in to manage your subscription.",
+      "notFound": "Subscription record or user could not be found.",
+      "forbidden": "You do not have permission to perform this action.",
+      "invalidStateTransition": "This subscription change is not valid in its current state.",
+      "commissionRateBounds": "Commission rate must be between 3.00% and 5.00% with at most 2 decimal places.",
+      "planRoleMismatch": "Selected plan does not match the user's marketplace role.",
+      "reasonRequired": "Please enter a clear reason (at least 3 characters).",
+      "daysRange": "Duration must be between 1 and 730 days.",
+      "validationError": "Please review the highlighted fields and try again.",
+      "rateLimited": "Too many requests. Please wait a moment and try again.",
+      "paymentUnavailable": "Online checkout is not enabled yet and will launch in Slice S11.",
+      "genericError": "Could not update subscription details. Please try again."
+    }
   }
 }

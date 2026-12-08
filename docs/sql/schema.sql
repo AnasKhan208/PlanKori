@@ -607,6 +607,8 @@ CREATE TABLE public.subscription_plans (
   name_bn text NOT NULL,
   price_monthly_bdt numeric(12, 2) NOT NULL CHECK (price_monthly_bdt >= 0),
   price_annual_bdt numeric(12, 2) NOT NULL CHECK (price_annual_bdt >= 0),
+  can_transact boolean NOT NULL DEFAULT false,
+  max_events_lifetime int CHECK (max_events_lifetime IS NULL OR max_events_lifetime >= 0),
   max_events_per_month int CHECK (max_events_per_month IS NULL OR max_events_per_month >= 0),
   max_invites_per_event int CHECK (max_invites_per_event IS NULL OR max_invites_per_event >= 0),
   max_bids_per_month int CHECK (max_bids_per_month IS NULL OR max_bids_per_month >= 0),
@@ -614,7 +616,7 @@ CREATE TABLE public.subscription_plans (
   max_quotations_per_month int CHECK (max_quotations_per_month IS NULL OR max_quotations_per_month >= 0),
   max_active_services int CHECK (max_active_services IS NULL OR max_active_services >= 0),
   max_portfolio_images int NOT NULL DEFAULT 4 CHECK (max_portfolio_images >= 0),
-  commission_rate_pct numeric(5, 2) NOT NULL DEFAULT 0.00 CHECK (commission_rate_pct >= 0 AND commission_rate_pct <= 100),
+  commission_rate_pct numeric(5, 2) NOT NULL DEFAULT 0.00 CHECK (commission_rate_pct >= 0 AND commission_rate_pct <= 100), -- DEPRECATED in S10 (commission sourced from platform_settings)
   is_featured_eligible boolean NOT NULL DEFAULT false,
   has_analytics_access boolean NOT NULL DEFAULT false,
   has_priority_badge boolean NOT NULL DEFAULT false,
@@ -1272,7 +1274,8 @@ AS
 SELECT
   id, business_name, slug, primary_category_id, tagline, description,
   logo_url, cover_url, division, district, service_areas,
-  avg_rating, review_count, completed_bookings_count, is_featured, verified_at
+  avg_rating, review_count, completed_bookings_count, is_featured, verified_at,
+  public.vendor_accepts_rfqs(id) AS accepts_rfqs
 FROM public.vendors
 WHERE verification_status = 'verified' AND deleted_at IS NULL;
 
@@ -1380,29 +1383,50 @@ GRANT SELECT ON public.public_vendor_availability TO anon, authenticated, servic
 --   Client RPCs (authenticated): is_conversation_participant, send_chat_message, mark_conversation_read, mark_notifications_read
 --   AFTER INSERT/UPDATE Triggers on: event_invitations, bids, events, rfqs, quotations, bookings, companies, vendors
 
+-- 6.14 S10 One-Paid-Plan-Per-Role Subscriptions, Commission Settings & Gating (S10, ADR-066..ADR-070)
+-- Full definitions maintained in supabase/migrations/0010_s10_subscription_model.sql:
+--   Table: public.platform_settings (key text PK, value_numeric numeric(5,2), updated_by, updated_at)
+--   Columns: events.published_at timestamptz NULL, subscription_plans.can_transact, subscription_plans.max_events_lifetime
+--   Views: public.public_vendors (includes boolean accepts_rfqs), public.company_open_events (gates open briefs on can_transact)
+--   Internal helpers (service_role ONLY): effective_plan(p_user_id), get_commission_rate(p_party),
+--     activate_subscription(...), process_subscription_expiries()
+--   Definer view/trigger wrappers: my_effective_plan_can_transact() (auth), my_effective_max_portfolio_images() (auth),
+--     vendor_accepts_rfqs(p_vendor_id) (anon/auth)
+--   Client RPCs: get_public_pricing() (anon/auth), get_my_subscription_summary(), schedule_cancel_at_period_end(),
+--     resume_subscription(), admin_set_commission_rate(), admin_grant_subscription(), admin_revoke_subscription(),
+--     admin_search_user_subscriptions()
+
 -- ============================================================================
 -- 7. IDEMPOTENT CATALOG SEED DATA (Plans + Bangladeshi Event & Vendor Categories)
 -- ============================================================================
 
 INSERT INTO public.subscription_plans (
   code, target_role, tier, name_en, name_bn,
-  price_monthly_bdt, price_annual_bdt,
+  price_monthly_bdt, price_annual_bdt, can_transact, max_events_lifetime,
   max_events_per_month, max_invites_per_event, max_bids_per_month, max_rfqs_per_month, max_quotations_per_month,
   max_active_services, max_portfolio_images, commission_rate_pct,
-  is_featured_eligible, has_analytics_access, has_priority_badge
+  is_featured_eligible, has_analytics_access, has_priority_badge, is_active
 ) VALUES
-  ('host_free', 'host', 'free', 'Host Free', 'হোস্ট ফ্রি', 0.00, 0.00, 2, 3, NULL, NULL, NULL, NULL, 0, 0.00, false, false, false),
-  ('host_basic', 'host', 'basic', 'Host Basic', 'হোস্ট বেসিক', 499.00, 4990.00, 8, 10, NULL, NULL, NULL, NULL, 0, 0.00, false, false, true),
-  ('host_premium', 'host', 'premium', 'Host Premium', 'হোস্ট প্রিমিয়াম', 1499.00, 14990.00, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0.00, false, true, true),
+  ('host_free', 'host', 'free', 'Host Free', 'হোস্ট ফ্রি', 0.00, 0.00, false, 5, NULL, 10, NULL, NULL, NULL, NULL, 0, 0.00, false, false, false, true),
+  ('host_monthly', 'host', 'basic', 'Host Monthly', 'হোস্ট মাসিক', 100.00, 1000.00, true, NULL, NULL, 10, NULL, NULL, NULL, NULL, 0, 0.00, false, true, false, true),
+  ('host_basic', 'host', 'basic', 'Host Basic (Legacy)', 'হোস্ট বেসিক (পুরোনো)', 499.00, 4990.00, true, NULL, 8, 10, NULL, NULL, NULL, NULL, 0, 0.00, false, false, false, false),
+  ('host_premium', 'host', 'premium', 'Host Premium (Legacy)', 'হোস্ট প্রিমিয়াম (পুরোনো)', 1499.00, 14990.00, true, NULL, NULL, 10, NULL, NULL, NULL, NULL, 0, 0.00, false, false, false, false),
 
-  ('company_free', 'company', 'free', 'Company Free', 'কোম্পানি ফ্রি', 0.00, 0.00, NULL, NULL, 3, 10, NULL, NULL, 6, 5.00, false, false, false),
-  ('company_basic', 'company', 'basic', 'Company Basic', 'কোম্পানি বেসিক', 1499.00, 14990.00, NULL, NULL, 20, 60, NULL, NULL, 20, 3.00, false, true, true),
-  ('company_premium', 'company', 'premium', 'Company Premium', 'কোম্পানি প্রিমিয়াম', 3999.00, 39990.00, NULL, NULL, NULL, NULL, NULL, NULL, 50, 1.50, true, true, true),
+  ('company_free', 'company', 'free', 'Company Free', 'কোম্পানি ফ্রি', 0.00, 0.00, false, NULL, NULL, NULL, 0, 0, NULL, NULL, 6, 0.00, false, false, false, true),
+  ('company_pro', 'company', 'basic', 'Company Pro', 'কোম্পানি প্রো', 3000.00, 30000.00, true, NULL, NULL, NULL, 100, 200, NULL, NULL, 20, 0.00, false, true, false, true),
+  ('company_basic', 'company', 'basic', 'Company Basic (Legacy)', 'কোম্পানি বেসিক (পুরোনো)', 1499.00, 14990.00, true, NULL, NULL, NULL, 20, 60, NULL, NULL, 20, 0.00, false, false, false, false),
+  ('company_premium', 'company', 'premium', 'Company Premium (Legacy)', 'কোম্পানি প্রিমিয়াম (পুরোনো)', 3999.00, 39990.00, true, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 20, 0.00, false, false, false, false),
 
-  ('vendor_free', 'vendor', 'free', 'Vendor Free', 'ভেন্ডর ফ্রি', 0.00, 0.00, NULL, NULL, NULL, NULL, 5, 2, 4, 5.00, false, false, false),
-  ('vendor_basic', 'vendor', 'basic', 'Vendor Basic', 'ভেন্ডর বেসিক', 999.00, 9990.00, NULL, NULL, NULL, NULL, 30, 10, 6, 3.00, false, true, true),
-  ('vendor_premium', 'vendor', 'premium', 'Vendor Premium', 'ভেন্ডর প্রিমিয়াম', 2499.00, 24990.00, NULL, NULL, NULL, NULL, NULL, NULL, 10, 1.50, true, true, true)
+  ('vendor_free', 'vendor', 'free', 'Vendor Free', 'ভেন্ডর ফ্রি', 0.00, 0.00, false, NULL, NULL, NULL, NULL, NULL, 0, 3, 4, 0.00, false, false, false, true),
+  ('vendor_pro', 'vendor', 'basic', 'Vendor Pro', 'ভেন্ডর প্রো', 2500.00, 25000.00, true, NULL, NULL, NULL, NULL, NULL, 200, NULL, 10, 0.00, false, true, false, true),
+  ('vendor_basic', 'vendor', 'basic', 'Vendor Basic (Legacy)', 'ভেন্ডর বেসিক (পুরোনো)', 999.00, 9990.00, true, NULL, NULL, NULL, NULL, NULL, 30, NULL, 10, 0.00, false, false, false, false),
+  ('vendor_premium', 'vendor', 'premium', 'Vendor Premium (Legacy)', 'ভেন্ডর প্রিমিয়াম (পুরোনো)', 2499.00, 24990.00, true, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 10, 0.00, false, false, false, false)
 ON CONFLICT (code) DO NOTHING;
+
+INSERT INTO public.platform_settings (key, value_numeric) VALUES
+  ('commission_company_pct', 3.00),
+  ('commission_vendor_pct', 3.00)
+ON CONFLICT (key) DO NOTHING;
 
 INSERT INTO public.event_categories (slug, name_en, name_bn, icon_name, display_order) VALUES
   ('biye-reception', 'Biye & Reception', 'বিয়ে ও বৌভাত', 'heart', 1),

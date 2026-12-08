@@ -1,6 +1,10 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { UserRole } from '../../src/lib/supabase/database.types';
 import {
+  buildTestEmail,
+  createTestRunId,
+  createThrowawayVerifiedCompany,
+  deleteThrowawayTestUsers,
   listBookingsForCompanyWithAdmin,
   listBookingsForVendorWithAdmin,
   listConversationsForUserWithAdmin,
@@ -47,6 +51,13 @@ const LAYOUT_ROUTES: readonly LayoutRouteCheck[] = [
     path: '/companies',
     role: null,
     getPrimaryControl: (page) => page.getByRole('button', { name: 'Search' }),
+  },
+  {
+    name: 'Public /pricing',
+    path: '/pricing',
+    role: null,
+    getPrimaryControl: (page) =>
+      page.getByTestId('pricing-toggle-annual'),
   },
   {
     name: 'Public /vendors',
@@ -211,6 +222,20 @@ const LAYOUT_ROUTES: readonly LayoutRouteCheck[] = [
       }
       return page.getByRole('link', { name: 'KYC Queue' });
     },
+  },
+  {
+    name: 'Admin /admin/subscriptions',
+    path: '/admin/subscriptions',
+    role: 'admin',
+    getPrimaryControl: (page) =>
+      page.getByTestId('admin-commission-company-save-btn'),
+  },
+  {
+    name: 'Company /settings/subscription',
+    path: '/settings/subscription',
+    role: 'company',
+    getPrimaryControl: (page) =>
+      page.getByTestId('open-cancel-subscription-dialog-btn'),
   },
   {
     name: 'Admin /settings/profile',
@@ -726,6 +751,45 @@ test.describe('Responsive Layout & Mobile Touch Target Checks', () => {
         expect(allTabBox!.height).toBeGreaterThanOrEqual(43.8);
       }
     } finally {
+      await ctx.close();
+    }
+  });
+
+  test('S10 paywall card on /company/jobs fits mobile/desktop without overflow and meets 44px tap targets', async ({
+    browser,
+  }, testInfo) => {
+    const runId = createTestRunId(`s10lay-${testInfo.project.name}`);
+    const freeCo = await createThrowawayVerifiedCompany({
+      email: buildTestEmail('s10lay.co', runId),
+      fullName: `S10 Layout Co ${runId}`,
+      businessName: `S10 Layout Co ${runId}`,
+      planCode: 'company_free',
+    });
+
+    const ctx = await browser.newContext();
+    await attachThrowawaySessionCookies(ctx, freeCo.email);
+    const page = await ctx.newPage();
+
+    try {
+      await page.goto('/company/jobs');
+      const card = page.getByTestId('subscription-required-card');
+      await expect(card).toBeVisible();
+
+      const dim = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(dim.scrollWidth).toBeLessThanOrEqual(dim.clientWidth);
+
+      const manageLink = card.getByRole('link').first();
+      await manageLink.scrollIntoViewIfNeeded();
+      if (testInfo.project.name === 'mobile-chrome') {
+        const box = await manageLink.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.height).toBeGreaterThanOrEqual(43.8);
+      }
+    } finally {
+      await deleteThrowawayTestUsers({ userIds: [freeCo.userId] });
       await ctx.close();
     }
   });

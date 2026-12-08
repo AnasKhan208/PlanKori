@@ -15,12 +15,17 @@ import {
   isActiveBidStatus,
   isBidDerivedExpired,
 } from '@/lib/constants/state-transitions';
+import {
+  getActiveSubscriptionWithUsage,
+  getPublicPricingData,
+} from '@/features/subscriptions/queries';
 import type {
   BidStatus,
   Database,
   EventStatus,
   InvitationStatus,
   PlanTier,
+  SubscriptionStatus,
   VerificationStatus,
 } from '@/lib/supabase/database.types';
 import { createServerSupabase } from '@/lib/supabase/server';
@@ -58,6 +63,12 @@ export interface CompanyPlanSummary {
 export interface CompanyQuotaSummary {
   periodMonth: string;
   bidsSubmittedCount: number;
+  canTransact: boolean;
+  isPaid: boolean;
+  isInGrace: boolean;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  subscriptionStatus: SubscriptionStatus | null;
   activePlan: CompanyPlanSummary;
   allCompanyPlans: CompanyPlanSummary[];
 }
@@ -226,9 +237,9 @@ const FALLBACK_COMPANY_FREE_PLAN: CompanyPlanSummary = {
   nameBn: 'কোম্পানি ফ্রি',
   priceMonthlyBdt: 0,
   priceAnnualBdt: 0,
-  maxBidsPerMonth: 3,
-  maxRfqsPerMonth: 10,
-  commissionRatePct: 5,
+  maxBidsPerMonth: 0,
+  maxRfqsPerMonth: 0,
+  commissionRatePct: 3,
 };
 
 function escapePostgrestLikePattern(raw: string): string {
@@ -342,71 +353,59 @@ export async function getCompanyBiddingContext(
   };
 }
 
-export async function getCompanyMonthlyQuotaSummary(
-  userId: string
-): Promise<CompanyQuotaSummary> {
+export async function getCompanyPendingInvitationsCount(
+  companyId: string
+): Promise<number> {
   const supabase = await createServerSupabase();
-  const periodMonth = getCurrentMonthStartInDhaka();
+  const { count } = await supabase
+    .from('event_invitations')
+    .select('id', { count: 'exact', head: true })
+    .eq('company_id', companyId)
+    .in('status', ['pending', 'viewed']);
 
-  const [subRes, usageRes, plansRes] = await Promise.all([
-    supabase
-      .from('subscriptions')
-      .select(
-        'status, subscription_plans!subscriptions_plan_id_fkey ( code, tier, name_en, name_bn, price_monthly_bdt, price_annual_bdt, max_bids_per_month, max_rfqs_per_month, commission_rate_pct )'
-      )
-      .eq('subscriber_id', userId)
-      .in('status', ['trialing', 'active', 'past_due'])
-      .maybeSingle(),
-    supabase
-      .from('subscription_usage')
-      .select('bids_submitted_count')
-      .eq('subscriber_id', userId)
-      .eq('period_month', periodMonth)
-      .maybeSingle(),
-    supabase
-      .from('subscription_plans')
-      .select(
-        'code, tier, name_en, name_bn, price_monthly_bdt, price_annual_bdt, max_bids_per_month, max_rfqs_per_month, commission_rate_pct'
-      )
-      .eq('target_role', 'company')
-      .eq('is_active', true)
-      .order('price_monthly_bdt', { ascending: true }),
+  return count ?? 0;
+}
+
+export async function getCompanyMonthlyQuotaSummary(
+  _userId: string
+): Promise<CompanyQuotaSummary> {
+  void _userId;
+  const [summary, pricing] = await Promise.all([
+    getActiveSubscriptionWithUsage(),
+    getPublicPricingData(),
   ]);
 
-  const rawPlan = subRes.data?.subscription_plans;
-  const planObj = Array.isArray(rawPlan) ? rawPlan[0] : rawPlan;
-
-  const activePlan: CompanyPlanSummary = planObj
-    ? {
-        code: planObj.code,
-        tier: planObj.tier,
-        nameEn: planObj.name_en,
-        nameBn: planObj.name_bn,
-        priceMonthlyBdt: Number(planObj.price_monthly_bdt),
-        priceAnnualBdt: Number(planObj.price_annual_bdt),
-        maxBidsPerMonth: planObj.max_bids_per_month,
-        maxRfqsPerMonth: planObj.max_rfqs_per_month,
-        commissionRatePct: Number(planObj.commission_rate_pct),
-      }
-    : FALLBACK_COMPANY_FREE_PLAN;
-
-  const allCompanyPlans: CompanyPlanSummary[] = (plansRes.data ?? []).map(
-    (p) => ({
+  const commissionPct = pricing.commission.companyPct;
+  const allCompanyPlans: CompanyPlanSummary[] = pricing.plans
+    .filter((p) => p.targetRole === 'company')
+    .map((p) => ({
       code: p.code,
       tier: p.tier,
-      nameEn: p.name_en,
-      nameBn: p.name_bn,
-      priceMonthlyBdt: Number(p.price_monthly_bdt),
-      priceAnnualBdt: Number(p.price_annual_bdt),
-      maxBidsPerMonth: p.max_bids_per_month,
-      maxRfqsPerMonth: p.max_rfqs_per_month,
-      commissionRatePct: Number(p.commission_rate_pct),
-    })
-  );
+      nameEn: p.nameEn,
+      nameBn: p.nameBn,
+      priceMonthlyBdt: p.priceMonthlyBdt,
+      priceAnnualBdt: p.priceAnnualBdt,
+      maxBidsPerMonth: p.maxBidsPerMonth,
+      maxRfqsPerMonth: p.maxRfqsPerMonth,
+      commissionRatePct: commissionPct,
+    }));
+
+  const activePlan =
+    (summary
+      ? allCompanyPlans.find((p) => p.code === summary.effectivePlanCode)
+      : undefined) ??
+    allCompanyPlans.find((p) => p.code === 'company_free') ??
+    FALLBACK_COMPANY_FREE_PLAN;
 
   return {
-    periodMonth,
-    bidsSubmittedCount: usageRes.data?.bids_submitted_count ?? 0,
+    periodMonth: summary?.usage.periodMonth ?? getCurrentMonthStartInDhaka(),
+    bidsSubmittedCount: summary?.usage.bidsSubmittedCount ?? 0,
+    canTransact: summary?.canTransact ?? false,
+    isPaid: summary?.isPaid ?? false,
+    isInGrace: summary?.isInGrace ?? false,
+    currentPeriodEnd: summary?.currentPeriodEnd ?? null,
+    cancelAtPeriodEnd: summary?.cancelAtPeriodEnd ?? false,
+    subscriptionStatus: summary?.subscriptionStatus ?? null,
     activePlan,
     allCompanyPlans:
       allCompanyPlans.length > 0

@@ -152,6 +152,15 @@ function mapRfqRpcError<T>(
   errorMessage: string,
   tErr: Awaited<ReturnType<typeof getTranslations<'rfq.errors'>>>
 ): ActionResult<T> {
+  if (errorMessage.includes('SUBSCRIPTION_REQUIRED')) {
+    return actionError('SUBSCRIPTION_REQUIRED', tErr('subscriptionRequired'));
+  }
+  if (errorMessage.includes('VENDOR_NOT_ACCEPTING_RFQS')) {
+    return actionError(
+      'VENDOR_NOT_ACCEPTING_RFQS',
+      tErr('vendorNotAcceptingRfqs')
+    );
+  }
   if (errorMessage.includes('VERIFICATION_REQUIRED')) {
     return actionError('VERIFICATION_REQUIRED', tErr('verificationRequired'));
   }
@@ -703,7 +712,7 @@ export async function acceptQuotation(
         ? payload.booking_reference
         : '';
     const agreedAmount = Number(payload.agreed_amount ?? 0);
-    const commissionRatePct = Number(payload.commission_rate_pct ?? 5);
+    const commissionRatePct = Number(payload.commission_rate_pct ?? 3);
 
     revalidateS7Paths();
     return actionSuccess({

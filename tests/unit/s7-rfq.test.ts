@@ -80,7 +80,7 @@ describe('S7 RFQ & Quotation Math, State Rules, Dates & Schemas', () => {
       expect(result).toEqual(vec.expected);
     });
 
-    it('matches docs/05 Track 2 worked example: 2,00,000 BDT at vendor_free 5.00%', () => {
+    it('matches docs/05 Track 2 worked example: 2,00,000 BDT at platform rate 5.00%', () => {
       const result = calculateMilestoneSchedule({
         totalAmount: 200000,
         commissionRatePct: 5,

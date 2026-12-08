@@ -3,6 +3,10 @@ import {
   type ProviderVerificationSummary,
 } from '@/features/profiles/queries';
 import {
+  getActiveSubscriptionWithUsage,
+  getPublicPricingData,
+} from '@/features/subscriptions/queries';
+import {
   isVendorOverActiveServiceCap,
   parseVendorDirectorySearchParams,
   VENDOR_DIRECTORY_PAGE_SIZE,
@@ -14,6 +18,7 @@ import type {
   Database,
   PlanTier,
   PricingUnit,
+  SubscriptionStatus,
   VerificationStatus,
 } from '@/lib/supabase/database.types';
 import { createServerSupabase } from '@/lib/supabase/server';
@@ -87,6 +92,12 @@ export interface VendorWorkspaceContext {
   avgRating: number;
   reviewCount: number;
   completedBookingsCount: number;
+  canTransact: boolean;
+  isPaid: boolean;
+  isInGrace: boolean;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  subscriptionStatus: SubscriptionStatus | null;
   activePlan: VendorPlanSummary;
   allVendorPlans: VendorPlanSummary[];
 }
@@ -132,6 +143,7 @@ export interface PublicVendorSearchItem {
   reviewCount: number;
   completedBookingsCount: number;
   isFeatured: boolean;
+  acceptsRfqs: boolean;
   minBasePrice: number | null;
   activeServicesCount: number;
   tentativeOnDate: boolean;
@@ -166,32 +178,13 @@ export interface PublicVendorDetailData {
     reviewCount: number;
     completedBookingsCount: number;
     isFeatured: boolean;
+    acceptsRfqs: boolean;
     verifiedAt: string | null;
   };
   services: VendorServiceItem[];
   availability: PublicVendorAvailabilityItem[];
   previewWindowStart: string;
   previewWindowEnd: string;
-}
-
-function mapPlanRow(
-  row: Database['public']['Tables']['subscription_plans']['Row']
-): VendorPlanSummary {
-  return {
-    id: row.id,
-    code: row.code,
-    tier: row.tier,
-    nameEn: row.name_en,
-    nameBn: row.name_bn,
-    priceMonthlyBdt: Number(row.price_monthly_bdt),
-    priceAnnualBdt: Number(row.price_annual_bdt),
-    maxActiveServices: row.max_active_services,
-    maxQuotationsPerMonth: row.max_quotations_per_month,
-    maxPortfolioImages: row.max_portfolio_images,
-    commissionRatePct: Number(row.commission_rate_pct),
-    isFeaturedEligible: row.is_featured_eligible,
-    hasPriorityBadge: row.has_priority_badge,
-  };
 }
 
 const FALLBACK_VENDOR_FREE_PLAN: VendorPlanSummary = {
@@ -202,10 +195,10 @@ const FALLBACK_VENDOR_FREE_PLAN: VendorPlanSummary = {
   nameBn: 'ভেন্ডর ফ্রি',
   priceMonthlyBdt: 0,
   priceAnnualBdt: 0,
-  maxActiveServices: 2,
-  maxQuotationsPerMonth: 5,
+  maxActiveServices: 3,
+  maxQuotationsPerMonth: 0,
   maxPortfolioImages: 4,
-  commissionRatePct: 5,
+  commissionRatePct: 3,
   isFeaturedEligible: false,
   hasPriorityBadge: false,
 };
@@ -224,15 +217,25 @@ export async function getActiveVendorCategories(): Promise<
 }
 
 export async function getVendorPlans(): Promise<VendorPlanSummary[]> {
-  const supabase = await createServerSupabase();
-  const { data } = await supabase
-    .from('subscription_plans')
-    .select('*')
-    .eq('target_role', 'vendor')
-    .eq('is_active', true)
-    .order('price_monthly_bdt', { ascending: true });
-
-  return (data ?? []).map(mapPlanRow);
+  const pricing = await getPublicPricingData();
+  const commissionPct = pricing.commission.vendorPct;
+  return pricing.plans
+    .filter((p) => p.targetRole === 'vendor')
+    .map((p) => ({
+      id: p.code,
+      code: p.code,
+      tier: p.tier,
+      nameEn: p.nameEn,
+      nameBn: p.nameBn,
+      priceMonthlyBdt: p.priceMonthlyBdt,
+      priceAnnualBdt: p.priceAnnualBdt,
+      maxActiveServices: p.maxActiveServices,
+      maxQuotationsPerMonth: p.maxQuotationsPerMonth,
+      maxPortfolioImages: p.maxPortfolioImages,
+      commissionRatePct: commissionPct,
+      isFeaturedEligible: false,
+      hasPriorityBadge: false,
+    }));
 }
 
 export async function getVendorWorkspaceContext(
@@ -240,7 +243,7 @@ export async function getVendorWorkspaceContext(
 ): Promise<VendorWorkspaceContext | null> {
   const supabase = await createServerSupabase();
 
-  const [vendorRes, subRes, allPlans] = await Promise.all([
+  const [vendorRes, summary, allPlans] = await Promise.all([
     supabase
       .from('vendors')
       .select(
@@ -249,12 +252,7 @@ export async function getVendorWorkspaceContext(
       .eq('owner_id', userId)
       .is('deleted_at', null)
       .maybeSingle(),
-    supabase
-      .from('subscriptions')
-      .select('plan_id')
-      .eq('subscriber_id', userId)
-      .in('status', ['trialing', 'active', 'past_due'])
-      .maybeSingle(),
+    getActiveSubscriptionWithUsage(),
     getVendorPlans(),
   ]);
 
@@ -263,8 +261,8 @@ export async function getVendorWorkspaceContext(
   }
 
   const matchedPlan =
-    (subRes.data
-      ? allPlans.find((p) => p.id === subRes.data?.plan_id)
+    (summary
+      ? allPlans.find((p) => p.code === summary.effectivePlanCode)
       : undefined) ??
     allPlans.find((p) => p.code === 'vendor_free') ??
     FALLBACK_VENDOR_FREE_PLAN;
@@ -277,8 +275,14 @@ export async function getVendorWorkspaceContext(
     avgRating: Number(vendorRes.data.avg_rating),
     reviewCount: vendorRes.data.review_count,
     completedBookingsCount: vendorRes.data.completed_bookings_count,
+    canTransact: summary?.canTransact ?? false,
+    isPaid: summary?.isPaid ?? false,
+    isInGrace: summary?.isInGrace ?? false,
+    currentPeriodEnd: summary?.currentPeriodEnd ?? null,
+    cancelAtPeriodEnd: summary?.cancelAtPeriodEnd ?? false,
+    subscriptionStatus: summary?.subscriptionStatus ?? null,
     activePlan: matchedPlan,
-    allVendorPlans: allPlans,
+    allVendorPlans: allPlans.length > 0 ? allPlans : [FALLBACK_VENDOR_FREE_PLAN],
   };
 }
 
@@ -523,6 +527,7 @@ export async function searchPublicVendors(
       reviewCount: row.review_count,
       completedBookingsCount: row.completed_bookings_count,
       isFeatured: row.is_featured,
+      acceptsRfqs: row.accepts_rfqs,
       minBasePrice:
         row.min_base_price === null ? null : Number(row.min_base_price),
       activeServicesCount: row.active_services_count,
@@ -557,7 +562,7 @@ export async function getPublicVendorBySlug(
   const { data: vendorRow } = await supabase
     .from('public_vendors')
     .select(
-      'id, business_name, slug, primary_category_id, tagline, description, logo_url, cover_url, division, district, service_areas, avg_rating, review_count, completed_bookings_count, is_featured, verified_at'
+      'id, business_name, slug, primary_category_id, tagline, description, logo_url, cover_url, division, district, service_areas, avg_rating, review_count, completed_bookings_count, is_featured, accepts_rfqs, verified_at'
     )
     .eq('slug', cleanSlug)
     .maybeSingle();
@@ -642,6 +647,7 @@ export async function getPublicVendorBySlug(
       reviewCount: vendorRow.review_count,
       completedBookingsCount: vendorRow.completed_bookings_count,
       isFeatured: vendorRow.is_featured,
+      acceptsRfqs: vendorRow.accepts_rfqs,
       verifiedAt: vendorRow.verified_at,
     },
     services,

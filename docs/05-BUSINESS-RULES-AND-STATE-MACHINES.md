@@ -249,17 +249,14 @@ stateDiagram-v2
 
 ## 2. Core Business Rules
 
-### 2.1 Monthly Quota & Reset Rules
-- Quotas are tracked per calendar month using `period_month = date_trunc('month', now() AT TIME ZONE 'Asia/Dhaka')::date` inside `subscription_usage`.
-- Monthly counters reset automatically at **00:00:00 `Asia/Dhaka` (UTC+6)** on the 1st of every month (naturally handled because `period_month` keys a fresh row for the new month).
-- Unused monthly quotas **do not roll over** to the next month.
-- **What counts toward monthly quota:**
-  - Host: Transitioning an event from `draft` → `published` (`events_posted_count`). Drafts are capped at 20 concurrent `draft` rows per host (`enforce_events_rules()` trigger); cancelling a `published` event does **not** refund the monthly event quota slot (`ADR-037`).
-  - Published Event Edits (`FR-EVT-006`): While `published`, only `title`, `description`, `venue_name`, `address_line`, and `start_time` may change (`S3`: unconditionally locked on other fields; `S4`: locked on ALL content columns once at least one active `submitted` or `shortlisted` bid exists).
-  - Company Bids: Creating a bid (`bids_submitted_count`). Editing or withdrawing does not refund or double-count.
-  - Company RFQs: Transitioning an RFQ to `sent` (`rfqs_sent_count`). Draft RFQs do not consume quota.
-  - Vendor Quotations: Creating the initial quotation for an RFQ (`quotations_submitted_count`). Revising an existing quotation during negotiation (`rev 2..5`) does **not** consume extra quotation quota.
-  - Vendor Active Services: Hard cap on concurrent `vendor_services` where `is_active = true AND deleted_at IS NULL` (`max_active_services`).
+### 2.1 Allowance, Quota & Fair-Use Reset Rules (Updated in S10)
+- **Host Lifetime Publishing Allowance (`events.published_at`):** Transitioning a host's event from `draft` → `published` stamps `published_at = now()` inside `publish_event()` (under a `FOR UPDATE` lock on the host's `profiles` row). `host_free` allows **5 total published events over a lifetime** (`SUBSCRIPTION_REQUIRED` on the 6th unless subscribed to `host_monthly`); drafts do not consume this allowance, and cancelling a published event never refunds a published slot.
+- **Monthly Fair-Use Counters (`Asia/Dhaka`):** Stored per calendar month (`period_month`) inside `subscription_usage` and reset automatically on the 1st at `00:00:00 Asia/Dhaka`. Unused fair-use slots do not roll over:
+  - Published Event Edits (`FR-EVT-006`): While `published`, only `title`, `description`, `venue_name`, `address_line`, and `start_time` may change (and locked on ALL content columns once at least one active `submitted` or `shortlisted` bid exists).
+  - Company Bids: Creating a bid (`bids_submitted_count`; requires `company_pro` `can_transact = true`, fair-use cap `100/month`). Editing or withdrawing existing bids always works without extra quota.
+  - Company RFQs: Transitioning an RFQ to `sent` (`rfqs_sent_count`; `200/month` fair-use cap for `company_pro` OR lapsed companies operating on already-awarded events).
+  - Vendor Quotations: Initial quotation on a sent RFQ (`quotations_submitted_count`; requires `vendor_pro` `can_transact = true`, fair-use cap `200/month`). Revising (`rev 2..5`), withdrawing, or declining does not consume quota and works on `vendor_free`.
+  - Vendor Active Services: Hard cap on concurrent `vendor_services` where `is_active = true AND deleted_at IS NULL` (`3` on `vendor_free`, Unlimited on `vendor_pro`).
 
 ### 2.2 Visibility & Anti-Circumvention Rules
 - **Invite-Only Events:** Visible exclusively to the `host`, `admin`, and companies listed in `event_invitations`.
@@ -278,21 +275,22 @@ PlanKori operates **two independent escrow tracks** (`escrow_track`):
 - **Milestone 2 (`milestone`):** `40%` of `agreed_amount`, due `7 days` before `event_date` / `service_date` (or on `event_date - 1 day` if booked within 7 days).
 - **Milestone 3 (`final`):** `30%` of `agreed_amount`, due upon event/service delivery completion.
 
-**Commission Snapshot & BDT Arithmetic (Exact Rounding):**
-- At the moment `escrow_milestones` rows are generated, the payee's (`companies` for Track 1, `vendors` for Track 2) active subscription `commission_rate_pct` is snapshotted onto each milestone:
-  - `Free` tier = `5.00%` | `Basic` tier = `3.00%` | `Premium` tier = `1.50%`
+**Commission Snapshot & BDT Arithmetic (Updated in S10 — `platform_settings`):**
+- At the moment `escrow_milestones` rows are generated (`award_event_to_bid` or `accept_quotation`), `get_commission_rate(p_party)` reads the live rate from `public.platform_settings` (`commission_company_pct` for `'company'`, `commission_vendor_pct` for `'vendor'`; default `3.00%`, admin-configurable in `[3.00%, 5.00%]`) and snapshots it onto each milestone (and `bookings.commission_rate_pct`):
   - **Host pays `0.00%` platform fee on escrow** (commission is deducted from the provider's gross milestone payout).
+  - Existing awarded events and bookings always retain their original snapshotted commission rate when platform settings change later.
 - Formula (all values rounded to 2 decimal places in `NUMERIC(12,2)`):
   $$\text{commission\_amount} = \text{ROUND}\left(\text{gross\_amount} \times \frac{\text{commission\_rate\_pct}}{100}, 2\right)$$
   $$\text{net\_payout\_amount} = \text{gross\_amount} - \text{commission\_amount}$$
 
-**Worked BDT Example:**
-- Host awards Company (on `company_basic`, `3.00%` fee) a `৳ 5,00,000` wedding contract:
+**Worked BDT Example (Default `3.00%` Rate):**
+- Host awards Company (`3.00%` platform setting) a `৳ 5,00,000` wedding contract:
   - Advance (30%): `gross_amount = ৳ 1,50,000.00`, `commission_amount = ৳ 4,500.00`, `net_payout_amount = ৳ 1,45,500.00`.
   - Pre-Event Milestone (40%): `gross = ৳ 2,00,000.00`, `commission = ৳ 6,000.00`, `net = ৳ 1,94,000.00`.
   - Final Milestone (30%): `gross = ৳ 1,50,000.00`, `commission = ৳ 4,500.00`, `net = ৳ 1,45,500.00`.
-- That Company then books a Catering Vendor (on `vendor_free`, `5.00%` fee) for `৳ 2,00,000`:
-  - Advance (30%): `gross = ৳ 60,000.00`, `commission = ৳ 3,000.00`, `net = ৳ 57,000.00`.
+- That Company then books a Catering Vendor (e.g., at `3.00%` default or `5.00%` max admin setting) for `৳ 2,00,000`:
+  - At `3.00%` Advance (30%): `gross = ৳ 60,000.00`, `commission = ৳ 1,800.00`, `net = ৳ 58,200.00`.
+  - At `5.00%` Advance (30%): `gross = ৳ 60,000.00`, `commission = ৳ 3,000.00`, `net = ৳ 57,000.00`.
 
 ### 2.4 Cancellation & Refund Policy
 

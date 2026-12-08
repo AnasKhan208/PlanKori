@@ -1,4 +1,9 @@
 import 'server-only';
+import { cache } from 'react';
+import {
+  getActiveSubscriptionWithUsage,
+  getPublicPricingData,
+} from '@/features/subscriptions/queries';
 import type {
   Database,
   EscrowTrack,
@@ -7,6 +12,7 @@ import type {
   MilestoneStatus,
   MilestoneType,
   PlanTier,
+  SubscriptionStatus,
 } from '@/lib/supabase/database.types';
 import { createServerSupabase } from '@/lib/supabase/server';
 import {
@@ -45,6 +51,7 @@ export interface HostPlanSummary {
   nameBn: string;
   priceMonthlyBdt: number;
   priceAnnualBdt: number;
+  maxEventsLifetime: number | null;
   maxEventsPerMonth: number | null;
   maxInvitesPerEvent: number | null;
 }
@@ -126,6 +133,13 @@ export interface AwardedCompanySummary {
 export interface HostQuotaSummary {
   periodMonth: string;
   eventsPostedCount: number;
+  lifetimeEventsPublished: number;
+  maxEventsLifetime: number | null;
+  isPaid: boolean;
+  isInGrace: boolean;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  subscriptionStatus: SubscriptionStatus | null;
   activePlan: HostPlanSummary;
   allHostPlans: HostPlanSummary[];
   canUseInviteOnly: boolean;
@@ -238,8 +252,9 @@ const FALLBACK_HOST_FREE_PLAN: HostPlanSummary = {
   nameBn: 'হোস্ট ফ্রি',
   priceMonthlyBdt: 0,
   priceAnnualBdt: 0,
-  maxEventsPerMonth: 2,
-  maxInvitesPerEvent: 3,
+  maxEventsLifetime: 5,
+  maxEventsPerMonth: null,
+  maxInvitesPerEvent: 10,
 };
 
 function mapCategoryRelation(
@@ -319,71 +334,49 @@ export async function getActiveEventCategories(): Promise<EventCategoryRow[]> {
 }
 
 export async function getHostMonthlyQuotaSummary(
-  userId: string
+  _userId: string
 ): Promise<HostQuotaSummary> {
-  const supabase = await createServerSupabase();
-  const periodMonth = getCurrentMonthStartInDhaka();
-
-  const [subRes, usageRes, plansRes] = await Promise.all([
-    supabase
-      .from('subscriptions')
-      .select(
-        'status, subscription_plans!subscriptions_plan_id_fkey ( code, tier, name_en, name_bn, price_monthly_bdt, price_annual_bdt, max_events_per_month, max_invites_per_event )'
-      )
-      .eq('subscriber_id', userId)
-      .in('status', ['trialing', 'active', 'past_due'])
-      .maybeSingle(),
-    supabase
-      .from('subscription_usage')
-      .select('events_posted_count')
-      .eq('subscriber_id', userId)
-      .eq('period_month', periodMonth)
-      .maybeSingle(),
-    supabase
-      .from('subscription_plans')
-      .select(
-        'code, tier, name_en, name_bn, price_monthly_bdt, price_annual_bdt, max_events_per_month, max_invites_per_event'
-      )
-      .eq('target_role', 'host')
-      .eq('is_active', true)
-      .order('price_monthly_bdt', { ascending: true }),
+  void _userId;
+  const [summary, pricing] = await Promise.all([
+    getActiveSubscriptionWithUsage(),
+    getPublicPricingData(),
   ]);
 
-  const rawPlan = subRes.data?.subscription_plans;
-  const planObj = Array.isArray(rawPlan) ? rawPlan[0] : rawPlan;
+  const allHostPlans: HostPlanSummary[] = pricing.plans
+    .filter((p) => p.targetRole === 'host')
+    .map((p) => ({
+      code: p.code,
+      tier: p.tier,
+      nameEn: p.nameEn,
+      nameBn: p.nameBn,
+      priceMonthlyBdt: p.priceMonthlyBdt,
+      priceAnnualBdt: p.priceAnnualBdt,
+      maxEventsLifetime: p.maxEventsLifetime,
+      maxEventsPerMonth: null,
+      maxInvitesPerEvent: p.maxInvitesPerEvent,
+    }));
 
-  const activePlan: HostPlanSummary = planObj
-    ? {
-        code: planObj.code,
-        tier: planObj.tier,
-        nameEn: planObj.name_en,
-        nameBn: planObj.name_bn,
-        priceMonthlyBdt: Number(planObj.price_monthly_bdt),
-        priceAnnualBdt: Number(planObj.price_annual_bdt),
-        maxEventsPerMonth: planObj.max_events_per_month,
-        maxInvitesPerEvent: planObj.max_invites_per_event,
-      }
-    : FALLBACK_HOST_FREE_PLAN;
-
-  const allHostPlans: HostPlanSummary[] = (plansRes.data ?? []).map((p) => ({
-    code: p.code,
-    tier: p.tier,
-    nameEn: p.name_en,
-    nameBn: p.name_bn,
-    priceMonthlyBdt: Number(p.price_monthly_bdt),
-    priceAnnualBdt: Number(p.price_annual_bdt),
-    maxEventsPerMonth: p.max_events_per_month,
-    maxInvitesPerEvent: p.max_invites_per_event,
-  }));
+  const matchedPlan =
+    (summary
+      ? allHostPlans.find((p) => p.code === summary.effectivePlanCode)
+      : undefined) ??
+    allHostPlans.find((p) => p.code === 'host_free') ??
+    FALLBACK_HOST_FREE_PLAN;
 
   return {
-    periodMonth,
-    eventsPostedCount: usageRes.data?.events_posted_count ?? 0,
-    activePlan,
+    periodMonth: summary?.usage.periodMonth ?? getCurrentMonthStartInDhaka(),
+    eventsPostedCount: summary?.usage.eventsPostedCount ?? 0,
+    lifetimeEventsPublished: summary?.usage.lifetimeEventsPublished ?? 0,
+    maxEventsLifetime: summary?.limits.maxEventsLifetime ?? matchedPlan.maxEventsLifetime,
+    isPaid: summary?.isPaid ?? false,
+    isInGrace: summary?.isInGrace ?? false,
+    currentPeriodEnd: summary?.currentPeriodEnd ?? null,
+    cancelAtPeriodEnd: summary?.cancelAtPeriodEnd ?? false,
+    subscriptionStatus: summary?.subscriptionStatus ?? null,
+    activePlan: matchedPlan,
     allHostPlans:
       allHostPlans.length > 0 ? allHostPlans : [FALLBACK_HOST_FREE_PLAN],
-    canUseInviteOnly:
-      activePlan.tier === 'basic' || activePlan.tier === 'premium',
+    canUseInviteOnly: true,
   };
 }
 
@@ -681,148 +674,147 @@ export async function searchInvitableCompanies(params: {
  * Fetches an event owned by `userId` along with its attachments and 60s
  * server-generated signed URLs. Never logs signed URLs or storage paths.
  */
-export async function getHostEventDetail(
-  userId: string,
-  eventId: string
-): Promise<HostEventDetail | null> {
-  if (!UUID_REGEX.test(eventId)) {
-    return null;
-  }
-
-  const supabase = await createServerSupabase();
-
-  const [eventRes, attachmentsRes, bidsRes, invitations, milestonesRes, profileRes] =
-    await Promise.all([
-      supabase
-        .from('events')
-        .select('*, event_categories ( id, slug, name_en, name_bn )')
-        .eq('id', eventId)
-        .eq('host_id', userId)
-        .is('deleted_at', null)
-        .maybeSingle(),
-      supabase
-        .from('event_attachments')
-        .select('*')
-        .eq('event_id', eventId)
-        .order('created_at', { ascending: true }),
-      supabase
-        .from('bids')
-        .select('id, status')
-        .eq('event_id', eventId),
-      getEventInvitations(eventId),
-      supabase
-        .from('escrow_milestones')
-        .select(
-          'id, track, event_id, bid_id, booking_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status'
-        )
-        .eq('event_id', eventId)
-        .eq('track', 'host_to_company')
-        .order('sequence_order', { ascending: true }),
-      supabase
-        .from('profiles')
-        .select('phone')
-        .eq('id', userId)
-        .maybeSingle(),
-    ]);
-
-  if (!eventRes.data) {
-    return null;
-  }
-
-  const bidRows = bidsRes.data ?? [];
-  const bidSummary = {
-    total: bidRows.length,
-    active: bidRows.filter((b) => isActiveBidStatus(b.status)).length,
-  };
-
-  const base = mapEventRowToListItem(eventRes.data, bidSummary);
-  const rawAttachments = attachmentsRes.data ?? [];
-
-  let awardedCompany: AwardedCompanySummary | null = null;
-  if (eventRes.data.awarded_company_id) {
-    const { data: compRow } = await supabase
-      .from('public_companies')
-      .select(
-        'id, company_name, slug, logo_url, division, district, avg_rating, review_count, completed_events_count'
-      )
-      .eq('id', eventRes.data.awarded_company_id)
-      .maybeSingle();
-
-    if (compRow) {
-      awardedCompany = {
-        id: compRow.id,
-        companyName: compRow.company_name,
-        slug: compRow.slug,
-        logoUrl: compRow.logo_url,
-        division: compRow.division,
-        district: compRow.district,
-        avgRating: Number(compRow.avg_rating ?? 0),
-        reviewCount: compRow.review_count ?? 0,
-        completedEventsCount: compRow.completed_events_count ?? 0,
-      };
+export const getHostEventDetail = cache(
+  async (userId: string, eventId: string): Promise<HostEventDetail | null> => {
+    if (!UUID_REGEX.test(eventId)) {
+      return null;
     }
+
+    const supabase = await createServerSupabase();
+
+    const [eventRes, attachmentsRes, bidsRes, invitations, milestonesRes, profileRes] =
+      await Promise.all([
+        supabase
+          .from('events')
+          .select('*, event_categories ( id, slug, name_en, name_bn )')
+          .eq('id', eventId)
+          .eq('host_id', userId)
+          .is('deleted_at', null)
+          .maybeSingle(),
+        supabase
+          .from('event_attachments')
+          .select('*')
+          .eq('event_id', eventId)
+          .order('created_at', { ascending: true }),
+        supabase
+          .from('bids')
+          .select('id, status')
+          .eq('event_id', eventId),
+        getEventInvitations(eventId),
+        supabase
+          .from('escrow_milestones')
+          .select(
+            'id, track, event_id, bid_id, booking_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status'
+          )
+          .eq('event_id', eventId)
+          .eq('track', 'host_to_company')
+          .order('sequence_order', { ascending: true }),
+        supabase
+          .from('profiles')
+          .select('phone')
+          .eq('id', userId)
+          .maybeSingle(),
+      ]);
+
+    if (!eventRes.data) {
+      return null;
+    }
+
+    const bidRows = bidsRes.data ?? [];
+    const bidSummary = {
+      total: bidRows.length,
+      active: bidRows.filter((b) => isActiveBidStatus(b.status)).length,
+    };
+
+    const base = mapEventRowToListItem(eventRes.data, bidSummary);
+    const rawAttachments = attachmentsRes.data ?? [];
+
+    let awardedCompany: AwardedCompanySummary | null = null;
+    if (eventRes.data.awarded_company_id) {
+      const { data: compRow } = await supabase
+        .from('public_companies')
+        .select(
+          'id, company_name, slug, logo_url, division, district, avg_rating, review_count, completed_events_count'
+        )
+        .eq('id', eventRes.data.awarded_company_id)
+        .maybeSingle();
+
+      if (compRow) {
+        awardedCompany = {
+          id: compRow.id,
+          companyName: compRow.company_name,
+          slug: compRow.slug,
+          logoUrl: compRow.logo_url,
+          division: compRow.division,
+          district: compRow.district,
+          avgRating: Number(compRow.avg_rating ?? 0),
+          reviewCount: compRow.review_count ?? 0,
+          completedEventsCount: compRow.completed_events_count ?? 0,
+        };
+      }
+    }
+
+    const attachments: EventAttachmentWithSignedUrl[] = await Promise.all(
+      rawAttachments.map(async (att) => {
+        const { data: signed } = await supabase.storage
+          .from('event-attachments')
+          .createSignedUrl(att.file_path, 60);
+
+        return {
+          id: att.id,
+          eventId: att.event_id,
+          filePath: att.file_path,
+          fileName: att.file_name,
+          mimeType: att.mime_type,
+          fileSizeBytes: att.file_size_bytes,
+          createdAt: att.created_at,
+          signedUrl: signed?.signedUrl ?? null,
+        };
+      })
+    );
+
+    const milestones: EscrowMilestoneItem[] = (milestonesRes.data ?? []).map(
+      (m) => ({
+        id: m.id,
+        track: m.track,
+        eventId: m.event_id,
+        bidId: m.bid_id,
+        bookingId: m.booking_id,
+        milestoneType: m.milestone_type,
+        title: m.title,
+        sequenceOrder: m.sequence_order,
+        percentage: Number(m.percentage),
+        grossAmount: Number(m.gross_amount),
+        commissionRatePct: Number(m.commission_rate_pct),
+        commissionAmount: Number(m.commission_amount),
+        netPayoutAmount: Number(m.net_payout_amount),
+        dueDate: m.due_date,
+        status: m.status,
+      })
+    );
+
+    return {
+      ...base,
+      description: eventRes.data.description,
+      addressLine: eventRes.data.address_line,
+      cancellationReason: eventRes.data.cancellation_reason,
+      cancelledAt: eventRes.data.cancelled_at,
+      winningBidId: eventRes.data.winning_bid_id,
+      awardedCompanyId: eventRes.data.awarded_company_id,
+      agreedTotalAmount:
+        eventRes.data.agreed_total_amount !== null
+          ? Number(eventRes.data.agreed_total_amount)
+          : null,
+      readyForCompletionAt: eventRes.data.ready_for_completion_at,
+      completedAt: eventRes.data.completed_at,
+      awardedCompany,
+      invitations,
+      milestones,
+      hostHasPhone: Boolean(profileRes.data?.phone?.trim()),
+      attachments,
+    };
   }
-
-  const attachments: EventAttachmentWithSignedUrl[] = await Promise.all(
-    rawAttachments.map(async (att) => {
-      const { data: signed } = await supabase.storage
-        .from('event-attachments')
-        .createSignedUrl(att.file_path, 60);
-
-      return {
-        id: att.id,
-        eventId: att.event_id,
-        filePath: att.file_path,
-        fileName: att.file_name,
-        mimeType: att.mime_type,
-        fileSizeBytes: att.file_size_bytes,
-        createdAt: att.created_at,
-        signedUrl: signed?.signedUrl ?? null,
-      };
-    })
-  );
-
-  const milestones: EscrowMilestoneItem[] = (milestonesRes.data ?? []).map(
-    (m) => ({
-      id: m.id,
-      track: m.track,
-      eventId: m.event_id,
-      bidId: m.bid_id,
-      bookingId: m.booking_id,
-      milestoneType: m.milestone_type,
-      title: m.title,
-      sequenceOrder: m.sequence_order,
-      percentage: Number(m.percentage),
-      grossAmount: Number(m.gross_amount),
-      commissionRatePct: Number(m.commission_rate_pct),
-      commissionAmount: Number(m.commission_amount),
-      netPayoutAmount: Number(m.net_payout_amount),
-      dueDate: m.due_date,
-      status: m.status,
-    })
-  );
-
-  return {
-    ...base,
-    description: eventRes.data.description,
-    addressLine: eventRes.data.address_line,
-    cancellationReason: eventRes.data.cancellation_reason,
-    cancelledAt: eventRes.data.cancelled_at,
-    winningBidId: eventRes.data.winning_bid_id,
-    awardedCompanyId: eventRes.data.awarded_company_id,
-    agreedTotalAmount:
-      eventRes.data.agreed_total_amount !== null
-        ? Number(eventRes.data.agreed_total_amount)
-        : null,
-    readyForCompletionAt: eventRes.data.ready_for_completion_at,
-    completedAt: eventRes.data.completed_at,
-    awardedCompany,
-    invitations,
-    milestones,
-    hostHasPhone: Boolean(profileRes.data?.phone?.trim()),
-    attachments,
-  };
-}
+);
 
 export async function getHostDashboardData(
   userId: string

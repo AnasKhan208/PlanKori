@@ -27,7 +27,7 @@ test.describe('S3 Host Events Creation, Attachments, Publishing & Dashboard', ()
     await deleteThrowawayTestUsers({ userIds: createdUserIds });
   });
 
-  test('throwaway host completes 5-step event wizard, attachments (image + PDF + 6th rejected), invalid dates rejected, publishes, hits 3rd-publish upgrade dialog, edits published, closes & cancels', async ({
+  test('throwaway host completes 5-step event wizard, attachments (image + PDF + 6th rejected), invalid dates rejected, publishes, hits 6th-publish subscription dialog, edits published, closes & cancels', async ({
     browser,
   }, testInfo) => {
     test.setTimeout(90_000);
@@ -44,7 +44,22 @@ test.describe('S3 Host Events Creation, Attachments, Publishing & Dashboard', ()
     const validEventDate = addDaysToDhakaDate(todayDhaka, 60);
     const validDeadlineDate = addDaysToDhakaDate(todayDhaka, 30);
 
-    // Seed two extra drafts for the same user so we can test 2nd publish + 3rd publish quota gate cleanly
+    // Seed 3 historical published events (so wizard publish = 4/5, secondDraft = 5/5, thirdDraft = 6th triggers paywall)
+    await Promise.all(
+      [1, 2, 3].map((idx) =>
+        seedEventForTestUserWithAdmin({
+          hostId: hostUser.userId,
+          title: `Prior Published Event #${idx} ${runId}`,
+          eventDate: addDaysToDhakaDate(todayDhaka, 60 + idx),
+          biddingDeadline: dhakaLocalDateTimeToIso(
+            addDaysToDhakaDate(todayDhaka, 30 + idx),
+            '18:00'
+          )!,
+          status: 'published',
+        })
+      )
+    );
+
     const secondDraft = await seedEventForTestUserWithAdmin({
       hostId: hostUser.userId,
       title: `Second Draft Event ${runId}`,
@@ -179,23 +194,22 @@ test.describe('S3 Host Events Creation, Attachments, Publishing & Dashboard', ()
       await page.goto('/host/events');
       await expect(page.getByText(eventTitle)).toBeVisible();
 
-      // Verify on /host/dashboard with quota 1 / 2
+      // Verify on /host/dashboard with 4 / 5 free lifetime events meter
       await page.goto('/host/dashboard');
-      const quotaMeter = page.getByTestId('quota-usage-meter');
-      await expect(quotaMeter).toContainText('1 / 2 events published this month');
+      const quotaMeter = page.getByTestId('free-events-meter');
+      await expect(quotaMeter).toContainText('4 / 5 free lifetime events published');
 
-      // Publish 2nd draft -> quota becomes 2 / 2
+      // Publish 5th draft -> succeeds (5 / 5)
       await page.goto(`/host/events/${secondDraft.id}`);
       await page.getByRole('button', { name: 'Publish Event' }).click();
       await expect(page.getByText('Published', { exact: true })).toBeVisible();
 
-      // Try publishing 3rd draft -> Upgrade Dialog appears!
+      // Try publishing 6th draft -> SubscriptionRequiredDialog appears!
       await page.goto(`/host/events/${thirdDraft.id}`);
       await page.getByRole('button', { name: 'Publish Event' }).click();
-      const upgradeDialog = page.getByTestId('host-upgrade-dialog');
+      const upgradeDialog = page.getByTestId('subscription-required-dialog');
       await expect(upgradeDialog).toBeVisible();
-      await expect(upgradeDialog).toContainText('Host Basic');
-      await expect(upgradeDialog).toContainText('Host Premium');
+      await expect(upgradeDialog).toContainText('Host Monthly');
       // Close dialog
       await upgradeDialog.getByRole('button', { name: 'Close' }).first().click();
 
@@ -263,7 +277,7 @@ test.describe('S3 Host Events Creation, Attachments, Publishing & Dashboard', ()
     const page = await context.newPage();
 
     try {
-      await page.goto('/host/events');
+      await page.goto('/host/events?status=published');
       await expect(
         page.getByText('Biye & Reception — Dhanmondi / Sena Malancha, Dhaka')
       ).toBeVisible();

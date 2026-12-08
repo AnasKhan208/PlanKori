@@ -14,6 +14,7 @@ import {
   getFirstActiveEventCategoryIdWithAdmin,
   publishEventForTestHostWithAdmin,
   readInvitationsForEventWithAdmin,
+  seedEventInvitationWithAdmin,
   type ThrowawayTestUser,
   type ThrowawayVerifiedCompany,
 } from './fixtures/test-users';
@@ -26,7 +27,7 @@ test.describe('S5 Direct Invitations, Quota Enforcement, View/Decline & Invite-O
     await deleteThrowawayTestUsers({ userIds: createdUserIds });
   });
 
-  test('host_free invites 3 verified companies (with contact redaction) and hits INVITE_LIMIT_REACHED upgrade modal on the 4th', async ({
+  test('host_free invites 10 verified companies (with contact redaction) and hits INVITE_LIMIT_REACHED modal on the 11th', async ({
     browser,
   }, testInfo) => {
     test.setTimeout(120_000);
@@ -45,6 +46,15 @@ test.describe('S5 Direct Invitations, Quota Enforcement, View/Decline & Invite-O
       planCode: 'host_free',
     });
     createdUserIds.push(hostFree.userId);
+
+    const preInvited = await createThrowawayVerifiedCompanies(
+      [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+        email: buildTestEmail(`inv.precomp${n}`, runId),
+        fullName: `Pre Comp Rep ${n}`,
+        businessName: `PreInviteCo_${runId}_${n}`,
+      }))
+    );
+    createdUserIds.push(...preInvited.map((c) => c.userId));
 
     const companies: ThrowawayVerifiedCompany[] =
       await createThrowawayVerifiedCompanies(
@@ -68,6 +78,16 @@ test.describe('S5 Direct Invitations, Quota Enforcement, View/Decline & Invite-O
       isInviteOnly: false,
     });
 
+    await Promise.all(
+      preInvited.map((c) =>
+        seedEventInvitationWithAdmin({
+          eventId: event.id,
+          companyId: c.companyId,
+          hostId: hostFree.userId,
+        })
+      )
+    );
+
     const hostCtx = await browser.newContext();
     await attachThrowawaySessionCookies(hostCtx, hostFree.email);
     const hostPage = await hostCtx.newPage();
@@ -78,14 +98,14 @@ test.describe('S5 Direct Invitations, Quota Enforcement, View/Decline & Invite-O
         hostPage.getByTestId('host-invitations-section')
       ).toBeVisible();
       await expect(
-        hostPage.getByText(/3 of 3 invite\(s\) remaining/i)
+        hostPage.getByText(/3 of 10 invite\(s\) remaining/i)
       ).toBeVisible();
 
       await hostPage.getByTestId('open-invite-picker-btn').click();
       await expect(hostPage.getByTestId('invite-company-sheet')).toBeVisible();
       await expect(
         hostPage.getByTestId('invite-remaining-banner')
-      ).toContainText('3 of 3');
+      ).toContainText('3 of 10');
 
       const searchInput = hostPage.getByTestId('invite-search-input');
       const searchBtn = hostPage.getByTestId('invite-search-btn');
@@ -120,9 +140,9 @@ test.describe('S5 Direct Invitations, Quota Enforcement, View/Decline & Invite-O
 
       await expect(
         hostPage.getByTestId('invite-remaining-banner')
-      ).toContainText('0 of 3');
+      ).toContainText('0 of 10');
 
-      // 4th invite hits INVITE_LIMIT_REACHED and opens HostUpgradeDialog
+      // 11th invite hits INVITE_LIMIT_REACHED and opens SubscriptionRequiredDialog
       await searchInput.fill(`InviteCapCo_${runId}_4`);
       await searchBtn.click();
       const row4 = hostPage
@@ -130,10 +150,12 @@ test.describe('S5 Direct Invitations, Quota Enforcement, View/Decline & Invite-O
         .filter({ hasText: `InviteCapCo_${runId}_4` });
       await expect(row4).toBeVisible();
       await row4.getByTestId('invite-send-btn').click();
-      await expect(hostPage.getByTestId('host-upgrade-dialog')).toBeVisible();
+      await expect(
+        hostPage.getByTestId('subscription-required-dialog')
+      ).toBeVisible();
 
       const invitations = await readInvitationsForEventWithAdmin(event.id);
-      expect(invitations).toHaveLength(3);
+      expect(invitations).toHaveLength(10);
       const firstInv = invitations.find(
         (i) => i.company_id === companies[0]!.companyId
       );
@@ -160,8 +182,8 @@ test.describe('S5 Direct Invitations, Quota Enforcement, View/Decline & Invite-O
     const hostBasic: ThrowawayTestUser = await createThrowawayTestUser({
       email: buildTestEmail('inv.hostbasic', runId),
       role: 'host',
-      fullName: `Basic Host ${runId}`,
-      planCode: 'host_basic',
+      fullName: `Monthly Host ${runId}`,
+      planCode: 'host_monthly',
     });
     createdUserIds.push(hostBasic.userId);
 
@@ -171,16 +193,19 @@ test.describe('S5 Direct Invitations, Quota Enforcement, View/Decline & Invite-O
           email: buildTestEmail('inv.compbid', runId),
           fullName: 'Invited Bidder Rep',
           businessName: `InvitedBidder_${runId}`,
+          planCode: 'company_pro',
         },
         {
           email: buildTestEmail('inv.compdec', runId),
           fullName: 'Invited Decliner Rep',
           businessName: `InvitedDecliner_${runId}`,
+          planCode: 'company_pro',
         },
         {
           email: buildTestEmail('inv.compuninv', runId),
           fullName: 'Uninvited Rep',
           businessName: `UninvitedCo_${runId}`,
+          planCode: 'company_pro',
         },
       ]);
     createdUserIds.push(compBid!.userId, compDecline!.userId, compUninvited!.userId);

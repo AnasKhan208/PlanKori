@@ -4,7 +4,6 @@ import {
   getCompanyMonthlyQuotaSummary,
   type CompanyBiddingContext,
   type CompanyPlanSummary,
-  type CompanyQuotaSummary,
 } from '@/features/bidding/queries';
 import type {
   EscrowMilestoneItem,
@@ -19,6 +18,7 @@ import {
   type QuotationLineItem,
   type VendorRfqTab,
 } from '@/features/rfq/schemas';
+import { getActiveSubscriptionWithUsage } from '@/features/subscriptions/queries';
 import {
   getActiveVendorCategories,
   getVendorWorkspaceContext,
@@ -68,6 +68,11 @@ const MILESTONE_SELECT_COLUMNS =
 export interface CompanyRfqQuotaSummary {
   periodMonth: string;
   rfqsSentCount: number;
+  canTransact: boolean;
+  isPaid: boolean;
+  isInGrace: boolean;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
   activePlan: CompanyPlanSummary;
   allCompanyPlans: CompanyPlanSummary[];
 }
@@ -75,6 +80,11 @@ export interface CompanyRfqQuotaSummary {
 export interface VendorQuotationQuotaSummary {
   periodMonth: string;
   quotationsSubmittedCount: number;
+  canTransact: boolean;
+  isPaid: boolean;
+  isInGrace: boolean;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
   activePlan: VendorPlanSummary;
   allVendorPlans: VendorPlanSummary[];
 }
@@ -258,6 +268,7 @@ export interface VendorRfqDetailData {
 
 export interface PublicVendorRfqEligibilityData {
   companyId: string;
+  vendorAcceptsRfqs: boolean;
   events: Array<{
     id: string;
     title: string;
@@ -380,25 +391,19 @@ function mapBookingRow(
 export async function getCompanyRfqQuotaSummary(
   userId: string
 ): Promise<CompanyRfqQuotaSummary> {
-  const supabase = await createServerSupabase();
-  const periodMonth = getCurrentMonthStartInDhaka();
-
-  const [bidQuota, usageRes]: [
-    CompanyQuotaSummary,
-    { data: { rfqs_sent_count: number } | null },
-  ] = await Promise.all([
+  const [bidQuota, summary] = await Promise.all([
     getCompanyMonthlyQuotaSummary(userId),
-    supabase
-      .from('subscription_usage')
-      .select('rfqs_sent_count')
-      .eq('subscriber_id', userId)
-      .eq('period_month', periodMonth)
-      .maybeSingle(),
+    getActiveSubscriptionWithUsage(),
   ]);
 
   return {
-    periodMonth,
-    rfqsSentCount: usageRes.data?.rfqs_sent_count ?? 0,
+    periodMonth: summary?.usage.periodMonth ?? bidQuota.periodMonth,
+    rfqsSentCount: summary?.usage.rfqsSentCount ?? 0,
+    canTransact: bidQuota.canTransact,
+    isPaid: bidQuota.isPaid,
+    isInGrace: bidQuota.isInGrace,
+    currentPeriodEnd: bidQuota.currentPeriodEnd,
+    cancelAtPeriodEnd: bidQuota.cancelAtPeriodEnd,
     activePlan: bidQuota.activePlan,
     allCompanyPlans: bidQuota.allCompanyPlans,
   };
@@ -408,19 +413,11 @@ export async function getVendorQuotationQuotaSummary(
   userId: string,
   preloadedContext?: VendorWorkspaceContext | null
 ): Promise<VendorQuotationQuotaSummary> {
-  const supabase = await createServerSupabase();
-  const periodMonth = getCurrentMonthStartInDhaka();
-
-  const [context, usageRes] = await Promise.all([
+  const [context, summary] = await Promise.all([
     preloadedContext !== undefined
       ? Promise.resolve(preloadedContext)
       : getVendorWorkspaceContext(userId),
-    supabase
-      .from('subscription_usage')
-      .select('quotations_submitted_count')
-      .eq('subscriber_id', userId)
-      .eq('period_month', periodMonth)
-      .maybeSingle(),
+    getActiveSubscriptionWithUsage(),
   ]);
 
   const fallbackPlan: VendorPlanSummary = {
@@ -431,17 +428,24 @@ export async function getVendorQuotationQuotaSummary(
     nameBn: 'ভেন্ডর ফ্রি',
     priceMonthlyBdt: 0,
     priceAnnualBdt: 0,
-    maxActiveServices: 2,
-    maxQuotationsPerMonth: 5,
+    maxActiveServices: 3,
+    maxQuotationsPerMonth: 0,
     maxPortfolioImages: 4,
-    commissionRatePct: 5,
+    commissionRatePct: 3,
     isFeaturedEligible: false,
     hasPriorityBadge: false,
   };
 
   return {
-    periodMonth,
-    quotationsSubmittedCount: usageRes.data?.quotations_submitted_count ?? 0,
+    periodMonth: summary?.usage.periodMonth ?? getCurrentMonthStartInDhaka(),
+    quotationsSubmittedCount: summary?.usage.quotationsSubmittedCount ?? 0,
+    canTransact: context?.canTransact ?? summary?.canTransact ?? false,
+    isPaid: context?.isPaid ?? summary?.isPaid ?? false,
+    isInGrace: context?.isInGrace ?? summary?.isInGrace ?? false,
+    currentPeriodEnd:
+      context?.currentPeriodEnd ?? summary?.currentPeriodEnd ?? null,
+    cancelAtPeriodEnd:
+      context?.cancelAtPeriodEnd ?? summary?.cancelAtPeriodEnd ?? false,
     activePlan: context?.activePlan ?? fallbackPlan,
     allVendorPlans: context?.allVendorPlans ?? [fallbackPlan],
   };
@@ -1360,7 +1364,8 @@ export async function getEligibleEventsForPublicVendorRfq(
   vendorId: string,
   vendorServices: VendorServiceItem[],
   vendorAvailability: PublicVendorAvailabilityItem[],
-  categories: VendorCategoryItem[]
+  categories: VendorCategoryItem[],
+  vendorAcceptsRfqs = true
 ): Promise<PublicVendorRfqEligibilityData | null> {
   if (!UUID_REGEX.test(vendorId)) {
     return null;
@@ -1432,6 +1437,7 @@ export async function getEligibleEventsForPublicVendorRfq(
 
   return {
     companyId: context.companyId,
+    vendorAcceptsRfqs,
     events,
     quota,
     categories,

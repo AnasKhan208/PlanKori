@@ -149,22 +149,33 @@ export function VendorDirectoryPickerSheet({
                     key={vendor.id}
                     vendor={vendor}
                     footerSlot={
-                      <Button
-                        type="button"
-                        data-testid={`picker-send-rfq-${vendor.slug}`}
-                        onClick={() => {
-                          setSelectedVendor({
-                            id: vendor.id,
-                            businessName: vendor.businessName,
-                            primaryCategoryId: vendor.primaryCategoryId,
-                          });
-                          setSendSheetOpen(true);
-                        }}
-                        className="min-h-11 w-full gap-1.5 text-sm font-semibold"
-                      >
-                        <SendIcon className="size-4" />
-                        <span>{t('sendRfqButton')}</span>
-                      </Button>
+                      <div className="space-y-1.5">
+                        <Button
+                          type="button"
+                          disabled={!vendor.acceptsRfqs}
+                          data-testid={`picker-send-rfq-${vendor.slug}`}
+                          onClick={() => {
+                            setSelectedVendor({
+                              id: vendor.id,
+                              businessName: vendor.businessName,
+                              primaryCategoryId: vendor.primaryCategoryId,
+                            });
+                            setSendSheetOpen(true);
+                          }}
+                          className="min-h-11 w-full gap-1.5 text-sm font-semibold"
+                        >
+                          <SendIcon className="size-4" />
+                          <span>{t('sendRfqButton')}</span>
+                        </Button>
+                        {!vendor.acceptsRfqs && (
+                          <p
+                            data-testid={`picker-vendor-not-accepting-${vendor.slug}`}
+                            className="text-center text-xs text-muted-foreground"
+                          >
+                            {t('vendorNotAcceptingNote')}
+                          </p>
+                        )}
+                      </div>
                     }
                   />
                 ))}

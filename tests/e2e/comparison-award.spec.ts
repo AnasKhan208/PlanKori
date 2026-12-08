@@ -51,7 +51,7 @@ test.describe('S5 Bid Comparison, Host Notes, Shortlist/Reject & Atomic Award', 
       email: buildTestEmail('comp.host', runId),
       role: 'host',
       fullName: `Compare Host ${runId}`,
-      planCode: 'host_basic',
+      planCode: 'host_monthly',
     });
     createdUserIds.push(hostUser.userId);
     await setUserPhoneWithAdmin(hostUser.userId, null);
@@ -62,19 +62,19 @@ test.describe('S5 Bid Comparison, Host Notes, Shortlist/Reject & Atomic Award', 
           email: buildTestEmail('comp.win', runId),
           fullName: 'Winner Agency Rep',
           businessName: `WinnerEvents_${runId}`,
-          planCode: 'company_basic', // 3.00% commission
+          planCode: 'company_pro', // 3.00% platform commission
         },
         {
           email: buildTestEmail('comp.run', runId),
           fullName: 'RunnerUp Agency Rep',
           businessName: `RunnerUpEvents_${runId}`,
-          planCode: 'company_free', // 5.00%
+          planCode: 'company_pro',
         },
         {
           email: buildTestEmail('comp.rej', runId),
           fullName: 'Rejected Agency Rep',
           businessName: `RejectTargetCo_${runId}`,
-          planCode: 'company_premium', // 1.50%
+          planCode: 'company_pro',
         },
       ]);
     createdUserIds.push(

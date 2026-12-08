@@ -18,7 +18,7 @@ import {
   inviteCompanyToEvent,
   searchInvitableCompaniesAction,
 } from '@/features/events/actions';
-import { HostUpgradeDialog } from '@/features/events/components/HostUpgradeDialog';
+import { SubscriptionRequiredDialog } from '@/features/subscriptions/components/SubscriptionRequiredDialog';
 import type {
   HostQuotaSummary,
   InvitableCompaniesResult,
@@ -454,12 +454,11 @@ export function InviteCompanySheet({
         </SheetContent>
       </Sheet>
 
-      <HostUpgradeDialog
+      <SubscriptionRequiredDialog
         open={upgradeOpen}
         onOpenChange={setUpgradeOpen}
-        reason="inviteLimit"
-        plans={quota.allHostPlans}
-        currentPlanCode={quota.activePlan.code}
+        role="host"
+        reason="hostInviteLimit"
       />
     </>
   );

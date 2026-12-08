@@ -25,6 +25,7 @@ import {
 } from '@/features/rfq/components/RfqStatusBadge';
 import { VendorRfqDetailActions } from '@/features/rfq/components/VendorRfqDetailActions';
 import { getVendorRfqDetail } from '@/features/rfq/queries';
+import { SubscriptionRequiredCard } from '@/features/subscriptions/components/SubscriptionRequiredCard';
 import { Link } from '@/i18n/navigation';
 import {
   getDistrictLabel,
@@ -248,14 +249,17 @@ export default async function VendorRfqDetailPage({
       )}
 
       {/* Quotation Builder when status === sent and active */}
-      {canQuote && (
-        <QuotationBuilder
-          rfqId={rfq.id}
-          rfqTitle={rfq.title}
-          defaultGuestCount={rfq.guestOrUnitCount}
-          quota={quota}
-        />
-      )}
+      {canQuote &&
+        (quota.canTransact ? (
+          <QuotationBuilder
+            rfqId={rfq.id}
+            rfqTitle={rfq.title}
+            defaultGuestCount={rfq.guestOrUnitCount}
+            quota={quota}
+          />
+        ) : (
+          <SubscriptionRequiredCard role="vendor" reason="vendorQuote" />
+        ))}
 
       {/* Existing Quotation Summary */}
       {rfq.quotation && (

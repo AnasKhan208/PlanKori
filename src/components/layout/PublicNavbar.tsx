@@ -46,6 +46,12 @@ export async function PublicNavbar({ session }: PublicNavbarProps) {
               {tNav('vendors')}
             </Link>
             <Link
+              href="/pricing"
+              className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+            >
+              {tNav('pricing')}
+            </Link>
+            <Link
               href="/#how-it-works"
               className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
             >

@@ -24,7 +24,6 @@ import {
   getRequiredDocumentTypesForRole,
   hasAllRequiredDocuments,
 } from '@/features/profiles/schemas';
-import { useRouter } from '@/i18n/navigation';
 import { createBrowserClient } from '@/lib/supabase/client';
 import type { DocumentType } from '@/lib/supabase/database.types';
 import { formatBytes } from '@/lib/utils/image-webp';
@@ -74,7 +73,6 @@ export function KycVerificationManager({
 }: KycVerificationManagerProps) {
   const t = useTranslations('verification.page');
   const tDocTypes = useTranslations('verification.docTypes');
-  const router = useRouter();
   const [uploadingSlot, setUploadingSlot] = useState<DocumentType | null>(null);
   const [openingPreviewSlot, setOpeningPreviewSlot] =
     useState<DocumentType | null>(null);
@@ -213,7 +211,6 @@ export function KycVerificationManager({
       }));
 
       toast.success(t('docUploadedToast'));
-      router.refresh();
     } catch {
       setSlotErrors((prev) => ({ ...prev, [docType]: t('uploadError') }));
       toast.error(t('uploadError'));
@@ -256,7 +253,6 @@ export function KycVerificationManager({
       }
 
       toast.success(t('submittedForReviewToast'));
-      router.refresh();
     });
   }
 

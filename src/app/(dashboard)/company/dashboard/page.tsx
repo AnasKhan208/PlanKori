@@ -55,8 +55,9 @@ export default async function CompanyDashboardPage() {
 
   const isVerified = data.context?.verificationStatus === 'verified';
   const bidsLimit = data.quota.activePlan.maxBidsPerMonth;
-  const bidsUsedText =
-    bidsLimit === null
+  const bidsUsedText = !data.quota.canTransact
+    ? t('kpiSubscriptionRequiredShort')
+    : bidsLimit === null
       ? `${fmtNum(data.quota.bidsSubmittedCount)} / ${t('unlimitedShort')}`
       : `${fmtNum(data.quota.bidsSubmittedCount)} / ${fmtNum(bidsLimit)}`;
 
