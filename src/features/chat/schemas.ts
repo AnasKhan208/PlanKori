@@ -32,6 +32,10 @@ export const SYSTEM_MESSAGE_KEYS = [
   'booking_cancelled',
   'milestone_funded',
   'contacts_unlocked',
+  'release_requested',
+  'release_approved',
+  'release_auto_approved',
+  'payout_recorded',
 ] as const;
 
 export type ChatSystemMessageKey = (typeof SYSTEM_MESSAGE_KEYS)[number];

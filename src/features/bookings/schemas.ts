@@ -93,14 +93,6 @@ export function createMarkDeliveredSchema(
   });
 }
 
-export function createConfirmBookingCompletedSchema(
-  messages: BookingsValidationMessages = DEFAULT_BOOKINGS_VALIDATION_MESSAGES
-) {
-  return z.object({
-    bookingId: z.string().uuid(messages.bookingRequired),
-  });
-}
-
 export function createCancelBookingSchema(
   messages: BookingsValidationMessages = DEFAULT_BOOKINGS_VALIDATION_MESSAGES
 ) {
@@ -196,9 +188,6 @@ export type StartDeliveryInput = z.infer<
 >;
 export type MarkDeliveredInput = z.infer<
   ReturnType<typeof createMarkDeliveredSchema>
->;
-export type ConfirmBookingCompletedInput = z.infer<
-  ReturnType<typeof createConfirmBookingCompletedSchema>
 >;
 export type CancelBookingInput = z.infer<
   ReturnType<typeof createCancelBookingSchema>

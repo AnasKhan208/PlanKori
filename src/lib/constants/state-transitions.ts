@@ -2,6 +2,7 @@ import type {
   BidStatus,
   BookingStatus,
   EventStatus,
+  MilestoneStatus,
   QuotationStatus,
   RfqStatus,
   TaskStatus,
@@ -324,7 +325,7 @@ export function canActorTransitionBooking(
     return actor === 'vendor';
   }
   if (from === 'delivered' && to === 'completed') {
-    return actor === 'company';
+    return actor === 'company' || actor === 'system';
   }
   return false;
 }
@@ -407,15 +408,37 @@ export interface EventCompletionReadiness {
   allBookingsClosed: boolean;
   openBookingsCount: number;
   isReadyMarked: boolean;
+  isFinalFunded: boolean;
+  isFinalRequested: boolean;
+  isFinalApproved: boolean;
   canCompanyMarkReady: boolean;
-  canHostConfirmCompleted: boolean;
+  canHostApproveFinalAndComplete: boolean;
 }
+
+const FUNDED_OR_LATER_MILESTONE_STATUSES = new Set<MilestoneStatus>([
+  'funded',
+  'release_requested',
+  'approved_for_release',
+  'released',
+]);
+
+const REQUESTED_OR_LATER_MILESTONE_STATUSES = new Set<MilestoneStatus>([
+  'release_requested',
+  'approved_for_release',
+  'released',
+]);
+
+const APPROVED_OR_LATER_MILESTONE_STATUSES = new Set<MilestoneStatus>([
+  'approved_for_release',
+  'released',
+]);
 
 export function evaluateEventCompletionReadiness(params: {
   eventStatus: EventStatus;
   hasEventDatePassed: boolean;
   bookingStatuses: readonly BookingStatus[];
   readyForCompletionAt: string | null;
+  finalMilestoneStatus?: MilestoneStatus | null;
 }): EventCompletionReadiness {
   const isEventInProgress = params.eventStatus === 'in_progress';
   const openBookingsCount = params.bookingStatuses.filter(
@@ -423,6 +446,14 @@ export function evaluateEventCompletionReadiness(params: {
   ).length;
   const allBookingsClosed = openBookingsCount === 0;
   const isReadyMarked = params.readyForCompletionAt !== null;
+  const finalStatus = params.finalMilestoneStatus ?? null;
+
+  const isFinalFunded =
+    finalStatus !== null && FUNDED_OR_LATER_MILESTONE_STATUSES.has(finalStatus);
+  const isFinalRequested =
+    finalStatus !== null && REQUESTED_OR_LATER_MILESTONE_STATUSES.has(finalStatus);
+  const isFinalApproved =
+    finalStatus !== null && APPROVED_OR_LATER_MILESTONE_STATUSES.has(finalStatus);
 
   const canCompanyMarkReady =
     isEventInProgress &&
@@ -430,11 +461,12 @@ export function evaluateEventCompletionReadiness(params: {
     allBookingsClosed &&
     !isReadyMarked;
 
-  const canHostConfirmCompleted =
+  const canHostApproveFinalAndComplete =
     isEventInProgress &&
     params.hasEventDatePassed &&
     allBookingsClosed &&
-    isReadyMarked;
+    isReadyMarked &&
+    finalStatus === 'release_requested';
 
   return {
     isEventInProgress,
@@ -442,7 +474,10 @@ export function evaluateEventCompletionReadiness(params: {
     allBookingsClosed,
     openBookingsCount,
     isReadyMarked,
+    isFinalFunded,
+    isFinalRequested,
+    isFinalApproved,
     canCompanyMarkReady,
-    canHostConfirmCompleted,
+    canHostApproveFinalAndComplete,
   };
 }

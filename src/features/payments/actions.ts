@@ -1,16 +1,22 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
 import { getTranslations } from 'next-intl/server';
 import { getServerEnv } from '@/env';
 import {
   getAvailableGatewaysFromEnv,
   type AvailableGateways,
 } from '@/lib/payments/helpers';
+import { scheduleEmailDispatch } from '@/lib/email/dispatcher';
 import { createBkashPayment } from '@/lib/payments/bkash';
 import { createSslcommerzSession } from '@/lib/payments/sslcommerz';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createServerSupabase } from '@/lib/supabase/server';
-import type { BillingCycle, PaymentGateway } from '@/lib/supabase/database.types';
+import type {
+  BillingCycle,
+  MilestoneStatus,
+  PaymentGateway,
+} from '@/lib/supabase/database.types';
 import {
   actionError,
   actionSuccess,
@@ -19,12 +25,16 @@ import {
 } from '@/lib/utils/action-result';
 import { enforceUserRateLimit } from '@/lib/utils/rate-limit';
 import {
+  approveMilestoneReleaseSchema,
   initiateMilestonePaymentSchema,
   initiateSubscriptionCheckoutSchema,
+  requestMilestoneReleaseSchema,
 } from '@/features/payments/schemas';
 
 const PAY_INIT_MAX_REQUESTS = 10;
 const PAY_INIT_WINDOW_SECONDS = 900;
+const RELEASE_ACTION_MAX_REQUESTS = 30;
+const RELEASE_ACTION_WINDOW_SECONDS = 3600;
 
 export async function getAvailableGateways(): Promise<AvailableGateways> {
   try {
@@ -257,5 +267,254 @@ export async function initiateSubscriptionCheckout(
   return actionSuccess({
     checkoutUrl: gatewayResult.checkoutUrl,
     paymentReference: session.payment_reference,
+  });
+}
+
+function mapReleaseRpcError(
+  message: string,
+  tErr: Awaited<ReturnType<typeof getTranslations>>
+): ActionResult<never> {
+  if (message.startsWith('UNAUTHENTICATED:')) {
+    return actionError('UNAUTHENTICATED', tErr('unauthenticated'));
+  }
+  if (message.startsWith('FORBIDDEN:')) {
+    return actionError('FORBIDDEN', tErr('forbidden'));
+  }
+  if (message.startsWith('NOT_FOUND:')) {
+    return actionError('NOT_FOUND', tErr('notFound'));
+  }
+  if (message.startsWith('VALIDATION_ERROR:')) {
+    return actionError('VALIDATION_ERROR', tErr('validationError'));
+  }
+  if (message.startsWith('INVALID_STATE_TRANSITION:')) {
+    const lower = message.toLowerCase();
+    if (lower.includes('the event still has open vendor bookings')) {
+      return actionError('INVALID_STATE_TRANSITION', tErr('openVendorBookings'));
+    }
+    if (lower.includes('not funded yet')) {
+      return actionError('INVALID_STATE_TRANSITION', tErr('releaseNotFunded'));
+    }
+    if (lower.includes('already been requested')) {
+      return actionError(
+        'INVALID_STATE_TRANSITION',
+        tErr('releaseAlreadyRequested')
+      );
+    }
+    if (lower.includes('already been approved') || lower.includes('already released')) {
+      return actionError(
+        'INVALID_STATE_TRANSITION',
+        tErr('releaseAlreadyApproved')
+      );
+    }
+    if (lower.includes('not yet deliverable')) {
+      return actionError(
+        'INVALID_STATE_TRANSITION',
+        tErr('releaseNotDeliverable')
+      );
+    }
+    return actionError('INVALID_STATE_TRANSITION', tErr('invalidState'));
+  }
+  return actionError('PAYMENT_ERROR', tErr('releaseActionFailed'));
+}
+
+function revalidateReleasePaths(ids?: {
+  eventId?: string | null;
+  bookingId?: string | null;
+}) {
+  revalidatePath('/host/dashboard');
+  revalidatePath('/host/events');
+  if (ids?.eventId) {
+    revalidatePath(`/host/events/${ids.eventId}`);
+    revalidatePath(`/company/events/${ids.eventId}`);
+  }
+  revalidatePath('/(dashboard)/host/events/[id]', 'page');
+  revalidatePath('/host/payments');
+  revalidatePath('/company/dashboard');
+  revalidatePath('/company/events');
+  revalidatePath('/(dashboard)/company/events/[id]', 'page');
+  revalidatePath('/company/bookings');
+  if (ids?.bookingId) {
+    revalidatePath(`/company/bookings/${ids.bookingId}`);
+    revalidatePath(`/vendor/bookings/${ids.bookingId}`);
+  }
+  revalidatePath('/(dashboard)/company/bookings/[id]', 'page');
+  revalidatePath('/company/payments');
+  revalidatePath('/vendor/dashboard');
+  revalidatePath('/vendor/bookings');
+  revalidatePath('/(dashboard)/vendor/bookings/[id]', 'page');
+  revalidatePath('/vendor/payments');
+}
+
+export async function requestMilestoneRelease(
+  rawInput: unknown
+): Promise<
+  ActionResult<{
+    milestoneId: string;
+    status: MilestoneStatus;
+    releaseRequestedAt: string;
+    autoApproveAfter: string | null;
+  }>
+> {
+  const tErr = await getTranslations('payments.errors');
+  const supabase = await createServerSupabase();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return actionError('UNAUTHENTICATED', tErr('unauthenticated'));
+  }
+
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('role, is_active')
+    .eq('id', user.id)
+    .is('deleted_at', null)
+    .maybeSingle();
+
+  if (
+    !profile ||
+    !profile.is_active ||
+    (profile.role !== 'company' && profile.role !== 'vendor')
+  ) {
+    return actionError('FORBIDDEN', tErr('forbidden'));
+  }
+
+  const parsed = requestMilestoneReleaseSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    return actionError('VALIDATION_ERROR', tErr('validationError'));
+  }
+
+  const allowed = await enforceUserRateLimit({
+    scope: 'release-request',
+    userId: user.id,
+    maxRequests: RELEASE_ACTION_MAX_REQUESTS,
+    windowSeconds: RELEASE_ACTION_WINDOW_SECONDS,
+  });
+  if (!allowed) {
+    return actionError('RATE_LIMITED', tErr('rateLimited'));
+  }
+
+  const { data, error } = await supabase.rpc('request_milestone_release', {
+    p_milestone_id: parsed.data.milestoneId,
+    p_note: parsed.data.note ?? null,
+  });
+
+  if (error || !data || typeof data !== 'object' || Array.isArray(data)) {
+    return mapReleaseRpcError(error?.message ?? '', tErr);
+  }
+
+  const payload = data as Record<string, unknown>;
+  const { data: msMeta } = await supabase
+    .from('escrow_milestones')
+    .select('event_id, booking_id')
+    .eq('id', parsed.data.milestoneId)
+    .maybeSingle();
+
+  scheduleEmailDispatch();
+  revalidateReleasePaths({
+    eventId: msMeta?.event_id,
+    bookingId: msMeta?.booking_id,
+  });
+
+  return actionSuccess({
+    milestoneId: parsed.data.milestoneId,
+    status: 'release_requested',
+    releaseRequestedAt:
+      typeof payload.release_requested_at === 'string'
+        ? payload.release_requested_at
+        : new Date().toISOString(),
+    autoApproveAfter:
+      typeof payload.auto_approve_after === 'string'
+        ? payload.auto_approve_after
+        : null,
+  });
+}
+
+export async function approveMilestoneRelease(
+  rawInput: unknown
+): Promise<
+  ActionResult<{
+    milestoneId: string;
+    status: MilestoneStatus;
+    payoutMode: string;
+    settled: boolean;
+    payoutPaymentId: string | null;
+  }>
+> {
+  const tErr = await getTranslations('payments.errors');
+  const supabase = await createServerSupabase();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return actionError('UNAUTHENTICATED', tErr('unauthenticated'));
+  }
+
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('role, is_active')
+    .eq('id', user.id)
+    .is('deleted_at', null)
+    .maybeSingle();
+
+  if (
+    !profile ||
+    !profile.is_active ||
+    (profile.role !== 'host' && profile.role !== 'company')
+  ) {
+    return actionError('FORBIDDEN', tErr('forbidden'));
+  }
+
+  const parsed = approveMilestoneReleaseSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    return actionError('VALIDATION_ERROR', tErr('validationError'));
+  }
+
+  const allowed = await enforceUserRateLimit({
+    scope: 'release-approve',
+    userId: user.id,
+    maxRequests: RELEASE_ACTION_MAX_REQUESTS,
+    windowSeconds: RELEASE_ACTION_WINDOW_SECONDS,
+  });
+  if (!allowed) {
+    return actionError('RATE_LIMITED', tErr('rateLimited'));
+  }
+
+  const { data, error } = await supabase.rpc('approve_milestone_release', {
+    p_milestone_id: parsed.data.milestoneId,
+  });
+
+  if (error || !data || typeof data !== 'object' || Array.isArray(data)) {
+    return mapReleaseRpcError(error?.message ?? '', tErr);
+  }
+
+  const payload = data as Record<string, unknown>;
+  const { data: msMeta } = await supabase
+    .from('escrow_milestones')
+    .select('event_id, booking_id')
+    .eq('id', parsed.data.milestoneId)
+    .maybeSingle();
+
+  scheduleEmailDispatch();
+  revalidateReleasePaths({
+    eventId: msMeta?.event_id,
+    bookingId: msMeta?.booking_id,
+  });
+
+  return actionSuccess({
+    milestoneId: parsed.data.milestoneId,
+    status:
+      payload.status === 'released' ? 'released' : 'approved_for_release',
+    payoutMode:
+      typeof payload.payout_mode === 'string'
+        ? payload.payout_mode
+        : 'sandbox_auto',
+    settled: Boolean(payload.settled),
+    payoutPaymentId:
+      typeof payload.payout_payment_id === 'string'
+        ? payload.payout_payment_id
+        : null,
   });
 }
