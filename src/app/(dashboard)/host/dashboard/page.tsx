@@ -140,20 +140,29 @@ export default async function HostDashboardPage() {
           </CardContent>
         </Card>
 
-        <Card className="border-border bg-card shadow-xs">
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center justify-between text-xs font-semibold">
-              <span>{t('kpiEscrowLabel')}</span>
-              <ShieldCheckIcon className="size-4 text-emerald-600" />
-            </CardDescription>
-            <CardTitle className="text-2xl font-extrabold text-foreground">
-              <CurrencyDisplay amount={data.escrowProtectedBdt} />
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0 text-xs text-muted-foreground">
-            {t('kpiEscrowHint')}
-          </CardContent>
-        </Card>
+        <Link
+          href="/host/payments"
+          data-testid="host-escrow-protected-kpi"
+          className="block rounded-xl focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <Card className="h-full border-border bg-card shadow-xs transition-colors hover:border-primary/40">
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center justify-between text-xs font-semibold">
+                <span>{t('kpiEscrowLabel')}</span>
+                <ShieldCheckIcon className="size-4 text-emerald-600" />
+              </CardDescription>
+              <CardTitle
+                data-testid="host-escrow-protected-value"
+                className="text-2xl font-extrabold text-foreground"
+              >
+                <CurrencyDisplay amount={data.escrowProtectedBdt} />
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-0 text-xs text-muted-foreground">
+              {t('kpiEscrowHint')}
+            </CardContent>
+          </Card>
+        </Link>
       </div>
 
       {/* Monthly Quota Meter */}

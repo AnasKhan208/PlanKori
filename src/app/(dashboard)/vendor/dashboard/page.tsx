@@ -7,11 +7,14 @@ import {
   PackageIcon,
   StarIcon,
   StoreIcon,
+  WalletIcon,
 } from 'lucide-react';
 import { getLocale, getTranslations } from 'next-intl/server';
+import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
 import { requireRoleProfile } from '@/features/auth/queries';
 import { BookingCard } from '@/features/bookings/components/BookingCard';
 import { getVendorDashboardBookingsStats } from '@/features/bookings/queries';
+import { getVendorPendingReleasesTotal } from '@/features/payments/queries';
 import { RfqCard } from '@/features/rfq/components/RfqCard';
 import { VendorQuotationQuotaSection } from '@/features/rfq/components/RfqQuotaSections';
 import { getVendorS7DashboardStats } from '@/features/rfq/queries';
@@ -39,14 +42,16 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function VendorDashboardPage() {
   const session = await requireRoleProfile('vendor');
-  const [locale, t, tCal, data, s7Stats, bookingsStats] = await Promise.all([
-    getLocale(),
-    getTranslations('vendors.dashboard'),
-    getTranslations('vendors.calendar'),
-    getVendorDashboardData(session.userId),
-    getVendorS7DashboardStats(session.userId),
-    getVendorDashboardBookingsStats(session.userId),
-  ]);
+  const [locale, t, tCal, data, s7Stats, bookingsStats, pendingReleasesBdt] =
+    await Promise.all([
+      getLocale(),
+      getTranslations('vendors.dashboard'),
+      getTranslations('vendors.calendar'),
+      getVendorDashboardData(session.userId),
+      getVendorS7DashboardStats(session.userId),
+      getVendorDashboardBookingsStats(session.userId),
+      getVendorPendingReleasesTotal(session.userId),
+    ]);
 
   const fmtNum = (n: number | string) =>
     locale === 'bn' ? toBengaliDigits(String(n)) : String(n);
@@ -115,7 +120,7 @@ export default async function VendorDashboardPage() {
       )}
 
       {/* KPI Row */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Card className="border-border bg-card shadow-xs">
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center justify-between text-xs font-semibold">
@@ -203,6 +208,30 @@ export default async function VendorDashboardPage() {
             </CardHeader>
             <CardContent className="pt-0 text-xs text-muted-foreground">
               {t('kpiBookingsLiveHint')}
+            </CardContent>
+          </Card>
+        </Link>
+
+        <Link
+          href="/vendor/payments"
+          data-testid="vendor-pending-releases-kpi"
+          className="block rounded-xl focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <Card className="h-full border-border bg-card shadow-xs transition-colors hover:border-primary/40">
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center justify-between text-xs font-semibold">
+                <span>{t('kpiPendingReleasesLabel')}</span>
+                <WalletIcon className="size-4 text-emerald-600" />
+              </CardDescription>
+              <CardTitle
+                data-testid="vendor-pending-releases-value"
+                className="text-2xl font-extrabold text-foreground"
+              >
+                <CurrencyDisplay amount={pendingReleasesBdt} />
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-0 text-xs text-muted-foreground">
+              {t('kpiPendingReleasesHint')}
             </CardContent>
           </Card>
         </Link>
