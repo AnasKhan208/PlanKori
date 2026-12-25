@@ -191,7 +191,7 @@ describe('S8 Booking Lifecycle, Availability Locking, Checklist & Sign-Off Rules
       ).toMatchObject({
         isEventInProgress: false,
         canCompanyMarkReady: false,
-        canHostConfirmCompleted: false,
+        canHostApproveFinalAndComplete: false,
       });
 
       expect(
@@ -205,7 +205,7 @@ describe('S8 Booking Lifecycle, Availability Locking, Checklist & Sign-Off Rules
         allBookingsClosed: false,
         openBookingsCount: 2,
         canCompanyMarkReady: false,
-        canHostConfirmCompleted: false,
+        canHostApproveFinalAndComplete: false,
       });
 
       expect(
@@ -219,7 +219,7 @@ describe('S8 Booking Lifecycle, Availability Locking, Checklist & Sign-Off Rules
         allBookingsClosed: true,
         openBookingsCount: 0,
         canCompanyMarkReady: true,
-        canHostConfirmCompleted: false,
+        canHostApproveFinalAndComplete: false,
       });
 
       expect(
@@ -228,11 +228,30 @@ describe('S8 Booking Lifecycle, Availability Locking, Checklist & Sign-Off Rules
           hasEventDatePassed: true,
           bookingStatuses: ['completed', 'cancelled'],
           readyForCompletionAt: '2026-06-15T12:00:00Z',
+          finalMilestoneStatus: 'funded',
         })
       ).toMatchObject({
         isReadyMarked: true,
+        isFinalFunded: true,
+        isFinalRequested: false,
         canCompanyMarkReady: false,
-        canHostConfirmCompleted: true,
+        canHostApproveFinalAndComplete: false,
+      });
+
+      expect(
+        evaluateEventCompletionReadiness({
+          eventStatus: 'in_progress',
+          hasEventDatePassed: true,
+          bookingStatuses: ['completed', 'cancelled'],
+          readyForCompletionAt: '2026-06-15T12:00:00Z',
+          finalMilestoneStatus: 'release_requested',
+        })
+      ).toMatchObject({
+        isReadyMarked: true,
+        isFinalFunded: true,
+        isFinalRequested: true,
+        canCompanyMarkReady: false,
+        canHostApproveFinalAndComplete: true,
       });
     });
   });

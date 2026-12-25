@@ -138,6 +138,7 @@ export const s11aPaymentsSeed: SeedSliceModule = {
                 paidAt,
               }),
               metadata: {
+                direction: 'in',
                 seeded: true,
                 track: ms.track,
                 sequence_order: ms.sequence_order,
@@ -227,6 +228,7 @@ export const s11aPaymentsSeed: SeedSliceModule = {
             paidAt,
           }),
           metadata: {
+            direction: 'in',
             seeded: true,
             plan_code: target.planCode,
             billing_cycle: 'monthly',

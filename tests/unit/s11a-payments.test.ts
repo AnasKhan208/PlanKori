@@ -428,6 +428,7 @@ describe('S11a Env mock-URL guard, sequence/fundability helpers, whitelist & ava
     expect(isTrack2ContractFundable('pending_advance')).toBe(true);
     expect(isTrack2ContractFundable('confirmed')).toBe(true);
     expect(isTrack2ContractFundable('in_delivery')).toBe(true);
+    expect(isTrack2ContractFundable('delivered')).toBe(true);
     expect(isTrack2ContractFundable('cancelled')).toBe(false);
     expect(isTrack2ContractFundable('completed')).toBe(false);
   });

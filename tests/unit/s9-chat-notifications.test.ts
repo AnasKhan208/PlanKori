@@ -266,9 +266,9 @@ describe('S9 notifications, URL safety & EN/BN translation completeness (D3, D6,
     expect(isSafeNotificationActionUrl('/messages\nLocation: evil')).toBe(false);
   });
 
-  it('has complete EN and BN translations for all 28 notification_type values and 20 system_key values', () => {
-    expect(ALL_NOTIFICATION_TYPES).toHaveLength(28);
-    expect(SYSTEM_MESSAGE_KEYS).toHaveLength(20);
+  it('has complete EN and BN translations for all 29 notification_type values and 24 system_key values', () => {
+    expect(ALL_NOTIFICATION_TYPES).toHaveLength(29);
+    expect(SYSTEM_MESSAGE_KEYS).toHaveLength(24);
 
     const enTypes = enMessages.notifications.types as Record<
       string,
