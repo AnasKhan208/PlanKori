@@ -202,6 +202,7 @@ CREATE TYPE public.notification_type AS ENUM (
   'booking_cancelled',
   'milestone_funded',
   'milestone_release_requested',
+  'milestone_release_approved',
   'milestone_released',
   'payment_refund_pending',
   'chat_message',
@@ -682,8 +683,14 @@ CREATE TABLE public.escrow_milestones (
   funded_at timestamptz,
   funded_payment_id uuid REFERENCES public.payments(id) ON DELETE RESTRICT,
   release_requested_at timestamptz,
-  release_note text,
+  release_requested_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  release_note text CHECK (release_note IS NULL OR char_length(release_note) <= 500),
+  auto_approve_after timestamptz,
+  approved_at timestamptz,
+  approved_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  auto_approved boolean NOT NULL DEFAULT false,
   released_at timestamptz,
+  payout_payment_id uuid REFERENCES public.payments(id) ON DELETE RESTRICT,
   refunded_amount numeric(12, 2) NOT NULL DEFAULT 0.00 CHECK (refunded_amount >= 0),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -729,6 +736,9 @@ CREATE UNIQUE INDEX idx_payments_milestone_live_unique
 CREATE UNIQUE INDEX idx_payments_subscription_live_unique
   ON public.payments (payer_id)
   WHERE purpose = 'subscription' AND status IN ('initiated', 'processing');
+CREATE UNIQUE INDEX idx_payments_milestone_payout_unique
+  ON public.payments (milestone_id)
+  WHERE purpose = 'payout';
 
 -- 3.12 Reviews & Disputes
 CREATE TABLE public.reviews (
@@ -1419,6 +1429,20 @@ GRANT SELECT ON public.public_vendor_availability TO anon, authenticated, servic
 --   AFTER INSERT/UPDATE Triggers (exception-isolated): trg_s11a_escrow_milestones_notify,
 --     trg_s11a_payments_refund_notify, trg_s11a_bookings_confirmed_notify
 
+-- 6.16 S11b Release Requests, Approval, 72h Auto-Approval, Settlement, Completion & Ledgers (S11b, ADR-077..ADR-081)
+-- Full definitions maintained in supabase/migrations/0012_s11b_release_completion_ledger.sql:
+--   Columns: escrow_milestones.{release_requested_by, auto_approve_after, approved_at, approved_by, auto_approved, payout_payment_id},
+--     platform_settings.value_text (nullable value_numeric, payout_mode in ('sandbox_auto', 'admin_manual'))
+--   Enum addition: notification_type += 'milestone_release_approved'
+--   Index: idx_payments_milestone_payout_unique, idx_escrow_milestones_auto_approve
+--   Views (security_barrier owner-rights): public.my_payment_ledger, public.my_escrow_milestones_ledger
+--   Internal helpers (service_role ONLY): complete_booking_internal, complete_event_internal,
+--     settle_milestone_release, approve_milestone_release_internal, process_auto_approvals (UNSCHEDULED until S14 after S12)
+--   Client RPCs (authenticated): get_payout_mode, request_milestone_release, approve_milestone_release,
+--     admin_log_payout (admin only), get_receipt
+--   Revoked S8 client RPCs: confirm_booking_completed, confirm_event_completed
+--   AFTER UPDATE Trigger (exception-isolated): trg_s11b_escrow_milestones_notify
+
 -- ============================================================================
 -- 7. IDEMPOTENT CATALOG SEED DATA (Plans + Bangladeshi Event & Vendor Categories)
 -- ============================================================================
@@ -1446,9 +1470,10 @@ INSERT INTO public.subscription_plans (
   ('vendor_premium', 'vendor', 'premium', 'Vendor Premium (Legacy)', 'ভেন্ডর প্রিমিয়াম (পুরোনো)', 2499.00, 24990.00, true, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 10, 0.00, false, false, false, false)
 ON CONFLICT (code) DO NOTHING;
 
-INSERT INTO public.platform_settings (key, value_numeric) VALUES
-  ('commission_company_pct', 3.00),
-  ('commission_vendor_pct', 3.00)
+INSERT INTO public.platform_settings (key, value_numeric, value_text) VALUES
+  ('commission_company_pct', 3.00, NULL),
+  ('commission_vendor_pct', 3.00, NULL),
+  ('payout_mode', NULL, 'sandbox_auto')
 ON CONFLICT (key) DO NOTHING;
 
 INSERT INTO public.event_categories (slug, name_en, name_bn, icon_name, display_order) VALUES

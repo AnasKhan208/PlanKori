@@ -311,79 +311,366 @@ export async function deletePlankoriTestUsers(
     await admin.from('event_tasks').delete().in('booking_id', bookingIds);
   }
 
-  // Clear funded_payment_id and payments first (ON DELETE RESTRICT on payments & milestones)
+  // Clear funded_payment_id, payout_payment_id, release_requested_by, approved_by, and payments first (ON DELETE RESTRICT on payments & milestones)
   const milestoneIdSet = new Set<string>();
-  const { data: msPayerRows } = await admin
+  const { data: msPayerRows, error: msPayerErr } = await admin
     .from('escrow_milestones')
     .select('id')
     .in('payer_id', userIds);
+  if (msPayerErr) {
+    throw new Error(`Failed querying escrow_milestones by payer_id: ${msPayerErr.message}`);
+  }
   for (const r of msPayerRows ?? []) milestoneIdSet.add(r.id);
 
-  const { data: msPayeeRows } = await admin
+  const { data: msPayeeRows, error: msPayeeErr } = await admin
     .from('escrow_milestones')
     .select('id')
     .in('payee_id', userIds);
+  if (msPayeeErr) {
+    throw new Error(`Failed querying escrow_milestones by payee_id: ${msPayeeErr.message}`);
+  }
   for (const r of msPayeeRows ?? []) milestoneIdSet.add(r.id);
 
+  const { data: msReqRows, error: msReqErr } = await admin
+    .from('escrow_milestones')
+    .select('id')
+    .in('release_requested_by', userIds);
+  if (!msReqErr) {
+    for (const r of msReqRows ?? []) milestoneIdSet.add(r.id);
+  } else if (!msReqErr.message.includes('release_requested_by')) {
+    throw new Error(
+      `Failed querying escrow_milestones by release_requested_by: ${msReqErr.message}`
+    );
+  }
+
+  const { data: msAppRows, error: msAppErr } = await admin
+    .from('escrow_milestones')
+    .select('id')
+    .in('approved_by', userIds);
+  if (!msAppErr) {
+    for (const r of msAppRows ?? []) milestoneIdSet.add(r.id);
+  } else if (!msAppErr.message.includes('approved_by')) {
+    throw new Error(
+      `Failed querying escrow_milestones by approved_by: ${msAppErr.message}`
+    );
+  }
+
   if (hostEventIds.length > 0) {
-    const { data: msEvtRows } = await admin
+    const { data: msEvtRows, error: msEvtErr } = await admin
       .from('escrow_milestones')
       .select('id')
       .in('event_id', hostEventIds);
+    if (msEvtErr) {
+      throw new Error(`Failed querying escrow_milestones by event_id: ${msEvtErr.message}`);
+    }
     for (const r of msEvtRows ?? []) milestoneIdSet.add(r.id);
   }
   if (bookingIds.length > 0) {
-    const { data: msBkgRows } = await admin
+    const { data: msBkgRows, error: msBkgErr } = await admin
       .from('escrow_milestones')
       .select('id')
       .in('booking_id', bookingIds);
+    if (msBkgErr) {
+      throw new Error(`Failed querying escrow_milestones by booking_id: ${msBkgErr.message}`);
+    }
     for (const r of msBkgRows ?? []) milestoneIdSet.add(r.id);
   }
 
-  const milestoneIds = Array.from(milestoneIdSet);
-  const { data: subRows } = await admin
+  const { data: subRows, error: subErr } = await admin
     .from('subscriptions')
     .select('id')
     .in('subscriber_id', userIds);
+  if (subErr) {
+    throw new Error(`Failed querying subscriptions by subscriber_id: ${subErr.message}`);
+  }
   const subscriptionIds = (subRows ?? []).map((s) => s.id);
 
-  if (milestoneIds.length > 0) {
-    await admin
-      .from('escrow_milestones')
-      .update({ funded_payment_id: null })
-      .in('id', milestoneIds);
+  // Collect all payment IDs (including purpose = 'payout' where payer_id is beneficiary)
+  // and any linked milestone_ids BEFORE nulling/deleting.
+  const paymentIdSet = new Set<string>();
+  const recordPayments = (rows: Array<{ id: string; milestone_id: string | null }> | null) => {
+    for (const r of rows ?? []) {
+      paymentIdSet.add(r.id);
+      if (r.milestone_id) milestoneIdSet.add(r.milestone_id);
+    }
+  };
+
+  const { data: payPayerRows, error: payPayerErr } = await admin
+    .from('payments')
+    .select('id, milestone_id')
+    .in('payer_id', userIds);
+  if (payPayerErr) {
+    throw new Error(`Failed querying payments by payer_id: ${payPayerErr.message}`);
   }
-  await admin.from('payments').delete().in('payer_id', userIds);
-  await admin.from('payments').delete().in('payee_id', userIds);
-  if (milestoneIds.length > 0) {
-    await admin.from('payments').delete().in('milestone_id', milestoneIds);
+  recordPayments(payPayerRows);
+
+  const { data: payPayeeRows, error: payPayeeErr } = await admin
+    .from('payments')
+    .select('id, milestone_id')
+    .in('payee_id', userIds);
+  if (payPayeeErr) {
+    throw new Error(`Failed querying payments by payee_id: ${payPayeeErr.message}`);
   }
-  if (subscriptionIds.length > 0) {
-    await admin.from('payments').delete().in('subscription_id', subscriptionIds);
+  recordPayments(payPayeeRows);
+
+  const preMilestoneIds = Array.from(milestoneIdSet);
+  if (preMilestoneIds.length > 0) {
+    const { data: payMsRows, error: payMsErr } = await admin
+      .from('payments')
+      .select('id, milestone_id')
+      .in('milestone_id', preMilestoneIds);
+    if (payMsErr) {
+      throw new Error(`Failed querying payments by milestone_id: ${payMsErr.message}`);
+    }
+    recordPayments(payMsRows);
   }
 
-  await admin.from('escrow_milestones').delete().in('payer_id', userIds);
-  await admin.from('escrow_milestones').delete().in('payee_id', userIds);
+  if (subscriptionIds.length > 0) {
+    const { data: paySubRows, error: paySubErr } = await admin
+      .from('payments')
+      .select('id, milestone_id')
+      .in('subscription_id', subscriptionIds);
+    if (paySubErr) {
+      throw new Error(`Failed querying payments by subscription_id: ${paySubErr.message}`);
+    }
+    recordPayments(paySubRows);
+  }
+
+  const milestoneIds = Array.from(milestoneIdSet);
+  const paymentIds = Array.from(paymentIdSet);
+
+  // Null out S11a/S11b FK references on escrow_milestones so payments and auth.users can be deleted cleanly
+  if (milestoneIds.length > 0) {
+    const { error: clearPayErr } = await admin
+      .from('escrow_milestones')
+      .update({
+        funded_payment_id: null,
+        payout_payment_id: null,
+        release_requested_by: null,
+        approved_by: null,
+      })
+      .in('id', milestoneIds);
+    if (clearPayErr) {
+      if (clearPayErr.message.includes('payout_payment_id')) {
+        const { error: fallbackErr } = await admin
+          .from('escrow_milestones')
+          .update({ funded_payment_id: null })
+          .in('id', milestoneIds);
+        if (fallbackErr) {
+          throw new Error(
+            `Failed clearing escrow_milestones.funded_payment_id: ${fallbackErr.message}`
+          );
+        }
+      } else {
+        throw new Error(
+          `Failed clearing escrow_milestones FK columns: ${clearPayErr.message}`
+        );
+      }
+    }
+  }
+
+  if (paymentIds.length > 0) {
+    const { error: clearByFundedErr } = await admin
+      .from('escrow_milestones')
+      .update({ funded_payment_id: null })
+      .in('funded_payment_id', paymentIds);
+    if (clearByFundedErr) {
+      throw new Error(
+        `Failed clearing escrow_milestones by funded_payment_id: ${clearByFundedErr.message}`
+      );
+    }
+
+    const { error: clearByPayoutErr } = await admin
+      .from('escrow_milestones')
+      .update({ payout_payment_id: null })
+      .in('payout_payment_id', paymentIds);
+    if (clearByPayoutErr && !clearByPayoutErr.message.includes('payout_payment_id')) {
+      throw new Error(
+        `Failed clearing escrow_milestones by payout_payment_id: ${clearByPayoutErr.message}`
+      );
+    }
+  }
+
+  const { error: clearReqUserErr } = await admin
+    .from('escrow_milestones')
+    .update({ release_requested_by: null })
+    .in('release_requested_by', userIds);
+  if (clearReqUserErr && !clearReqUserErr.message.includes('release_requested_by')) {
+    throw new Error(
+      `Failed clearing escrow_milestones.release_requested_by: ${clearReqUserErr.message}`
+    );
+  }
+
+  const { error: clearAppUserErr } = await admin
+    .from('escrow_milestones')
+    .update({ approved_by: null })
+    .in('approved_by', userIds);
+  if (clearAppUserErr && !clearAppUserErr.message.includes('approved_by')) {
+    throw new Error(
+      `Failed clearing escrow_milestones.approved_by: ${clearAppUserErr.message}`
+    );
+  }
+
+  if (paymentIds.length > 0) {
+    const { error: delPayIdErr } = await admin
+      .from('payments')
+      .delete()
+      .in('id', paymentIds);
+    if (delPayIdErr) {
+      throw new Error(`Failed deleting payments by id: ${delPayIdErr.message}`);
+    }
+  }
+  const { error: delPayPayerErr } = await admin
+    .from('payments')
+    .delete()
+    .in('payer_id', userIds);
+  if (delPayPayerErr) {
+    throw new Error(`Failed deleting payments by payer_id: ${delPayPayerErr.message}`);
+  }
+  const { error: delPayPayeeErr } = await admin
+    .from('payments')
+    .delete()
+    .in('payee_id', userIds);
+  if (delPayPayeeErr) {
+    throw new Error(`Failed deleting payments by payee_id: ${delPayPayeeErr.message}`);
+  }
+  if (milestoneIds.length > 0) {
+    const { error: delPayMsErr } = await admin
+      .from('payments')
+      .delete()
+      .in('milestone_id', milestoneIds);
+    if (delPayMsErr) {
+      throw new Error(`Failed deleting payments by milestone_id: ${delPayMsErr.message}`);
+    }
+  }
+  if (subscriptionIds.length > 0) {
+    const { error: delPaySubErr } = await admin
+      .from('payments')
+      .delete()
+      .in('subscription_id', subscriptionIds);
+    if (delPaySubErr) {
+      throw new Error(`Failed deleting payments by subscription_id: ${delPaySubErr.message}`);
+    }
+  }
+
+  if (milestoneIds.length > 0) {
+    const { error: delMsIdErr } = await admin
+      .from('escrow_milestones')
+      .delete()
+      .in('id', milestoneIds);
+    if (delMsIdErr) {
+      throw new Error(`Failed deleting escrow_milestones by id: ${delMsIdErr.message}`);
+    }
+  }
+  const { error: delMsPayerErr } = await admin
+    .from('escrow_milestones')
+    .delete()
+    .in('payer_id', userIds);
+  if (delMsPayerErr) {
+    throw new Error(`Failed deleting escrow_milestones by payer_id: ${delMsPayerErr.message}`);
+  }
+  const { error: delMsPayeeErr } = await admin
+    .from('escrow_milestones')
+    .delete()
+    .in('payee_id', userIds);
+  if (delMsPayeeErr) {
+    throw new Error(`Failed deleting escrow_milestones by payee_id: ${delMsPayeeErr.message}`);
+  }
   if (hostEventIds.length > 0) {
-    await admin.from('escrow_milestones').delete().in('event_id', hostEventIds);
+    const { error: delMsEvtErr } = await admin
+      .from('escrow_milestones')
+      .delete()
+      .in('event_id', hostEventIds);
+    if (delMsEvtErr) {
+      throw new Error(`Failed deleting escrow_milestones by event_id: ${delMsEvtErr.message}`);
+    }
   }
   if (bookingIds.length > 0) {
-    await admin.from('escrow_milestones').delete().in('booking_id', bookingIds);
+    const { error: delMsBkgErr } = await admin
+      .from('escrow_milestones')
+      .delete()
+      .in('booking_id', bookingIds);
+    if (delMsBkgErr) {
+      throw new Error(`Failed deleting escrow_milestones by booking_id: ${delMsBkgErr.message}`);
+    }
   }
 
   // bookings uses ON DELETE RESTRICT on event_id, company_id, vendor_id, rfq_id, quotation_id
   if (bookingIds.length > 0) {
-    await admin.from('bookings').delete().in('id', bookingIds);
+    const { error: delBkgErr } = await admin
+      .from('bookings')
+      .delete()
+      .in('id', bookingIds);
+    if (delBkgErr) {
+      throw new Error(`Failed deleting bookings: ${delBkgErr.message}`);
+    }
   }
 
   if (companyIds.length > 0) {
-    await admin.from('rfqs').delete().in('company_id', companyIds);
+    const { error: delRfqCompErr } = await admin
+      .from('rfqs')
+      .delete()
+      .in('company_id', companyIds);
+    if (delRfqCompErr) {
+      throw new Error(`Failed deleting rfqs by company_id: ${delRfqCompErr.message}`);
+    }
   }
   if (vendorIds.length > 0) {
-    await admin.from('rfqs').delete().in('vendor_id', vendorIds);
+    const { error: delRfqVendErr } = await admin
+      .from('rfqs')
+      .delete()
+      .in('vendor_id', vendorIds);
+    if (delRfqVendErr) {
+      throw new Error(`Failed deleting rfqs by vendor_id: ${delRfqVendErr.message}`);
+    }
   }
   if (hostEventIds.length > 0) {
-    await admin.from('rfqs').delete().in('event_id', hostEventIds);
+    const { error: delRfqEvtErr } = await admin
+      .from('rfqs')
+      .delete()
+      .in('event_id', hostEventIds);
+    if (delRfqEvtErr) {
+      throw new Error(`Failed deleting rfqs by event_id: ${delRfqEvtErr.message}`);
+    }
+    const { error: clrEvtWinErr } = await admin
+      .from('events')
+      .update({ winning_bid_id: null, awarded_company_id: null })
+      .in('id', hostEventIds);
+    if (clrEvtWinErr) {
+      throw new Error(`Failed clearing events award refs: ${clrEvtWinErr.message}`);
+    }
+    const { error: delBidEvtErr } = await admin
+      .from('bids')
+      .delete()
+      .in('event_id', hostEventIds);
+    if (delBidEvtErr) {
+      throw new Error(`Failed deleting bids by event_id: ${delBidEvtErr.message}`);
+    }
+  }
+  if (companyIds.length > 0) {
+    const { error: clrEvtCompErr } = await admin
+      .from('events')
+      .update({ winning_bid_id: null, awarded_company_id: null })
+      .in('awarded_company_id', companyIds);
+    if (clrEvtCompErr) {
+      throw new Error(`Failed clearing events by awarded_company_id: ${clrEvtCompErr.message}`);
+    }
+    const { error: delBidCompErr } = await admin
+      .from('bids')
+      .delete()
+      .in('company_id', companyIds);
+    if (delBidCompErr) {
+      throw new Error(`Failed deleting bids by company_id: ${delBidCompErr.message}`);
+    }
+  }
+  if (hostEventIds.length > 0) {
+    const { error: delEvtErr } = await admin
+      .from('events')
+      .delete()
+      .in('id', hostEventIds);
+    if (delEvtErr) {
+      throw new Error(`Failed deleting events: ${delEvtErr.message}`);
+    }
   }
 
   const auditEntityIds = [...entityIds, ...bookingIds, ...hostEventIds];
@@ -422,6 +709,8 @@ export async function deletePlankoriTestUsers(
     rateLimitKeys.push(`pay:${uid}`);
     rateLimitKeys.push(`pay-reconcile:${uid}`);
     rateLimitKeys.push(`pay-status:${uid}`);
+    rateLimitKeys.push(`release-request:${uid}`);
+    rateLimitKeys.push(`release-approve:${uid}`);
     rateLimitKeys.push(`msg:${uid}`);
     rateLimitKeys.push(`msg-action:${uid}`);
     rateLimitKeys.push(`mark-read:${uid}`);
@@ -444,9 +733,28 @@ export async function deletePlankoriTestUsers(
   for (const u of toDelete) {
     const safeEmail = assertPlankoriTestEmail(u.email ?? '');
     removedStorageObjects += await cleanupUserStorageObjects(admin, u.id);
-    const { error } = await admin.auth.admin.deleteUser(u.id);
-    if (error) {
-      throw new Error(`Failed to delete test user ${safeEmail}: ${error.message}`);
+    let lastErrMessage: string | null = null;
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      try {
+        const { error } = await admin.auth.admin.deleteUser(u.id);
+        if (!error) {
+          lastErrMessage = null;
+          break;
+        }
+        lastErrMessage = error.message;
+        const isTransient =
+          /fetch failed|econnreset|etimedout|und_err_/i.test(error.message);
+        if (!isTransient || attempt === 2) break;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        lastErrMessage = msg;
+        const isTransient = /fetch failed|econnreset|etimedout|und_err_/i.test(msg);
+        if (!isTransient || attempt === 2) break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    if (lastErrMessage) {
+      throw new Error(`Failed to delete test user ${safeEmail}: ${lastErrMessage}`);
     }
     deletedEmails.push(safeEmail);
   }
@@ -1945,6 +2253,16 @@ export async function simulateAdvanceFunded(eventId: string): Promise<void> {
 
   for (const row of pendingBookings ?? []) {
     await confirmBookingWithAdmin(row.id);
+    const { error: t2AdvErr } = await admin
+      .from('escrow_milestones')
+      .update({ status: 'funded', funded_at: new Date().toISOString() })
+      .eq('booking_id', row.id)
+      .eq('track', 'company_to_vendor')
+      .eq('milestone_type', 'advance')
+      .eq('status', 'pending');
+    if (t2AdvErr) {
+      throw new Error(`simulateAdvanceFunded Track 2 advance update failed: ${t2AdvErr.message}`);
+    }
   }
 }
 
@@ -2627,5 +2945,245 @@ export async function fundMilestoneViaMockCompleteWithAdmin(params: {
 export async function createScopedClientForTestUserWithAdmin(email: string) {
   const env = loadSeedEnv({ requireAllowDevSeed: true });
   return createScopedUserClientForSeedHelper(email, env.seedUserPassword);
+}
+
+// ---------------------------------------------------------------------------
+// S11b E2E Admin Helpers (Release, Auto-Approval, Settlement & Ledger)
+// ---------------------------------------------------------------------------
+
+export async function setPayoutModeWithAdmin(
+  mode: 'sandbox_auto' | 'admin_manual'
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const backoffsMs = [500, 1000];
+  let lastErrorMessage = 'unknown error';
+
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const { error } = await admin.from('platform_settings').upsert(
+        {
+          key: 'payout_mode',
+          value_numeric: null,
+          value_text: mode,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'key' }
+      );
+      if (!error) {
+        return;
+      }
+      lastErrorMessage = error.message;
+      const isTransient = /fetch failed|econnreset|etimedout|und_err_/i.test(
+        error.message
+      );
+      if (!isTransient || attempt === 3) {
+        break;
+      }
+    } catch (err) {
+      lastErrorMessage = err instanceof Error ? err.message : String(err);
+      const isTransient = /fetch failed|econnreset|etimedout|und_err_/i.test(
+        lastErrorMessage
+      );
+      if (!isTransient || attempt === 3) {
+        break;
+      }
+    }
+    await new Promise((resolve) =>
+      setTimeout(resolve, backoffsMs[attempt - 1] ?? 1000)
+    );
+  }
+
+  throw new Error(`setPayoutModeWithAdmin failed: ${lastErrorMessage}`);
+}
+
+export async function readPayoutModeWithAdmin(): Promise<'sandbox_auto' | 'admin_manual'> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin
+    .from('platform_settings')
+    .select('value_text')
+    .eq('key', 'payout_mode')
+    .maybeSingle();
+  if (error) {
+    throw new Error(`readPayoutModeWithAdmin failed: ${error.message}`);
+  }
+  return data?.value_text === 'admin_manual' ? 'admin_manual' : 'sandbox_auto';
+}
+
+export async function runProcessAutoApprovalsWithAdmin(): Promise<number> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin.rpc('process_auto_approvals');
+  if (error) {
+    throw new Error(`runProcessAutoApprovalsWithAdmin failed: ${error.message}`);
+  }
+  return Number(data ?? 0);
+}
+
+export async function setMilestoneAutoApproveAfterWithAdmin(
+  milestoneId: string,
+  iso: string | null
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { error } = await admin
+    .from('escrow_milestones')
+    .update({ auto_approve_after: iso })
+    .eq('id', milestoneId);
+  if (error) {
+    throw new Error(`setMilestoneAutoApproveAfterWithAdmin failed: ${error.message}`);
+  }
+}
+
+export async function readEscrowMilestoneByIdWithAdmin(
+  milestoneId: string
+): Promise<EscrowMilestoneRowAdmin | null> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin
+    .from('escrow_milestones')
+    .select('*')
+    .eq('id', milestoneId)
+    .maybeSingle();
+  if (error) {
+    throw new Error(`readEscrowMilestoneByIdWithAdmin failed: ${error.message}`);
+  }
+  return data;
+}
+
+export async function readPayoutPaymentsForMilestoneWithAdmin(
+  milestoneId: string
+): Promise<PaymentRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin
+    .from('payments')
+    .select('*')
+    .eq('milestone_id', milestoneId)
+    .eq('purpose', 'payout')
+    .order('created_at', { ascending: false });
+  if (error) {
+    throw new Error(`readPayoutPaymentsForMilestoneWithAdmin failed: ${error.message}`);
+  }
+  return data ?? [];
+}
+
+export async function readAuditLogsForEntityWithAdmin(
+  entityType: string,
+  entityId: string
+): Promise<AuditLogRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin
+    .from('audit_logs')
+    .select('*')
+    .eq('entity_type', entityType)
+    .eq('entity_id', entityId)
+    .order('created_at', { ascending: false });
+  if (error) {
+    throw new Error(`readAuditLogsForEntityWithAdmin failed: ${error.message}`);
+  }
+  return data ?? [];
+}
+
+export async function fundAllRemainingMilestonesWithAdmin(params: {
+  track: 'host_to_company' | 'company_to_vendor';
+  contractId: string;
+  payerEmail: string;
+  gateway?: Database['public']['Enums']['payment_gateway'];
+}): Promise<EscrowMilestoneRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const query = admin
+    .from('escrow_milestones')
+    .select('*')
+    .eq('track', params.track)
+    .order('sequence_order', { ascending: true });
+
+  const { data, error } =
+    params.track === 'host_to_company'
+      ? await query.eq('event_id', params.contractId)
+      : await query.eq('booking_id', params.contractId);
+
+  if (error) {
+    throw new Error(`fundAllRemainingMilestonesWithAdmin list failed: ${error.message}`);
+  }
+
+  for (const ms of data ?? []) {
+    if (ms.status === 'pending') {
+      await fundMilestoneViaMockCompleteWithAdmin({
+        milestoneId: ms.id,
+        payerEmail: params.payerEmail,
+        gateway: params.gateway,
+      });
+    }
+  }
+
+  const refreshed = admin
+    .from('escrow_milestones')
+    .select('*')
+    .eq('track', params.track)
+    .order('sequence_order', { ascending: true });
+
+  const { data: afterData, error: afterErr } =
+    params.track === 'host_to_company'
+      ? await refreshed.eq('event_id', params.contractId)
+      : await refreshed.eq('booking_id', params.contractId);
+
+  if (afterErr) {
+    throw new Error(`fundAllRemainingMilestonesWithAdmin refresh failed: ${afterErr.message}`);
+  }
+  return afterData ?? [];
+}
+
+export async function deliverBookingWithAdmin(
+  bookingId: string,
+  vendorEmail: string,
+  note = 'Delivered verified goods and setup on site.'
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const vendorClient = await createScopedUserClientForSeedHelper(
+    vendorEmail,
+    env.seedUserPassword
+  );
+  const current = await readBookingByIdWithAdmin(bookingId);
+  if (!current) {
+    throw new Error(`deliverBookingWithAdmin: booking ${bookingId} not found`);
+  }
+  if (current.status === 'confirmed') {
+    const { error: startErr } = await vendorClient.rpc('start_delivery', {
+      p_booking_id: bookingId,
+    });
+    if (startErr) {
+      throw new Error(`deliverBookingWithAdmin start_delivery failed: ${startErr.message}`);
+    }
+  }
+  if (current.status === 'confirmed' || current.status === 'in_delivery') {
+    const { error: delErr } = await vendorClient.rpc('mark_delivered', {
+      p_booking_id: bookingId,
+      p_note: note,
+    });
+    if (delErr) {
+      throw new Error(`deliverBookingWithAdmin mark_delivered failed: ${delErr.message}`);
+    }
+  }
+}
+
+export async function markEventReadyWithAdmin(
+  eventId: string,
+  companyEmail: string
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const companyClient = await createScopedUserClientForSeedHelper(
+    companyEmail,
+    env.seedUserPassword
+  );
+  const { error } = await companyClient.rpc('mark_event_ready', {
+    p_event_id: eventId,
+  });
+  if (error) {
+    throw new Error(`markEventReadyWithAdmin failed: ${error.message}`);
+  }
 }
 

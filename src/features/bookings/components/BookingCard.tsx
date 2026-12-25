@@ -23,6 +23,7 @@ import {
   getNextPayableMilestoneId,
   isTrack2ContractFundable,
   type AvailableGateways,
+  type PayoutMode,
 } from '@/lib/payments/helpers';
 import {
   canVendorStartDeliveryInDhaka,
@@ -46,6 +47,7 @@ interface BookingCardProps {
   showMilestones?: boolean;
   showActions?: boolean;
   availableGateways?: AvailableGateways;
+  payoutMode?: PayoutMode;
 }
 
 export function BookingCard({
@@ -54,6 +56,7 @@ export function BookingCard({
   showMilestones = false,
   showActions = false,
   availableGateways = { sslcommerz: false, bkash: false },
+  payoutMode = 'sandbox_auto',
 }: BookingCardProps) {
   const locale = useLocale();
   const t = useTranslations('bookings.card');
@@ -192,6 +195,8 @@ export function BookingCard({
               perspective={perspective}
               track="company_to_vendor"
               contractFundable={contractFundable}
+              bookingStatus={booking.status}
+              payoutMode={payoutMode}
               availableGateways={availableGateways}
             />
           </div>

@@ -5,7 +5,6 @@ import { getTranslations } from 'next-intl/server';
 import type { z } from 'zod';
 import {
   createCancelBookingSchema,
-  createConfirmBookingCompletedSchema,
   createEventSignOffSchema,
   createMarkDeliveredSchema,
   createReorderEventTasksSchema,
@@ -14,7 +13,6 @@ import {
   createUpsertEventTaskSchema,
   type BookingsValidationMessages,
   type CancelBookingInput,
-  type ConfirmBookingCompletedInput,
   type EventSignOffInput,
   type MarkDeliveredInput,
   type ReorderEventTasksInput,
@@ -24,7 +22,6 @@ import {
 } from '@/features/bookings/schemas';
 import type {
   BookingStatus,
-  EventStatus,
   TaskStatus,
   UserRole,
 } from '@/lib/supabase/database.types';
@@ -291,58 +288,6 @@ export async function markDelivered(
     p_booking_id: parsed.data.bookingId,
     p_note: parsed.data.note ?? null,
   });
-
-  if (error || !status) {
-    return mapBookingsRpcError(error?.message ?? '', tErr);
-  }
-
-  revalidateBookingAndEventPaths(parsed.data.bookingId);
-  return actionSuccess({ bookingId: parsed.data.bookingId, status });
-}
-
-export async function confirmBookingCompleted(
-  rawInput: ConfirmBookingCompletedInput
-): Promise<ActionResult<{ bookingId: string; status: BookingStatus }>> {
-  const [tErr, messages] = await Promise.all([
-    getTranslations('bookings.errors'),
-    loadBookingsValidationMessages(),
-  ]);
-
-  const parsed = createConfirmBookingCompletedSchema(messages).safeParse(rawInput);
-  if (!parsed.success) {
-    return actionError(
-      'VALIDATION_ERROR',
-      tErr('validationFailed'),
-      extractFieldErrors(parsed.error.issues)
-    );
-  }
-
-  const caller = await getAuthenticatedActiveRoleCaller(['company']);
-  if (!caller.ok) {
-    return actionError(
-      caller.code,
-      caller.code === 'UNAUTHENTICATED'
-        ? tErr('unauthenticated')
-        : tErr('forbidden')
-    );
-  }
-
-  const allowed = await enforceUserRateLimit({
-    scope: 'booking-action',
-    userId: caller.userId,
-    maxRequests: BOOKING_ACTION_RATE_LIMIT_MAX,
-    windowSeconds: RATE_LIMIT_WINDOW_SEC,
-  });
-  if (!allowed) {
-    return actionError('RATE_LIMITED', tErr('rateLimited'));
-  }
-
-  const { data: status, error } = await caller.supabase.rpc(
-    'confirm_booking_completed',
-    {
-      p_booking_id: parsed.data.bookingId,
-    }
-  );
 
   if (error || !status) {
     return mapBookingsRpcError(error?.message ?? '', tErr);
@@ -622,56 +567,4 @@ export async function markEventReady(
     eventId: parsed.data.eventId,
     readyForCompletionAt,
   });
-}
-
-export async function confirmEventCompleted(
-  rawInput: EventSignOffInput
-): Promise<ActionResult<{ eventId: string; status: EventStatus }>> {
-  const [tErr, messages] = await Promise.all([
-    getTranslations('bookings.errors'),
-    loadBookingsValidationMessages(),
-  ]);
-
-  const parsed = createEventSignOffSchema(messages).safeParse(rawInput);
-  if (!parsed.success) {
-    return actionError(
-      'VALIDATION_ERROR',
-      tErr('validationFailed'),
-      extractFieldErrors(parsed.error.issues)
-    );
-  }
-
-  const caller = await getAuthenticatedActiveRoleCaller(['host']);
-  if (!caller.ok) {
-    return actionError(
-      caller.code,
-      caller.code === 'UNAUTHENTICATED'
-        ? tErr('unauthenticated')
-        : tErr('forbidden')
-    );
-  }
-
-  const allowed = await enforceUserRateLimit({
-    scope: 'event-complete',
-    userId: caller.userId,
-    maxRequests: EVENT_COMPLETE_RATE_LIMIT_MAX,
-    windowSeconds: RATE_LIMIT_WINDOW_SEC,
-  });
-  if (!allowed) {
-    return actionError('RATE_LIMITED', tErr('rateLimited'));
-  }
-
-  const { data: status, error } = await caller.supabase.rpc(
-    'confirm_event_completed',
-    {
-      p_event_id: parsed.data.eventId,
-    }
-  );
-
-  if (error || !status) {
-    return mapBookingsRpcError(error?.message ?? '', tErr);
-  }
-
-  revalidateBookingAndEventPaths(undefined, parsed.data.eventId);
-  return actionSuccess({ eventId: parsed.data.eventId, status });
 }

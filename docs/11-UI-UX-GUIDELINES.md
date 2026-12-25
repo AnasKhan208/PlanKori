@@ -23,6 +23,7 @@
 | `/messages` & `/messages/[conversationId]` | Scoped Realtime inbox & conversation thread | Authenticated |
 | `/notifications` | Full chronological notification center | Authenticated |
 | `/payments/result` | SSLCommerz/bKash post-checkout confirmation & status view | Authenticated |
+| `/payments/receipt/[paymentId]` | Safe printable HTML receipt / payout advice (`window.print()`; zero PII) | Authenticated Party / Admin |
 | `/settings/profile` | Shared account locale (`EN` / `বাংলা`), password & profile settings | Authenticated |
 | `/settings/subscription` | Current plan, status/grace countdown, host free-events or fair-use meter, cancel/resume, and S11 payment placeholder | Authenticated |
 
@@ -35,9 +36,10 @@
 | | `/host/events/new` | Multi-step event brief builder (BD division/district, guest count, BDT budget, attachments) |
 | | `/host/events/[id]` | Event overview, Host-visible checklist progress, escrow milestones, direct invites |
 | | `/host/events/[id]/bids` | Side-by-side Bid Comparison Drawer, private notes, shortlist & Award button |
-| | `/host/payments` | Host escrow payment history & milestone approval actions |
+| | `/host/payments` | Host chronological payment & milestone ledger + release approvals (`S11b`) |
 | | `/host/disputes` | Host dispute center & evidence submission |
-| **`company`** | `/company/dashboard` | Verification status banner, monthly bid/RFQ quota meter, active wins, pending quotes |
+| **`company`** | `/company/dashboard` | Verification status banner, monthly bid/RFQ quota meter, active wins, pending quotes, net payouts KPI |
+| | `/company/payments` | Company incoming Track 1 payouts & outgoing Track 2 payment ledger (`S11b`) |
 | | `/company/profile` | Agency profile editor, service areas, portfolio gallery |
 | | `/company/verification` | KYC upload page (`nid_front`, `nid_back`, `trade_license`, `tin_certificate`) |
 | | `/company/jobs` | Job Board of open public & invited Host events with filters |
@@ -48,7 +50,8 @@
 | | `/company/rfqs` & `/company/rfqs/[id]` | Sent RFQs table & itemized quotation counter-offer / acceptance detail |
 | | `/company/bookings` & `/company/bookings/[id]` | Vendor bookings list (tabs/filters), lifecycle status, delivery confirmation, pending-advance cancel, linked tasks |
 | | `/company/analytics` | Bid conversion funnel, revenue & vendor spend breakdown (deferred to S14; analytics paywalls cancelled in S10) |
-| **`vendor`** | `/vendor/dashboard` | Verification banner, incoming RFQs, upcoming 30d bookings, quota meter |
+| **`vendor`** | `/vendor/dashboard` | Verification banner, incoming RFQs, upcoming 30d bookings, quota meter, pending releases KPI |
+| | `/vendor/payments` | Vendor released payout advices, commission deductions & net earnings ledger (`S11b`) |
 | | `/vendor/profile` | Business profile, primary category, service areas |
 | | `/vendor/verification` | KYC document upload & rejection reason view |
 | | `/vendor/services` | Service packages CRUD (respecting `max_active_services` cap) |
@@ -116,9 +119,9 @@ flowchart TD
 flowchart TD
     A["Vendor sees Confirmed Booking"] --> B["Event Day: Mark in_delivery"]
     B --> C["Setup Complete: Mark delivered + Request Release"]
-    C --> D{"Company approves within 72h?"}
-    D -- Yes --> E["Milestone released (net of 3%–5% fee)"]
-    D -- "No response (72h)" --> E
+    C --> D{"Company approves final release?"}
+    D -- Yes --> E["Booking completed + Payout recorded (sandbox_auto or admin_manual)"]
+    D -- "After service_date (72h, S14 cron after S12)" --> E
     D -- Dispute --> F["Frozen -> Admin Mediation"]
 ```
 
@@ -162,7 +165,9 @@ flowchart TD
   - `LocationSelector` (cascading BD Division → District picker)
   - `QuotaUsageMeter` (progress bar + `"Upgrade"` CTA)
   - `BidComparisonTable` (sticky header comparison across bids)
-  - `EscrowMilestoneStepper` & `MilestoneScheduleList` (`PayMilestoneDialog`, `MilestoneCard`, `ContactsUnlockedNotice` — sequential 30/40/30 funding CTAs)
+  - `EscrowMilestoneStepper` & `MilestoneScheduleList` (`PayMilestoneDialog`, `MilestoneCard`, `ReleaseRequestDialog`, `ApproveReleaseDialog`, `ReleaseCountdown`, `SandboxPayoutBanner`, `ContactsUnlockedNotice` — sequential 30/40/30 funding & release workflow CTAs)
+  - `EventCompletionPanel` & `CompletionConditionsList` (6-condition checklist + Track 1 final release approval for completion)
+  - `LedgerTotalsCards`, `LedgerTable`, `ReceiptView` (`/host/payments`, `/company/payments`, `/vendor/payments`, and plain-HTML print-styled `/payments/receipt/[paymentId]`)
   - `PaymentStatusPanel` / `PaymentResultView` (`/payments/result` polling & manual reconcile UX, late-conflict refund notice)
   - `SubscriptionCheckoutPanel` (`/settings/subscription` Monthly/Annual toggle, SSLCommerz/bKash buttons, payment history table)
   - `VendorCalendarGrid` (color-coded `available` / `tentative` / `booked` / `blocked`)

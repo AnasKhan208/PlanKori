@@ -50,7 +50,7 @@ const BOOKING_COLUMNS =
   'id, booking_reference, event_id, company_id, vendor_id, rfq_id, quotation_id, vendor_service_id, service_date, service_end_date, agreed_amount, commission_rate_pct, delivery_address, special_instructions, delivery_note, status, confirmed_at, delivered_at, completed_at, cancellation_reason, cancelled_by, cancelled_at, created_at, updated_at' as const;
 
 const MILESTONE_COLUMNS =
-  'id, track, event_id, bid_id, booking_id, payer_id, payee_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status, funded_at, funded_payment_id' as const;
+  'id, track, event_id, bid_id, booking_id, payer_id, payee_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status, funded_at, funded_payment_id, release_requested_at, release_requested_by, release_note, auto_approve_after, approved_at, approved_by, auto_approved, released_at, payout_payment_id' as const;
 
 const EVENT_TASK_COLUMNS =
   'id, event_id, company_id, booking_id, assigned_to_profile_id, title, description, due_at, status, is_visible_to_host, display_order, completed_at, completed_by, created_at, updated_at' as const;
@@ -249,6 +249,15 @@ function mapMilestoneRow(
     | 'status'
     | 'funded_at'
     | 'funded_payment_id'
+    | 'release_requested_at'
+    | 'release_requested_by'
+    | 'release_note'
+    | 'auto_approve_after'
+    | 'approved_at'
+    | 'approved_by'
+    | 'auto_approved'
+    | 'released_at'
+    | 'payout_payment_id'
   >
 ): BookingMilestoneItem {
   return {
@@ -271,6 +280,15 @@ function mapMilestoneRow(
     status: row.status,
     fundedAt: row.funded_at,
     fundedPaymentId: row.funded_payment_id,
+    releaseRequestedAt: row.release_requested_at,
+    releaseRequestedBy: row.release_requested_by,
+    releaseNote: row.release_note,
+    autoApproveAfter: row.auto_approve_after,
+    approvedAt: row.approved_at,
+    approvedBy: row.approved_by,
+    autoApproved: row.auto_approved,
+    releasedAt: row.released_at,
+    payoutPaymentId: row.payout_payment_id,
   };
 }
 
@@ -795,6 +813,7 @@ export async function getCompanyEventExecutionData(params: {
   eventDate: string;
   eventEndDate: string | null;
   readyForCompletionAt: string | null;
+  finalMilestoneStatus?: Database['public']['Enums']['milestone_status'] | null;
 }): Promise<CompanyEventExecutionData> {
   const supabase = await createServerSupabase();
 
@@ -866,6 +885,7 @@ export async function getCompanyEventExecutionData(params: {
     ),
     bookingStatuses: bookings.map((b) => b.status),
     readyForCompletionAt: params.readyForCompletionAt,
+    finalMilestoneStatus: params.finalMilestoneStatus ?? null,
   });
 
   return {

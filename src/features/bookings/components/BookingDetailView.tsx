@@ -32,6 +32,7 @@ import { OpenChatButton } from '@/features/chat/components/OpenChatButton';
 import {
   isTrack2ContractFundable,
   type AvailableGateways,
+  type PayoutMode,
 } from '@/lib/payments/helpers';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -50,6 +51,7 @@ interface BookingDetailViewProps {
   perspective: 'company' | 'vendor';
   conversationId?: string | null;
   availableGateways?: AvailableGateways;
+  payoutMode?: PayoutMode;
 }
 
 export function BookingDetailView({
@@ -57,6 +59,7 @@ export function BookingDetailView({
   perspective,
   conversationId,
   availableGateways = { sslcommerz: false, bkash: false },
+  payoutMode = 'sandbox_auto',
 }: BookingDetailViewProps) {
   const locale = useLocale();
   const t = useTranslations('bookings.detail');
@@ -325,6 +328,8 @@ export function BookingDetailView({
             perspective={perspective}
             track="company_to_vendor"
             contractFundable={isTrack2ContractFundable(booking.status)}
+            bookingStatus={booking.status}
+            payoutMode={payoutMode}
             availableGateways={availableGateways}
             conversationId={conversationId}
           />

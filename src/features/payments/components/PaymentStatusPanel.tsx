@@ -5,6 +5,7 @@ import {
   ArrowLeftIcon,
   CheckCircle2Icon,
   ClockIcon,
+  FileTextIcon,
   Loader2Icon,
   RefreshCwIcon,
   XCircleIcon,
@@ -219,23 +220,40 @@ export function PaymentStatusPanel({
             </Button>
           )}
 
-        <Link
-          href={result.backHref}
-          data-testid="payment-back-link"
-          className={cn(
-            buttonVariants({
-              variant:
-                displayState === 'succeeded' ||
-                displayState === 'late_conflict_refund'
-                  ? 'default'
-                  : 'outline',
-            }),
-            'min-h-11 w-full gap-1.5 font-semibold sm:w-auto'
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          {(displayState === 'succeeded' ||
+            displayState === 'late_conflict_refund') && (
+            <Link
+              href={`/payments/receipt/${result.id}`}
+              data-testid="payment-view-receipt-link"
+              className={cn(
+                buttonVariants({ variant: 'outline' }),
+                'min-h-11 w-full gap-1.5 font-semibold sm:w-auto'
+              )}
+            >
+              <FileTextIcon className="size-4" />
+              <span>{t('viewReceiptButton')}</span>
+            </Link>
           )}
-        >
-          <ArrowLeftIcon className="size-4" />
-          <span>{t('continueButton')}</span>
-        </Link>
+
+          <Link
+            href={result.backHref}
+            data-testid="payment-back-link"
+            className={cn(
+              buttonVariants({
+                variant:
+                  displayState === 'succeeded' ||
+                  displayState === 'late_conflict_refund'
+                    ? 'default'
+                    : 'outline',
+              }),
+              'min-h-11 w-full gap-1.5 font-semibold sm:w-auto'
+            )}
+          >
+            <ArrowLeftIcon className="size-4" />
+            <span>{t('continueButton')}</span>
+          </Link>
+        </div>
       </CardFooter>
     </Card>
   );

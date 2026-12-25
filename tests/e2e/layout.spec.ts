@@ -99,6 +99,12 @@ const LAYOUT_ROUTES: readonly LayoutRouteCheck[] = [
       page.getByRole('button', { name: 'Save & Continue' }),
   },
   {
+    name: 'Host /host/payments',
+    path: '/host/payments',
+    role: 'host',
+    getPrimaryControl: (page) => page.getByTestId('ledger-totals-cards'),
+  },
+  {
     name: 'Host /settings/profile',
     path: '/settings/profile',
     role: 'host',
@@ -155,6 +161,12 @@ const LAYOUT_ROUTES: readonly LayoutRouteCheck[] = [
       page.locator('main').getByRole('link', { name: 'Awarded Events' }).first(),
   },
   {
+    name: 'Company /company/payments',
+    path: '/company/payments',
+    role: 'company',
+    getPrimaryControl: (page) => page.getByTestId('ledger-totals-cards'),
+  },
+  {
     name: 'Company /company/profile',
     path: '/company/profile',
     role: 'company',
@@ -198,6 +210,12 @@ const LAYOUT_ROUTES: readonly LayoutRouteCheck[] = [
     role: 'vendor',
     getPrimaryControl: (page) =>
       page.locator('main').getByRole('link', { name: 'RFQ Inbox' }).first(),
+  },
+  {
+    name: 'Vendor /vendor/payments',
+    path: '/vendor/payments',
+    role: 'vendor',
+    getPrimaryControl: (page) => page.getByTestId('ledger-totals-cards'),
   },
   {
     name: 'Vendor /vendor/profile',
@@ -914,6 +932,22 @@ test.describe('Responsive Layout & Mobile Touch Target Checks', () => {
       await expect(backLink).toBeVisible();
       if (testInfo.project.name === 'mobile-chrome') {
         const box = await backLink.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.height).toBeGreaterThanOrEqual(43.8);
+      }
+
+      // 5. /payments/receipt/[paymentId] mobile & desktop fit
+      await hostPage.goto(`/payments/receipt/${t1Payments[0]!.id}`);
+      await expect(hostPage.getByTestId('receipt-card')).toBeVisible();
+      dim = await hostPage.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(dim.scrollWidth).toBeLessThanOrEqual(dim.clientWidth);
+      const printBtn = hostPage.getByTestId('print-receipt-btn');
+      await expect(printBtn).toBeVisible();
+      if (testInfo.project.name === 'mobile-chrome') {
+        const box = await printBtn.boundingBox();
         expect(box).not.toBeNull();
         expect(box!.height).toBeGreaterThanOrEqual(43.8);
       }

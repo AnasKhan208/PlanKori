@@ -31,7 +31,10 @@ import { formatDhakaDate, normalizeTimeToHHMM } from '@/lib/utils/date';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
 import type { MilestoneCardData } from '@/features/payments/components/MilestoneCard';
 import { MilestoneScheduleList } from '@/features/payments/components/MilestoneScheduleList';
-import type { AvailableGateways } from '@/lib/payments/helpers';
+import type {
+  AvailableGateways,
+  PayoutMode,
+} from '@/lib/payments/helpers';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -47,6 +50,7 @@ interface CompanyEventWorkspaceTabsProps {
   execution: CompanyEventExecutionData;
   initialTab?: 'overview' | 'sourcing' | 'checklist' | 'bookings';
   availableGateways?: AvailableGateways;
+  payoutMode?: PayoutMode;
   conversationId?: string | null;
 }
 
@@ -55,6 +59,7 @@ export function CompanyEventWorkspaceTabs({
   execution,
   initialTab = 'sourcing',
   availableGateways = { sslcommerz: false, bkash: false },
+  payoutMode = 'sandbox_auto',
   conversationId = null,
 }: CompanyEventWorkspaceTabsProps) {
   const locale = useLocale();
@@ -272,6 +277,9 @@ export function CompanyEventWorkspaceTabs({
                 perspective="company"
                 track="host_to_company"
                 contractFundable={false}
+                eventStatus={event.status}
+                eventReadyForCompletionAt={event.readyForCompletionAt}
+                payoutMode={payoutMode}
                 conversationId={conversationId}
               />
             </CardContent>
@@ -326,6 +334,7 @@ export function CompanyEventWorkspaceTabs({
                   showMilestones={true}
                   showActions={true}
                   availableGateways={availableGateways}
+                  payoutMode={payoutMode}
                 />
               ))}
             </div>

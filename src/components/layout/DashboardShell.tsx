@@ -91,7 +91,7 @@ const SIDEBAR_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
     { key: 'postEvent', href: '/host/events/new', icon: CalendarPlusIcon },
     { key: 'messages', href: '/messages', icon: MessageSquareIcon },
     { key: 'notifications', href: '/notifications', icon: BellIcon },
-    { key: 'payments', icon: CreditCardIcon, comingSoon: true },
+    { key: 'payments', href: '/host/payments', icon: CreditCardIcon },
     { key: 'disputes', icon: ShieldAlertIcon, comingSoon: true },
   ],
   company: [
@@ -103,6 +103,7 @@ const SIDEBAR_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
     { key: 'companyEvents', href: '/company/events', icon: FolderKanbanIcon },
     { key: 'rfqs', href: '/company/rfqs', icon: FileSpreadsheetIcon },
     { key: 'bookings', href: '/company/bookings', icon: ClipboardListIcon },
+    { key: 'payments', href: '/company/payments', icon: CreditCardIcon },
     { key: 'messages', href: '/messages', icon: MessageSquareIcon },
     { key: 'notifications', href: '/notifications', icon: BellIcon },
     { key: 'analytics', icon: BarChart3Icon, comingSoon: true },
@@ -115,6 +116,7 @@ const SIDEBAR_ITEMS_BY_ROLE: Record<UserRole, NavItemConfig[]> = {
     { key: 'calendar', href: '/vendor/availability', icon: CalendarDaysIcon },
     { key: 'rfqs', href: '/vendor/rfqs', icon: FileSpreadsheetIcon },
     { key: 'bookings', href: '/vendor/bookings', icon: ClipboardListIcon },
+    { key: 'payments', href: '/vendor/payments', icon: CreditCardIcon },
     { key: 'messages', href: '/messages', icon: MessageSquareIcon },
     { key: 'notifications', href: '/notifications', icon: BellIcon },
     { key: 'analytics', icon: BarChart3Icon, comingSoon: true },
@@ -334,7 +336,7 @@ export function DashboardShell({
   return (
     <div className="flex min-h-screen w-full bg-background">
       {/* Desktop Fixed 240px Sidebar (>= 1024px) */}
-      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-60 lg:flex-col lg:border-r lg:border-sidebar-border lg:bg-sidebar">
+      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-60 lg:flex-col lg:border-r lg:border-sidebar-border lg:bg-sidebar print:hidden">
         <div className="flex h-16 items-center justify-between border-b border-sidebar-border px-4">
           <Link
             href="/"
@@ -385,9 +387,9 @@ export function DashboardShell({
       </aside>
 
       {/* Main Content Column */}
-      <div className="flex min-w-0 flex-1 flex-col lg:pl-60">
+      <div className="flex min-w-0 flex-1 flex-col lg:pl-60 print:pl-0">
         {/* Top Header (Mobile + Desktop) */}
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b border-border bg-card/95 px-4 backdrop-blur-sm sm:px-6">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b border-border bg-card/95 px-4 backdrop-blur-sm sm:px-6 print:hidden">
           <div className="flex min-w-0 items-center gap-2 lg:hidden">
             <Link
               href="/"
@@ -434,7 +436,7 @@ export function DashboardShell({
         </header>
 
         {/* Page Body (pb-24 on mobile clears sticky 5-item bottom bar) */}
-        <main className="flex-1 px-4 py-6 pb-24 sm:px-6 lg:pb-8">
+        <main className="flex-1 px-4 py-6 pb-24 sm:px-6 lg:pb-8 print:p-0">
           <div className="mx-auto max-w-5xl">
             {session.plan?.isPaid &&
               (session.plan.expiringSoon || session.plan.isInGrace) && (
@@ -459,7 +461,7 @@ export function DashboardShell({
         {/* Sticky 5-Item Mobile Bottom Navigation Bar (< 1024px) */}
         <nav
           aria-label="Mobile workspace navigation"
-          className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/98 px-1 py-1 backdrop-blur-sm lg:hidden"
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/98 px-1 py-1 backdrop-blur-sm lg:hidden print:hidden"
         >
           <div className="mx-auto grid max-w-lg grid-cols-5 gap-0.5">
             {mobilePrimaryItems.map((item) => {

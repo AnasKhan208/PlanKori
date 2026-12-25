@@ -146,6 +146,7 @@ export type NotificationType =
   | 'booking_cancelled'
   | 'milestone_funded'
   | 'milestone_release_requested'
+  | 'milestone_release_approved'
   | 'milestone_released'
   | 'chat_message'
   | 'subscription_expiring'
@@ -1161,8 +1162,14 @@ export type Database = {
           funded_at: string | null;
           funded_payment_id: string | null;
           release_requested_at: string | null;
+          release_requested_by: string | null;
           release_note: string | null;
+          auto_approve_after: string | null;
+          approved_at: string | null;
+          approved_by: string | null;
+          auto_approved: boolean;
           released_at: string | null;
+          payout_payment_id: string | null;
           refunded_amount: number;
           created_at: string;
           updated_at: string;
@@ -1188,8 +1195,14 @@ export type Database = {
           funded_at?: string | null;
           funded_payment_id?: string | null;
           release_requested_at?: string | null;
+          release_requested_by?: string | null;
           release_note?: string | null;
+          auto_approve_after?: string | null;
+          approved_at?: string | null;
+          approved_by?: string | null;
+          auto_approved?: boolean;
           released_at?: string | null;
+          payout_payment_id?: string | null;
           refunded_amount?: number;
           created_at?: string;
           updated_at?: string;
@@ -1215,8 +1228,14 @@ export type Database = {
           funded_at?: string | null;
           funded_payment_id?: string | null;
           release_requested_at?: string | null;
+          release_requested_by?: string | null;
           release_note?: string | null;
+          auto_approve_after?: string | null;
+          approved_at?: string | null;
+          approved_by?: string | null;
+          auto_approved?: boolean;
           released_at?: string | null;
+          payout_payment_id?: string | null;
           refunded_amount?: number;
           created_at?: string;
           updated_at?: string;
@@ -2009,19 +2028,22 @@ export type Database = {
       platform_settings: {
         Row: {
           key: string;
-          value_numeric: number;
+          value_numeric: number | null;
+          value_text: string | null;
           updated_by: string | null;
           updated_at: string;
         };
         Insert: {
           key: string;
-          value_numeric: number;
+          value_numeric?: number | null;
+          value_text?: string | null;
           updated_by?: string | null;
           updated_at?: string;
         };
         Update: {
           key?: string;
-          value_numeric?: number;
+          value_numeric?: number | null;
+          value_text?: string | null;
           updated_by?: string | null;
           updated_at?: string;
         };
@@ -2321,6 +2343,71 @@ export type Database = {
           event_id: string | null;
           rfq_id: string | null;
           booking_id: string | null;
+        };
+        Relationships: [];
+      };
+      my_payment_ledger: {
+        Row: {
+          id: string;
+          payment_reference: string;
+          purpose: PaymentPurpose;
+          direction: string;
+          gateway: PaymentGateway;
+          amount: number;
+          currency: string;
+          status: PaymentStatus;
+          masked_trx_id: string | null;
+          milestone_id: string | null;
+          subscription_id: string | null;
+          event_id: string | null;
+          booking_id: string | null;
+          event_title: string | null;
+          booking_reference: string | null;
+          milestone_title: string | null;
+          milestone_sequence: number | null;
+          track: EscrowTrack | null;
+          viewer_side: string;
+          counterpart_label: string;
+          gross_amount: number | null;
+          commission_amount: number | null;
+          net_payout_amount: number | null;
+          payout_mode: string | null;
+          paid_at: string | null;
+          created_at: string;
+        };
+        Relationships: [];
+      };
+      my_escrow_milestones_ledger: {
+        Row: {
+          id: string;
+          track: EscrowTrack;
+          event_id: string;
+          bid_id: string | null;
+          booking_id: string | null;
+          viewer_side: string;
+          milestone_type: MilestoneType;
+          title: string;
+          sequence_order: number;
+          percentage: number;
+          gross_amount: number;
+          commission_rate_pct: number | null;
+          commission_amount: number | null;
+          net_payout_amount: number | null;
+          refunded_amount: number;
+          due_date: string;
+          status: MilestoneStatus;
+          funded_at: string | null;
+          funded_payment_id: string | null;
+          release_requested_at: string | null;
+          auto_approve_after: string | null;
+          approved_at: string | null;
+          auto_approved: boolean;
+          released_at: string | null;
+          payout_payment_id: string | null;
+          event_title: string;
+          booking_reference: string | null;
+          counterpart_label: string;
+          created_at: string;
         };
         Relationships: [];
       };
@@ -2960,6 +3047,41 @@ export type Database = {
         Args: {
           p_gateway: PaymentGateway;
           p_raw: Json;
+        };
+        Returns: Json;
+      };
+      get_payout_mode: {
+        Args: Record<string, never>;
+        Returns: string;
+      };
+      request_milestone_release: {
+        Args: {
+          p_milestone_id: string;
+          p_note?: string | null;
+        };
+        Returns: Json;
+      };
+      approve_milestone_release: {
+        Args: {
+          p_milestone_id: string;
+        };
+        Returns: Json;
+      };
+      admin_log_payout: {
+        Args: {
+          p_milestone_id: string;
+          p_reference: string;
+          p_note?: string | null;
+        };
+        Returns: Json;
+      };
+      process_auto_approvals: {
+        Args: Record<string, never>;
+        Returns: number;
+      };
+      get_receipt: {
+        Args: {
+          p_payment_id: string;
         };
         Returns: Json;
       };

@@ -46,6 +46,7 @@ import {
 } from '@/lib/utils/date';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
 import { getAvailableGateways } from '@/features/payments/actions';
+import { getPayoutMode } from '@/features/payments/queries';
 import { MilestoneScheduleList } from '@/features/payments/components/MilestoneScheduleList';
 import type { MilestoneCardData } from '@/features/payments/components/MilestoneCard';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -85,13 +86,15 @@ export default async function HostEventDetailPage({
   const { id } = await params;
   const session = await requireRoleProfile('host');
 
-  const [locale, t, event, quota, availableGateways] = await Promise.all([
-    getLocale(),
-    getTranslations('events.detail'),
-    getHostEventDetail(session.userId, id),
-    getHostMonthlyQuotaSummary(session.userId),
-    getAvailableGateways(),
-  ]);
+  const [locale, t, event, quota, availableGateways, payoutMode] =
+    await Promise.all([
+      getLocale(),
+      getTranslations('events.detail'),
+      getHostEventDetail(session.userId, id),
+      getHostMonthlyQuotaSummary(session.userId),
+      getAvailableGateways(),
+      getPayoutMode(),
+    ]);
 
   if (!event) {
     notFound();
@@ -115,6 +118,9 @@ export default async function HostEventDetailPage({
     ? (awardedConversationMap[event.awardedCompany.id] ?? null)
     : null;
 
+  const finalMilestone =
+    event.milestones.find((m) => m.milestoneType === 'final') ?? null;
+
   const hostCompletionReadiness = showHostProgress
     ? evaluateEventCompletionReadiness({
         eventStatus: event.status,
@@ -126,6 +132,7 @@ export default async function HostEventDetailPage({
           (b) => b.status
         ),
         readyForCompletionAt: event.readyForCompletionAt,
+        finalMilestoneStatus: finalMilestone?.status ?? null,
       })
     : null;
 
@@ -290,6 +297,9 @@ export default async function HostEventDetailPage({
                   contractFundable={
                     event.status === 'awarded' || event.status === 'in_progress'
                   }
+                  eventStatus={event.status}
+                  eventReadyForCompletionAt={event.readyForCompletionAt}
+                  payoutMode={payoutMode}
                   availableGateways={availableGateways}
                   conversationId={awardedConversationId}
                 />
@@ -298,13 +308,15 @@ export default async function HostEventDetailPage({
           </Card>
         )}
 
-      {/* Event Completion Sign-off (S8, only visible when in_progress) */}
+      {/* Event Completion Sign-off (S8/S11b, only visible when in_progress) */}
       {hostCompletionReadiness && event.status === 'in_progress' && (
         <EventCompletionPanel
           eventId={event.id}
           role="host"
           readiness={hostCompletionReadiness}
           readyForCompletionAt={event.readyForCompletionAt}
+          finalMilestone={finalMilestone as MilestoneCardData | null}
+          payoutMode={payoutMode}
         />
       )}
 

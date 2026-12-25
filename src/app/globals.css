@@ -91,3 +91,15 @@ html[lang="bn"] {
     font-family: var(--font-ui-sans);
   }
 }
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

@@ -1,6 +1,10 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type {
+  BookingStatus,
+  EscrowTrack,
+  EventStatus,
   MilestoneStatus,
+  MilestoneType,
   PaymentGateway,
   PaymentStatus,
 } from '@/lib/supabase/database.types';
@@ -261,7 +265,8 @@ export function isTrack2ContractFundable(
   return (
     bookingStatus === 'pending_advance' ||
     bookingStatus === 'confirmed' ||
-    bookingStatus === 'in_delivery'
+    bookingStatus === 'in_delivery' ||
+    bookingStatus === 'delivered'
   );
 }
 
@@ -359,4 +364,266 @@ export function mapPaymentResultState(input: {
     return 'still_confirming';
   }
   return 'confirming';
+}
+
+export type PayoutMode = 'sandbox_auto' | 'admin_manual';
+
+export type ReleaseEligibilityReason =
+  | 'not_funded'
+  | 'already_requested'
+  | 'already_approved'
+  | 'already_released'
+  | 'not_deliverable_booking'
+  | 'not_deliverable_event'
+  | 'contract_inactive';
+
+export interface MilestoneReleaseEligibility {
+  canRequest: boolean;
+  reason?: ReleaseEligibilityReason;
+}
+
+export function getMilestoneReleaseEligibility(input: {
+  track: EscrowTrack;
+  milestoneType: MilestoneType;
+  status: MilestoneStatus;
+  bookingStatus?: BookingStatus | null;
+  eventStatus?: EventStatus | null;
+  eventReadyForCompletionAt?: string | null;
+}): MilestoneReleaseEligibility {
+  if (input.status === 'pending') {
+    return { canRequest: false, reason: 'not_funded' };
+  }
+  if (input.status === 'release_requested') {
+    return { canRequest: false, reason: 'already_requested' };
+  }
+  if (input.status === 'approved_for_release') {
+    return { canRequest: false, reason: 'already_approved' };
+  }
+  if (input.status === 'released') {
+    return { canRequest: false, reason: 'already_released' };
+  }
+  if (input.status !== 'funded') {
+    return { canRequest: false, reason: 'contract_inactive' };
+  }
+
+  if (input.track === 'host_to_company') {
+    if (input.eventStatus !== 'awarded' && input.eventStatus !== 'in_progress') {
+      return { canRequest: false, reason: 'contract_inactive' };
+    }
+    if (
+      input.milestoneType === 'final' &&
+      (input.eventStatus !== 'in_progress' || !input.eventReadyForCompletionAt)
+    ) {
+      return { canRequest: false, reason: 'not_deliverable_event' };
+    }
+    return { canRequest: true };
+  }
+
+  if (
+    input.bookingStatus !== 'confirmed' &&
+    input.bookingStatus !== 'in_delivery' &&
+    input.bookingStatus !== 'delivered'
+  ) {
+    return { canRequest: false, reason: 'contract_inactive' };
+  }
+  if (input.milestoneType === 'final' && input.bookingStatus !== 'delivered') {
+    return { canRequest: false, reason: 'not_deliverable_booking' };
+  }
+  return { canRequest: true };
+}
+
+const AUTO_APPROVE_WINDOW_MS = 72 * 60 * 60 * 1000;
+
+/**
+ * Sets `auto_approve_after = requested_at + 72h` ONLY when the request is made
+ * on or after the service/event date in `Asia/Dhaka` (`YYYY-MM-DD`).
+ */
+export function computeAutoApproveAfter(
+  requestedAtIso: string,
+  serviceOrEventDateYmd: string
+): string | null {
+  const requestedMs = Date.parse(requestedAtIso);
+  if (Number.isNaN(requestedMs) || !/^\d{4}-\d{2}-\d{2}$/.test(serviceOrEventDateYmd)) {
+    return null;
+  }
+  const requestedDhakaDate = getTodayInDhaka(new Date(requestedMs));
+  if (requestedDhakaDate < serviceOrEventDateYmd) {
+    return null;
+  }
+  return new Date(requestedMs + AUTO_APPROVE_WINDOW_MS).toISOString();
+}
+
+export function getSettlementResultState(payoutMode: PayoutMode): {
+  nextMilestoneStatus: 'released' | 'approved_for_release';
+  createsPayoutImmediately: boolean;
+  payoutMetadataMode: 'sandbox_simulated' | null;
+} {
+  if (payoutMode === 'admin_manual') {
+    return {
+      nextMilestoneStatus: 'approved_for_release',
+      createsPayoutImmediately: false,
+      payoutMetadataMode: null,
+    };
+  }
+  return {
+    nextMilestoneStatus: 'released',
+    createsPayoutImmediately: true,
+    payoutMetadataMode: 'sandbox_simulated',
+  };
+}
+
+export function maskGatewayTransactionId(
+  trxId: string | null | undefined
+): string | null {
+  if (!trxId) {
+    return null;
+  }
+  const trimmed = trxId.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  if (trimmed.length <= 4) {
+    return '****';
+  }
+  return `****${trimmed.slice(-4)}`;
+}
+
+function toPaisa(amount: number | null | undefined): number {
+  if (typeof amount !== 'number' || !Number.isFinite(amount)) {
+    return 0;
+  }
+  return Math.round(amount * 100);
+}
+
+function fromPaisa(paisa: number): number {
+  return Math.round(paisa) / 100;
+}
+
+export function computeHostLedgerTotals(
+  milestones: ReadonlyArray<{
+    status: MilestoneStatus;
+    grossAmount: number;
+    refundedAmount?: number | null;
+  }>
+): {
+  paidBdt: number;
+  inEscrowBdt: number;
+  releasedBdt: number;
+  refundedBdt: number;
+} {
+  let inEscrowPaisa = 0;
+  let releasedPaisa = 0;
+  let refundedPaisa = 0;
+
+  for (const m of milestones) {
+    const gross = toPaisa(m.grossAmount);
+    const refunded = toPaisa(m.refundedAmount ?? 0);
+
+    if (
+      m.status === 'funded' ||
+      m.status === 'release_requested' ||
+      m.status === 'approved_for_release' ||
+      m.status === 'disputed'
+    ) {
+      inEscrowPaisa += Math.max(gross - refunded, 0);
+      if (refunded > 0) {
+        refundedPaisa += refunded;
+      }
+    } else if (m.status === 'released') {
+      releasedPaisa += gross;
+    } else if (m.status === 'refunded') {
+      refundedPaisa += refunded > 0 ? refunded : gross;
+    }
+  }
+
+  return {
+    paidBdt: fromPaisa(inEscrowPaisa + releasedPaisa + refundedPaisa),
+    inEscrowBdt: fromPaisa(inEscrowPaisa),
+    releasedBdt: fromPaisa(releasedPaisa),
+    refundedBdt: fromPaisa(refundedPaisa),
+  };
+}
+
+export function computePayeeLedgerTotals(
+  milestones: ReadonlyArray<{
+    status: MilestoneStatus;
+    grossAmount: number;
+    commissionAmount: number;
+    netPayoutAmount: number;
+  }>
+): {
+  releasedNetBdt: number;
+  pendingReleaseNetBdt: number;
+  totalCommissionBdt: number;
+  releasedGrossBdt: number;
+} {
+  let releasedNetPaisa = 0;
+  let pendingReleaseNetPaisa = 0;
+  let totalCommissionPaisa = 0;
+  let releasedGrossPaisa = 0;
+
+  for (const m of milestones) {
+    if (m.status === 'released') {
+      releasedNetPaisa += toPaisa(m.netPayoutAmount);
+      totalCommissionPaisa += toPaisa(m.commissionAmount);
+      releasedGrossPaisa += toPaisa(m.grossAmount);
+    } else if (
+      m.status === 'funded' ||
+      m.status === 'release_requested' ||
+      m.status === 'approved_for_release'
+    ) {
+      pendingReleaseNetPaisa += toPaisa(m.netPayoutAmount);
+    }
+  }
+
+  return {
+    releasedNetBdt: fromPaisa(releasedNetPaisa),
+    pendingReleaseNetBdt: fromPaisa(pendingReleaseNetPaisa),
+    totalCommissionBdt: fromPaisa(totalCommissionPaisa),
+    releasedGrossBdt: fromPaisa(releasedGrossPaisa),
+  };
+}
+
+const CONTACT_LIKE_REGEX = /(@|\+?\d[\d\s\-()]{6,}\d)/;
+
+export function formatReceiptPartyLabel(input: {
+  role: 'host' | 'company' | 'vendor' | 'platform';
+  companyName?: string | null;
+  vendorBusinessName?: string | null;
+  hostFullName?: string | null;
+  isPostAward?: boolean;
+}): string {
+  if (input.role === 'platform') {
+    return 'PlanKori Escrow';
+  }
+  if (input.role === 'company') {
+    const clean = input.companyName?.trim() ?? '';
+    return clean && !CONTACT_LIKE_REGEX.test(clean) ? clean : 'Company';
+  }
+  if (input.role === 'vendor') {
+    const clean = input.vendorBusinessName?.trim() ?? '';
+    return clean && !CONTACT_LIKE_REGEX.test(clean) ? clean : 'Vendor';
+  }
+  if (!input.isPostAward) {
+    return 'Host';
+  }
+  const firstName = (input.hostFullName ?? '').trim().split(/\s+/)[0] ?? '';
+  if (!firstName || CONTACT_LIKE_REGEX.test(firstName)) {
+    return 'Host';
+  }
+  return firstName;
+}
+
+export function formatRemainingAutoApproval(
+  autoApproveAfterIso: string,
+  nowMs: number = Date.now()
+): { expired: boolean; hours: number; minutes: number } {
+  const targetMs = Date.parse(autoApproveAfterIso);
+  if (Number.isNaN(targetMs) || targetMs <= nowMs) {
+    return { expired: true, hours: 0, minutes: 0 };
+  }
+  const diffMin = Math.floor((targetMs - nowMs) / 60_000);
+  const hours = Math.floor(diffMin / 60);
+  const minutes = diffMin % 60;
+  return { expired: false, hours, minutes };
 }

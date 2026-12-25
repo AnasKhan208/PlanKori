@@ -1,29 +1,16 @@
 'use client';
 
 import { useState } from 'react';
-import { zodResolver } from '@hookform/resolvers/zod';
 import {
   AlertTriangleIcon,
-  CheckCircle2Icon,
+  InfoIcon,
   PackageCheckIcon,
   TruckIcon,
 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
-import {
-  confirmBookingCompleted,
-  markDelivered,
-  startDelivery,
-} from '@/features/bookings/actions';
-import { CancelBookingDialog } from '@/features/bookings/components/CancelBookingDialog';
-import {
-  createMarkDeliveredSchema,
-  type MarkDeliveredInput,
-} from '@/features/bookings/schemas';
-import { useRouter } from '@/i18n/navigation';
-import type { BookingStatus } from '@/lib/supabase/database.types';
-import { addDaysToDhakaDate, formatDhakaDate } from '@/lib/utils/date';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -37,6 +24,15 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { markDelivered, startDelivery } from '@/features/bookings/actions';
+import { CancelBookingDialog } from '@/features/bookings/components/CancelBookingDialog';
+import {
+  createMarkDeliveredSchema,
+  type MarkDeliveredInput,
+} from '@/features/bookings/schemas';
+import { useRouter } from '@/i18n/navigation';
+import type { BookingStatus } from '@/lib/supabase/database.types';
+import { addDaysToDhakaDate, formatDhakaDate } from '@/lib/utils/date';
 
 interface DeliveryActionsProps {
   bookingId: string;
@@ -64,7 +60,6 @@ export function DeliveryActions({
 
   const [isPending, setIsPending] = useState(false);
   const [deliverOpen, setDeliverOpen] = useState(false);
-  const [confirmCompleteOpen, setConfirmCompleteOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const deliverSchema = createMarkDeliveredSchema({
@@ -126,24 +121,6 @@ export function DeliveryActions({
       toast.success(t('markedDeliveredToast'));
       setDeliverOpen(false);
       deliverForm.reset({ bookingId, note: '' });
-      router.refresh();
-    } finally {
-      setIsPending(false);
-    }
-  }
-
-  async function handleConfirmCompleted() {
-    setActionError(null);
-    setIsPending(true);
-    try {
-      const result = await confirmBookingCompleted({ bookingId });
-      if (!result.success) {
-        setActionError(result.error.message);
-        toast.error(result.error.message);
-        return;
-      }
-      toast.success(t('confirmedCompletedToast'));
-      setConfirmCompleteOpen(false);
       router.refresh();
     } finally {
       setIsPending(false);
@@ -253,59 +230,18 @@ export function DeliveryActions({
           </Dialog>
         )}
 
-        {perspective === 'company' && status === 'delivered' && (
-          <Dialog
-            open={confirmCompleteOpen}
-            onOpenChange={setConfirmCompleteOpen}
+        {status === 'delivered' && (
+          <div
+            data-testid="booking-delivered-milestone-hint"
+            className="flex items-center gap-2 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-xs font-medium text-foreground"
           >
-            <DialogTrigger
-              render={
-                <Button
-                  type="button"
-                  disabled={isPending || hasDisputedMilestone}
-                  data-testid="open-confirm-booking-completed-btn"
-                  className="min-h-11 gap-1.5 font-semibold"
-                />
-              }
-            >
-              <CheckCircle2Icon className="size-4" />
-              <span>{t('confirmCompletedButton')}</span>
-            </DialogTrigger>
-
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>
-                  {t('confirmCompleteDialogTitle', { ref: bookingReference })}
-                </DialogTitle>
-                <DialogDescription>
-                  {t('confirmCompleteDialogDesc')}
-                </DialogDescription>
-              </DialogHeader>
-
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={isPending}
-                  onClick={() => setConfirmCompleteOpen(false)}
-                  className="min-h-11"
-                >
-                  {t('cancelDialogButton')}
-                </Button>
-                <Button
-                  type="button"
-                  disabled={isPending}
-                  data-testid="submit-confirm-booking-completed-btn"
-                  onClick={handleConfirmCompleted}
-                  className="min-h-11"
-                >
-                  {isPending
-                    ? t('submittingCompleted')
-                    : t('confirmCompletedButton')}
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
+            <InfoIcon className="size-4 shrink-0 text-primary" />
+            <span>
+              {perspective === 'vendor'
+                ? t('vendorDeliveredMilestoneHint')
+                : t('companyDeliveredMilestoneHint')}
+            </span>
+          </div>
         )}
 
         {perspective === 'company' &&

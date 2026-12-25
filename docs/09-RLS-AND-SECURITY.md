@@ -43,9 +43,9 @@
 | 21 | `subscription_plans` | Public (`is_active = true`) or Admin | **None** (Service Role / Migration only) | **None** | **None** |
 | 22 | `subscriptions` | Own (`subscriber_id = auth.uid()`) or Admin (via `get_my_subscription_summary()` / `admin_search_user_subscriptions()`) | **None** (`activate_subscription` / `admin_grant_subscription` RPCs only) | **None** (`schedule_cancel_at_period_end` / `resume_subscription` / `admin_revoke_subscription` / cron RPCs only) | **None** |
 | 23 | `subscription_usage` | Own (`subscriber_id = auth.uid()`) or Admin | **None** (`consume_monthly_quota()` internal RPC only) | **None** | **None** |
-| 30 | `platform_settings` | **None** (`get_public_pricing()` & `get_commission_rate()` only) | **None** | **None** (`admin_set_commission_rate()` RPC only) | **None** |
-| 24 | `escrow_milestones` | `payer_id`, `payee_id`, Parent Event Host (**Track 1 `host_to_company` only** per `ADR-052`), or Admin | **None** (`award_event_to_bid` / `accept_quotation` RPCs only) | **None** (Server/RPC state transitions in S11+) | **None** (immutable) |
-| 25 | `payments` | `payer_id`, `payee_id`, or Admin | **Service Role / Admin only** | **Service Role / Admin only** | None (immutable) |
+| 30 | `platform_settings` | **None** (`get_public_pricing()`, `get_commission_rate()` & `get_payout_mode()` only) | **None** | **None** (`admin_set_commission_rate()` RPC only) | **None** |
+| 24 | `escrow_milestones` | `payer_id`, `payee_id`, Parent Event Host (**Track 1 `host_to_company` only** per `ADR-052`), or Admin | **None** (`award_event_to_bid` / `accept_quotation` RPCs only) | **None** (Server/RPC state transitions only: `complete_payment`, `request_milestone_release`, `approve_milestone_release`, `admin_log_payout`, `process_auto_approvals`) | **None** (immutable) |
+| 25 | `payments` | `payer_id` (beneficiary for `payout`), `payee_id`, or Admin (column-scoped `SELECT`; `my_payment_ledger` & `get_receipt()` recommended) | **Service Role / `SECURITY DEFINER` RPCs only** | **Service Role / `SECURITY DEFINER` RPCs only** | None (immutable) |
 | 26 | `reviews` | Public (`is_public = true`), Reviewer Own, or Admin | Authenticated Participant (`reviewer_id = auth.uid()`) | Reviewer Own (48h window) or Admin | Reviewer Own (48h) or Admin |
 | 27 | `disputes` | `raised_by`, `against_profile_id`, or Admin | `raised_by = auth.uid()` | `raised_by`, `against_profile_id` (rebuttal), or Admin | None |
 | 28 | `audit_logs` | Admin only | **Service Role / `SECURITY DEFINER` only** | None (immutable) | None (immutable) |
@@ -91,10 +91,11 @@ Instead of paying for Upstash/Redis, `public.check_rate_limit(p_key, p_max_reque
 | Negotiation Counter / Revise (`counterQuotation` / `reviseQuotation`) | `quotation-negotiate:<user_id>` | `30` | `1 hour` (3600s) |
 | RFQ Cancel / Decline / Quote Withdraw (`cancelRfq` / `declineRfq` / `withdrawQuotation`) | `rfq-manage:<user_id>` | `30` | `1 hour` (3600s) |
 | Quotation Accept (`acceptQuotation`) | `quotation-accept:<user_id>` | `10` | `1 hour` (3600s) |
-| Booking Delivery & Lifecycle (`startDelivery` / `markDelivered` / `confirmBookingCompleted` / `cancelBooking`) | `booking-action:<user_id>` | `40` | `1 hour` (3600s) |
+| Booking Delivery & Cancel (`startDelivery` / `markDelivered` / `cancelBooking`) | `booking-action:<user_id>` | `40` | `1 hour` (3600s) |
 | Checklist Task Save / Status (`upsertEventTask` / `setTaskStatus`) | `task-write:<user_id>` | `60` | `1 hour` (3600s) |
 | Checklist Reorder (`reorderEventTasks`) | `task-reorder:<user_id>` | `40` | `1 hour` (3600s) |
-| Event Completion Sign-Off (`markEventReady` / `confirmEventCompleted`) | `event-complete:<user_id>` | `20` | `1 hour` (3600s) |
+| Event Ready (`markEventReady`) | `event-complete:<user_id>` | `20` | `1 hour` (3600s) |
+| Milestone Release Request / Approval (`requestMilestoneRelease` / `approveMilestoneRelease`) | `release-req:<user_id>` / `release-app:<user_id>` | `30` | `1 hour` (3600s) |
 | Chat Message Send (DB + Action) | `msg:<user_id>` (DB) & `msg-action:<user_id>` (Action) | `30` | `1 minute` (60s) |
 | Chat Mark-Read (`markConversationRead` / `markNotificationsRead`) | `mark-read:<user_id>` | `120` | `1 hour` (3600s) |
 | File Upload / Signed URL (`sendChatMessage` w/ attachment, `getChatAttachmentUrl`, uploads) | `upload:<user_id>` | `20` | `1 hour` (3600s) |
@@ -124,8 +125,10 @@ Daily cron deletes stale rows in `rate_limit_buckets` where `window_started_at <
    - Confirm `transactionStatus === 'Completed'`, `currency === 'BDT'`, exact BDT paisa match with `payment.amount`, and `merchantInvoiceNumber === payment.payment_reference`.
    - Pass whitelisted payload into atomic `complete_payment()` (`payments.status = 'succeeded'`, sequential `escrow_milestones` funded or `activate_subscription`, late-conflict Track 2 refund recording).
 
-### 5.3 Payments Table Column Exclusion & Production Mock Guard (`S11a`)
-- Browser clients (`anon`/`authenticated`) have zero `INSERT`/`UPDATE`/`DELETE` privileges on `payments`. `GRANT SELECT` explicitly excludes `gateway_raw_payload`, `gateway_session_key`, `gateway_val_id`, and `failure_reason`.
+### 5.3 Payments Table Column Exclusion, Receipts, Payouts & Production Mock Guard (`S11a`, `S11b`)
+- Browser clients (`anon`/`authenticated`) have zero `INSERT`/`UPDATE`/`DELETE` privileges on `payments` or `escrow_milestones`. `GRANT SELECT` on `payments` explicitly excludes `gateway_raw_payload`, `gateway_session_key`, `gateway_val_id`, and `failure_reason`.
+- `get_receipt(p_payment_id)` (`SECURITY DEFINER`) enforces participant/admin ownership (`payer_id = auth.uid() OR payee_id = auth.uid() OR is_admin()`), masks `gateway_trx_id` / `bank_reference` to last 4 chars (`****XXXX`), withholds host/user email/phone/raw payloads, uses S9-safe counterpart labels, and withholds commission breakdowns from payers.
+- `confirm_booking_completed()` and `confirm_event_completed()` (superseded in S11b D5) are revoked from clients; `settle_milestone_release()`, `approve_milestone_release_internal()`, `complete_booking_internal()`, `complete_event_internal()`, and unscheduled `process_auto_approvals()` are granted strictly to `service_role`. `admin_log_payout()` requires `is_admin()` and inserts `audit_logs`.
 - `src/env.ts` (`validateGatewayMockGuard`) throws at startup if `GATEWAY_MOCK_BASE_URL` is configured when `NODE_ENV === 'production'` or `SSLCOMMERZ_IS_LIVE === 'true'`.
 
 ---

@@ -4,6 +4,7 @@ import {
   createTestRunId,
   createThrowawayPendingBookingSetup,
   deleteThrowawayTestUsers,
+  fundAllRemainingMilestonesWithAdmin,
   listAuditLogsForEntityWithAdmin,
   listEventsForHostWithAdmin,
   listEventTasksForEventWithAdmin,
@@ -11,6 +12,8 @@ import {
   readBookingByIdWithAdmin,
   readCompanyByIdWithAdmin,
   readEventByIdWithAdmin,
+  readMilestonesForEventWithAdmin,
+  readPayoutPaymentsForMilestoneWithAdmin,
   readProfileByEmailWithAdmin,
   readTrack2MilestonesForBookingWithAdmin,
   readVendorByIdWithAdmin,
@@ -212,19 +215,43 @@ test.describe('S8 Booking Lifecycle, Date Locking, Execution Checklist & Complet
         vendorPage.getByTestId('booking-delivery-note')
       ).not.toContainText('01711223344');
 
-      // 6. Company confirms booking completed -> completed_bookings_count increments from 0 to 1
+      // 6. Fund remaining Track 2 milestones -> vendor requests final milestone release -> company approves final release -> completed_bookings_count increments from 0 to 1
       const vendBefore = await readVendorByIdWithAdmin(setup.vendor.vendorId);
       expect(vendBefore?.completed_bookings_count).toBe(0);
 
+      const fundedTrack2 = await fundAllRemainingMilestonesWithAdmin({
+        track: 'company_to_vendor',
+        contractId: setup.booking.id,
+        payerEmail: setup.company.email,
+      });
+      const finalTrack2Ms = fundedTrack2.find((m) => m.sequence_order === 3)!;
+
+      await vendorPage.reload();
+      await vendorPage.getByTestId('request-release-btn-3').click();
+      await expect(vendorPage.getByTestId('release-request-dialog')).toBeVisible();
+      await vendorPage
+        .getByTestId('release-note-input')
+        .fill('Final stage setup & banquet dishes handed over.');
+      await vendorPage.getByTestId('submit-release-request-btn').click();
+      await expect(
+        vendorPage.getByTestId('milestone-status-3')
+      ).toContainText('Release Requested');
+
       await companyPage.goto(`/company/bookings/${setup.booking.id}`);
-      await companyPage.getByTestId('open-confirm-booking-completed-btn').click();
-      await companyPage.getByTestId('submit-confirm-booking-completed-btn').click();
+      await expect(
+        companyPage.getByTestId('open-confirm-booking-completed-btn')
+      ).toHaveCount(0);
+      await companyPage.getByTestId('approve-release-btn-3').click();
+      await expect(companyPage.getByTestId('approve-release-dialog')).toBeVisible();
+      await companyPage.getByTestId('submit-approve-release-btn').click();
       await expect(
         companyPage.getByTestId('booking-status-badge').first()
       ).toContainText('Completed');
 
       const vendAfter = await readVendorByIdWithAdmin(setup.vendor.vendorId);
       expect(vendAfter?.completed_bookings_count).toBe(1);
+      const t2Payouts = await readPayoutPaymentsForMilestoneWithAdmin(finalTrack2Ms.id);
+      expect(t2Payouts).toHaveLength(1);
 
       // 7. Host views /host/events/[id] & /host/events -> sees ONLY visible task & category badge, NO internal note/vendor name/amount
       await hostPage.goto(`/host/events/${setup.event.id}`);
@@ -245,9 +272,15 @@ test.describe('S8 Booking Lifecycle, Date Locking, Execution Checklist & Complet
         hostPage.getByTestId('host-checklist-progress-bar')
       ).toContainText('1 / 1 (100%)');
 
-      // 8. Event completion sign-off: Company marks ready -> Host confirms completed -> completed_events_count increments
+      // 8. Event completion sign-off (S11b D5): Fund remaining Track 1 milestones -> Company marks ready & requests final milestone release -> Host approves final release -> completed_events_count increments
       const compBefore = await readCompanyByIdWithAdmin(setup.company.companyId);
       expect(compBefore?.completed_events_count).toBe(0);
+
+      await fundAllRemainingMilestonesWithAdmin({
+        track: 'host_to_company',
+        contractId: setup.event.id,
+        payerEmail: setup.host.email,
+      });
 
       await companyPage.goto(`/company/events/${setup.event.id}?tab=bookings`);
       await companyPage.getByTestId('mark-event-ready-btn').click();
@@ -255,12 +288,35 @@ test.describe('S8 Booking Lifecycle, Date Locking, Execution Checklist & Complet
         companyPage.getByText('Marked Ready')
       ).toBeVisible();
 
+      await companyPage.goto(`/company/events/${setup.event.id}?tab=overview`);
+      await companyPage.getByTestId('request-release-btn-3').click();
+      await expect(companyPage.getByTestId('release-request-dialog')).toBeVisible();
+      await companyPage
+        .getByTestId('release-note-input')
+        .fill('Event concluded cleanly with all vendor bookings closed.');
+      await companyPage.getByTestId('submit-release-request-btn').click();
+      await expect(
+        companyPage.getByTestId('milestone-status-3')
+      ).toContainText('Release Requested');
+
       await hostPage.reload();
-      await hostPage.getByTestId('open-confirm-event-completed-btn').click();
-      await hostPage.getByTestId('submit-confirm-event-completed-btn').click();
+      await expect(
+        hostPage.getByTestId('open-confirm-event-completed-btn')
+      ).toHaveCount(0);
+      await hostPage.getByTestId('panel-approve-final-btn').click();
+      await expect(hostPage.getByTestId('approve-release-dialog')).toBeVisible();
+      await hostPage.getByTestId('submit-approve-release-btn').click();
       await expect(
         hostPage.getByTestId('event-completion-panel')
       ).toBeHidden({ timeout: 20_000 });
+
+      const t1Milestones = (await readMilestonesForEventWithAdmin(setup.event.id)).filter(
+        (m) => m.track === 'host_to_company'
+      );
+      const t1Final = t1Milestones.find((m) => m.milestone_type === 'final')!;
+      expect(t1Final.status).toBe('released');
+      const t1Payouts = await readPayoutPaymentsForMilestoneWithAdmin(t1Final.id);
+      expect(t1Payouts).toHaveLength(1);
 
       const completedEvt = await readEventByIdWithAdmin(setup.event.id);
       expect(completedEvt?.status).toBe('completed');

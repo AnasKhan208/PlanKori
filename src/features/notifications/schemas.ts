@@ -23,6 +23,7 @@ export const ALL_NOTIFICATION_TYPES: readonly NotificationType[] = [
   'booking_cancelled',
   'milestone_funded',
   'milestone_release_requested',
+  'milestone_release_approved',
   'milestone_released',
   'chat_message',
   'subscription_expiring',

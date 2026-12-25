@@ -538,6 +538,17 @@ GRANT SELECT (
   updated_at
 ) ON TABLE public.payments TO authenticated;
 
+-- Owner-rights security_barrier ledger helper views (S11b, ADR-080)
+REVOKE ALL ON public.my_payment_ledger FROM PUBLIC, anon;
+GRANT SELECT ON public.my_payment_ledger TO authenticated, service_role;
+
+REVOKE ALL ON public.my_escrow_milestones_ledger FROM PUBLIC, anon;
+GRANT SELECT ON public.my_escrow_milestones_ledger TO authenticated, service_role;
+
+-- S11b RPC privilege summary (0012):
+--   Client-callable (authenticated): get_payout_mode, request_milestone_release, approve_milestone_release, admin_log_payout (checks is_admin()), get_receipt
+--   Revoked from clients (service_role / internal only): confirm_booking_completed, confirm_event_completed, complete_booking_internal, complete_event_internal, settle_milestone_release, approve_milestone_release_internal, process_auto_approvals
+
 -- 4.16 Reviews & Disputes
 CREATE POLICY "reviews_select" ON public.reviews
   FOR SELECT USING (is_public = true OR reviewer_id = auth.uid() OR public.is_admin());

@@ -6,8 +6,10 @@ import {
   GavelIcon,
   MailIcon,
   ShieldCheckIcon,
+  WalletIcon,
 } from 'lucide-react';
 import { getLocale, getTranslations } from 'next-intl/server';
+import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
 import { requireRoleProfile } from '@/features/auth/queries';
 import { CompanyDashboardQuotaSection } from '@/features/bidding/components/CompanyDashboardQuotaSection';
 import { JobCard } from '@/features/bidding/components/JobCard';
@@ -16,6 +18,7 @@ import { getCompanyDashboardData } from '@/features/bidding/queries';
 import { ProgressBar } from '@/features/bookings/components/ProgressBar';
 import { getCompanyDashboardActiveEventsProgress } from '@/features/bookings/queries';
 import { EventStatusBadge } from '@/features/events/components/EventStatusBadge';
+import { getCompanyNetPayoutsTotal } from '@/features/payments/queries';
 import { getCompanyVerificationSummary } from '@/features/profiles/queries';
 import { CompanyRfqQuotaSection } from '@/features/rfq/components/RfqQuotaSections';
 import { getCompanyS7DashboardStats } from '@/features/rfq/queries';
@@ -40,15 +43,23 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function CompanyDashboardPage() {
   const session = await requireRoleProfile('company');
-  const [locale, t, summary, data, s7Stats, activeEventsProgress] =
-    await Promise.all([
-      getLocale(),
-      getTranslations('bidding.dashboard'),
-      getCompanyVerificationSummary(session.userId),
-      getCompanyDashboardData(session.userId),
-      getCompanyS7DashboardStats(session.userId),
-      getCompanyDashboardActiveEventsProgress(session.userId),
-    ]);
+  const [
+    locale,
+    t,
+    summary,
+    data,
+    s7Stats,
+    activeEventsProgress,
+    netPayoutsBdt,
+  ] = await Promise.all([
+    getLocale(),
+    getTranslations('bidding.dashboard'),
+    getCompanyVerificationSummary(session.userId),
+    getCompanyDashboardData(session.userId),
+    getCompanyS7DashboardStats(session.userId),
+    getCompanyDashboardActiveEventsProgress(session.userId),
+    getCompanyNetPayoutsTotal(session.userId),
+  ]);
 
   const fmtNum = (n: number) =>
     locale === 'bn' ? toBengaliDigits(String(n)) : String(n);
@@ -104,7 +115,7 @@ export default async function CompanyDashboardPage() {
       )}
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Card className="border-border bg-card shadow-xs">
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center justify-between text-xs font-semibold">
@@ -194,6 +205,30 @@ export default async function CompanyDashboardPage() {
             </CardHeader>
             <CardContent className="pt-0 text-xs text-muted-foreground">
               {t('kpiPendingQuotesHint')}
+            </CardContent>
+          </Card>
+        </Link>
+
+        <Link
+          href="/company/payments"
+          data-testid="company-net-payouts-kpi"
+          className="block rounded-xl focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <Card className="h-full border-border bg-card shadow-xs transition-colors hover:border-primary/40">
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center justify-between text-xs font-semibold">
+                <span>{t('kpiPayoutsLabel')}</span>
+                <WalletIcon className="size-4 text-emerald-600" />
+              </CardDescription>
+              <CardTitle
+                data-testid="company-net-payouts-value"
+                className="text-2xl font-extrabold text-foreground"
+              >
+                <CurrencyDisplay amount={netPayoutsBdt} />
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-0 text-xs text-muted-foreground">
+              {t('kpiPayoutsHint')}
             </CardContent>
           </Card>
         </Link>

@@ -1,5 +1,6 @@
 import 'server-only';
 import { cache } from 'react';
+import { getHostEscrowProtectedTotal } from '@/features/payments/queries';
 import {
   getActiveSubscriptionWithUsage,
   getPublicPricingData,
@@ -92,6 +93,15 @@ export interface EscrowMilestoneItem {
   status: MilestoneStatus;
   fundedAt?: string | null;
   fundedPaymentId?: string | null;
+  releaseRequestedAt?: string | null;
+  releaseRequestedBy?: string | null;
+  releaseNote?: string | null;
+  autoApproveAfter?: string | null;
+  approvedAt?: string | null;
+  approvedBy?: string | null;
+  autoApproved?: boolean;
+  releasedAt?: string | null;
+  payoutPaymentId?: string | null;
 }
 
 export interface InvitableCompanyItem {
@@ -706,7 +716,7 @@ export const getHostEventDetail = cache(
         supabase
           .from('escrow_milestones')
           .select(
-            'id, track, event_id, bid_id, booking_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status, funded_at, funded_payment_id'
+            'id, track, event_id, bid_id, booking_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status, funded_at, funded_payment_id, release_requested_at, release_requested_by, release_note, auto_approve_after, approved_at, approved_by, auto_approved, released_at, payout_payment_id'
           )
           .eq('event_id', eventId)
           .eq('track', 'host_to_company')
@@ -794,6 +804,15 @@ export const getHostEventDetail = cache(
         status: m.status,
         fundedAt: m.funded_at,
         fundedPaymentId: m.funded_payment_id,
+        releaseRequestedAt: m.release_requested_at,
+        releaseRequestedBy: m.release_requested_by,
+        releaseNote: m.release_note,
+        autoApproveAfter: m.auto_approve_after,
+        approvedAt: m.approved_at,
+        approvedBy: m.approved_by,
+        autoApproved: m.auto_approved,
+        releasedAt: m.released_at,
+        payoutPaymentId: m.payout_payment_id,
       })
     );
 
@@ -826,7 +845,7 @@ export async function getHostDashboardData(
   const supabase = await createServerSupabase();
   const todayDhaka = getTodayInDhaka();
 
-  const [eventsRes, quota] = await Promise.all([
+  const [eventsRes, quota, escrowProtectedBdt] = await Promise.all([
     supabase
       .from('events')
       .select('*, event_categories ( id, slug, name_en, name_bn )')
@@ -834,6 +853,7 @@ export async function getHostDashboardData(
       .is('deleted_at', null)
       .order('created_at', { ascending: false }),
     getHostMonthlyQuotaSummary(userId),
+    getHostEscrowProtectedTotal(userId),
   ]);
 
   const rows = eventsRes.data ?? [];
@@ -957,8 +977,7 @@ export async function getHostDashboardData(
   return {
     activeEventsCount,
     bidsAwaitingReviewCount,
-    // S11 introduces escrow funding (`payments`); milestones are created in S5
-    escrowProtectedBdt: 0,
+    escrowProtectedBdt,
     upcomingEvent: upcomingCandidate,
     quota,
     eventsWaitingDecision,
