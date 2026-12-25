@@ -8,6 +8,7 @@ import { getCompanyEventExecutionData } from '@/features/bookings/queries';
 import { OpenChatButton } from '@/features/chat/components/OpenChatButton';
 import { getCompanyEventConversationMap } from '@/features/chat/queries';
 import { getAvailableGateways } from '@/features/payments/actions';
+import { getPayoutMode } from '@/features/payments/queries';
 import { CompanyEventWorkspaceTabs } from '@/features/rfq/components/CompanyEventWorkspaceTabs';
 import { getCompanyAwardedEventDetail } from '@/features/rfq/queries';
 import { Link } from '@/i18n/navigation';
@@ -50,19 +51,26 @@ export default async function CompanyAwardedEventDetailPage({
     notFound();
   }
 
-  const [execution, conversationMap, availableGateways] = await Promise.all([
-    getCompanyEventExecutionData({
-      userId: session.userId,
-      companyId: compContext.companyId,
-      eventId: detail.event.id,
-      eventStatus: detail.event.status,
-      eventDate: detail.event.eventDate,
-      eventEndDate: detail.event.eventEndDate,
-      readyForCompletionAt: detail.event.readyForCompletionAt,
-    }),
-    getCompanyEventConversationMap([detail.event.id]),
-    getAvailableGateways(),
-  ]);
+  const finalMilestoneStatus =
+    detail.track1Milestones.find((m) => m.milestoneType === 'final')?.status ??
+    null;
+
+  const [execution, conversationMap, availableGateways, payoutMode] =
+    await Promise.all([
+      getCompanyEventExecutionData({
+        userId: session.userId,
+        companyId: compContext.companyId,
+        eventId: detail.event.id,
+        eventStatus: detail.event.status,
+        eventDate: detail.event.eventDate,
+        eventEndDate: detail.event.eventEndDate,
+        readyForCompletionAt: detail.event.readyForCompletionAt,
+        finalMilestoneStatus,
+      }),
+      getCompanyEventConversationMap([detail.event.id]),
+      getAvailableGateways(),
+      getPayoutMode(),
+    ]);
 
   const conversationId = conversationMap[detail.event.id] ?? null;
 
@@ -96,6 +104,7 @@ export default async function CompanyAwardedEventDetailPage({
         execution={execution}
         initialTab={initialTab}
         availableGateways={availableGateways}
+        payoutMode={payoutMode}
         conversationId={conversationId}
       />
     </div>

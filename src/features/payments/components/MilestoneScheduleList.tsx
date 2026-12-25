@@ -3,16 +3,22 @@
 import { useState } from 'react';
 import { ShieldCheckIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { ApproveReleaseDialog } from '@/features/payments/components/ApproveReleaseDialog';
 import { ContactsUnlockedNotice } from '@/features/payments/components/ContactsUnlockedNotice';
 import {
   MilestoneCard,
   type MilestoneCardData,
 } from '@/features/payments/components/MilestoneCard';
 import { PayMilestoneDialog } from '@/features/payments/components/PayMilestoneDialog';
+import { ReleaseRequestDialog } from '@/features/payments/components/ReleaseRequestDialog';
+import { SandboxPayoutBanner } from '@/features/payments/components/SandboxPayoutBanner';
 import {
   getMilestonePayEligibility,
+  getMilestoneReleaseEligibility,
   type AvailableGateways,
+  type PayoutMode,
 } from '@/lib/payments/helpers';
+import type { BookingStatus, EventStatus } from '@/lib/supabase/database.types';
 import { cn } from '@/lib/utils';
 
 interface MilestoneScheduleListProps {
@@ -20,6 +26,10 @@ interface MilestoneScheduleListProps {
   perspective: 'host' | 'company' | 'vendor';
   track: 'host_to_company' | 'company_to_vendor';
   contractFundable: boolean;
+  bookingStatus?: BookingStatus | null;
+  eventStatus?: EventStatus | null;
+  eventReadyForCompletionAt?: string | null;
+  payoutMode?: PayoutMode;
   availableGateways?: AvailableGateways;
   conversationId?: string | null;
   className?: string;
@@ -30,6 +40,10 @@ export function MilestoneScheduleList({
   perspective,
   track,
   contractFundable,
+  bookingStatus,
+  eventStatus,
+  eventReadyForCompletionAt,
+  payoutMode = 'sandbox_auto',
   availableGateways = { sslcommerz: false, bkash: false },
   conversationId,
   className,
@@ -38,8 +52,29 @@ export function MilestoneScheduleList({
   const tPay = useTranslations('payments.milestones');
   const [selectedMilestone, setSelectedMilestone] =
     useState<MilestoneCardData | null>(null);
+  const [releaseTarget, setReleaseTarget] =
+    useState<MilestoneCardData | null>(null);
+  const [approveTarget, setApproveTarget] =
+    useState<MilestoneCardData | null>(null);
+  const [milestonePatches, setMilestonePatches] = useState<
+    Record<
+      string,
+      {
+        baseStatus: MilestoneCardData['status'];
+        patch: Partial<MilestoneCardData>;
+      }
+    >
+  >({});
 
-  const sorted = [...milestones].sort(
+  const effectiveMilestones = milestones.map((m) => {
+    const entry = milestonePatches[m.id];
+    if (entry && m.status === entry.baseStatus) {
+      return { ...m, ...entry.patch };
+    }
+    return m;
+  });
+
+  const sorted = [...effectiveMilestones].sort(
     (a, b) => a.sequenceOrder - b.sequenceOrder
   );
 
@@ -58,6 +93,15 @@ export function MilestoneScheduleList({
         m.status === 'released')
   );
 
+  const showSandboxBanner =
+    payoutMode === 'sandbox_auto' &&
+    sorted.some(
+      (m) =>
+        m.status === 'release_requested' ||
+        m.status === 'approved_for_release' ||
+        m.status === 'released'
+    );
+
   return (
     <div
       data-testid={`milestone-schedule-${perspective}`}
@@ -71,10 +115,14 @@ export function MilestoneScheduleList({
           <ShieldCheckIcon className="mt-0.5 size-4 shrink-0 text-primary" />
           <div className="space-y-0.5">
             <p className="font-bold">{tEscrow('hostFeeNote')}</p>
-            <p className="text-muted-foreground">{tPay('hostEscrowProtectionDesc')}</p>
+            <p className="text-muted-foreground">
+              {tPay('hostEscrowProtectionDesc')}
+            </p>
           </div>
         </div>
       )}
+
+      {showSandboxBanner && <SandboxPayoutBanner />}
 
       {advanceFunded && (
         <ContactsUnlockedNotice track={track} conversationId={conversationId} />
@@ -92,21 +140,85 @@ export function MilestoneScheduleList({
               perspective={perspective}
               showCommission={showCommission}
               isPayer={isPayer}
-              eligibility={getMilestonePayEligibility(m, sorted, contractFundable)}
+              eligibility={getMilestonePayEligibility(
+                m,
+                sorted,
+                contractFundable
+              )}
+              releaseEligibility={getMilestoneReleaseEligibility({
+                track,
+                milestoneType: m.milestoneType,
+                status: m.status,
+                bookingStatus,
+                eventStatus,
+                eventReadyForCompletionAt,
+              })}
               onPayClick={(target) => setSelectedMilestone(target)}
+              onRequestReleaseClick={(target) => setReleaseTarget(target)}
+              onApproveReleaseClick={(target) => setApproveTarget(target)}
             />
           </div>
         ))}
       </div>
 
       {isPayer && (
-        <PayMilestoneDialog
-          open={selectedMilestone !== null}
+        <>
+          <PayMilestoneDialog
+            open={selectedMilestone !== null}
+            onOpenChange={(open) => {
+              if (!open) setSelectedMilestone(null);
+            }}
+            milestone={selectedMilestone}
+            availableGateways={availableGateways}
+          />
+          <ApproveReleaseDialog
+            open={approveTarget !== null}
+            onOpenChange={(open) => {
+              if (!open) setApproveTarget(null);
+            }}
+            milestone={approveTarget}
+            showCommission={showCommission}
+            payoutMode={payoutMode}
+            onSuccess={(res) => {
+              if (!approveTarget) return;
+              const baseStatus = approveTarget.status;
+              setMilestonePatches((prev) => ({
+                ...prev,
+                [res.milestoneId]: {
+                  baseStatus,
+                  patch: {
+                    status: res.status,
+                    payoutPaymentId: res.payoutPaymentId,
+                  },
+                },
+              }));
+            }}
+          />
+        </>
+      )}
+
+      {!isPayer && (
+        <ReleaseRequestDialog
+          open={releaseTarget !== null}
           onOpenChange={(open) => {
-            if (!open) setSelectedMilestone(null);
+            if (!open) setReleaseTarget(null);
           }}
-          milestone={selectedMilestone}
-          availableGateways={availableGateways}
+          milestone={releaseTarget}
+          onSuccess={(res) => {
+            if (!releaseTarget) return;
+            const baseStatus = releaseTarget.status;
+            setMilestonePatches((prev) => ({
+              ...prev,
+              [res.milestoneId]: {
+                baseStatus,
+                patch: {
+                  status: res.status,
+                  releaseRequestedAt: res.releaseRequestedAt,
+                  autoApproveAfter: res.autoApproveAfter,
+                },
+              },
+            }));
+          }}
         />
       )}
     </div>

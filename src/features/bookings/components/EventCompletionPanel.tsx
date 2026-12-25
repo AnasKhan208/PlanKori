@@ -4,19 +4,10 @@ import { useState } from 'react';
 import {
   AlertTriangleIcon,
   CheckCircle2Icon,
-  CircleDashedIcon,
   ShieldCheckIcon,
 } from 'lucide-react';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
-import {
-  confirmEventCompleted,
-  markEventReady,
-} from '@/features/bookings/actions';
-import { useRouter } from '@/i18n/navigation';
-import type { EventCompletionReadiness } from '@/lib/constants/state-transitions';
-import { toBengaliDigits } from '@/lib/utils/currency';
-import { formatDhakaDateTime } from '@/lib/utils/date';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -26,21 +17,21 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
+import { markEventReady } from '@/features/bookings/actions';
+import { ApproveReleaseDialog } from '@/features/payments/components/ApproveReleaseDialog';
+import { CompletionConditionsList } from '@/features/payments/components/CompletionConditionsList';
+import type { MilestoneCardData } from '@/features/payments/components/MilestoneCard';
+import { useRouter } from '@/i18n/navigation';
+import type { EventCompletionReadiness } from '@/lib/constants/state-transitions';
+import type { PayoutMode } from '@/lib/payments/helpers';
 
 interface EventCompletionPanelProps {
   eventId: string;
   role: 'company' | 'host';
   readiness: EventCompletionReadiness;
   readyForCompletionAt: string | null;
+  finalMilestone?: MilestoneCardData | null;
+  payoutMode?: PayoutMode;
 }
 
 export function EventCompletionPanel({
@@ -48,20 +39,19 @@ export function EventCompletionPanel({
   role,
   readiness,
   readyForCompletionAt,
+  finalMilestone = null,
+  payoutMode = 'sandbox_auto',
 }: EventCompletionPanelProps) {
-  const locale = useLocale();
   const router = useRouter();
   const t = useTranslations('bookings.completion');
+  const tRel = useTranslations('payments.release');
   const [isPending, setIsPending] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [approveOpen, setApproveOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!readiness.isEventInProgress) {
     return null;
   }
-
-  const fmt = (n: number) =>
-    locale === 'bn' ? toBengaliDigits(String(n)) : String(n);
 
   async function handleMarkReady() {
     setErrorMsg(null);
@@ -79,50 +69,6 @@ export function EventCompletionPanel({
       setIsPending(false);
     }
   }
-
-  async function handleConfirmCompleted() {
-    setErrorMsg(null);
-    setIsPending(true);
-    try {
-      const result = await confirmEventCompleted({ eventId });
-      if (!result.success) {
-        setErrorMsg(result.error.message);
-        toast.error(result.error.message);
-        return;
-      }
-      toast.success(t('confirmedCompletedToast'));
-      setConfirmOpen(false);
-      router.refresh();
-    } finally {
-      setIsPending(false);
-    }
-  }
-
-  const conditions = [
-    {
-      key: 'datePassed',
-      met: readiness.hasEventDatePassed,
-      label: t('conditionDatePassed'),
-    },
-    {
-      key: 'bookingsClosed',
-      met: readiness.allBookingsClosed,
-      label: readiness.allBookingsClosed
-        ? t('conditionBookingsClosedMet')
-        : t('conditionBookingsClosedUnmet', {
-            count: fmt(readiness.openBookingsCount),
-          }),
-    },
-    {
-      key: 'readyMarked',
-      met: readiness.isReadyMarked,
-      label: readyForCompletionAt
-        ? t('conditionReadyMarkedMet', {
-            datetime: formatDhakaDateTime(readyForCompletionAt, locale),
-          })
-        : t('conditionReadyMarkedUnmet'),
-    },
-  ];
 
   return (
     <Card
@@ -147,31 +93,10 @@ export function EventCompletionPanel({
           </Alert>
         )}
 
-        <ul className="space-y-2">
-          {conditions.map((cond) => (
-            <li
-              key={cond.key}
-              data-testid={`completion-condition-${cond.key}`}
-              data-met={cond.met ? 'true' : 'false'}
-              className="flex items-center gap-2.5 rounded-xl border border-border bg-muted/25 px-3.5 py-2.5 text-xs sm:text-sm"
-            >
-              {cond.met ? (
-                <CheckCircle2Icon className="size-4 shrink-0 text-emerald-600" />
-              ) : (
-                <CircleDashedIcon className="size-4 shrink-0 text-muted-foreground" />
-              )}
-              <span
-                className={
-                  cond.met
-                    ? 'font-semibold text-foreground'
-                    : 'text-muted-foreground'
-                }
-              >
-                {cond.label}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <CompletionConditionsList
+          readiness={readiness}
+          readyForCompletionAt={readyForCompletionAt}
+        />
 
         {role === 'company' && (
           <div className="flex flex-wrap items-center gap-3">
@@ -192,53 +117,30 @@ export function EventCompletionPanel({
           </div>
         )}
 
-        {role === 'host' && (
-          <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-            <DialogTrigger
-              render={
-                <Button
-                  type="button"
-                  disabled={isPending || !readiness.canHostConfirmCompleted}
-                  data-testid="open-confirm-event-completed-btn"
-                  className="min-h-11 gap-1.5 px-5 font-semibold"
-                />
-              }
-            >
-              <CheckCircle2Icon className="size-4" />
-              <span>{t('confirmCompletedButton')}</span>
-            </DialogTrigger>
+        {role === 'host' &&
+          finalMilestone &&
+          finalMilestone.status === 'release_requested' && (
+            <>
+              <Button
+                type="button"
+                disabled={isPending || !readiness.canHostApproveFinalAndComplete}
+                onClick={() => setApproveOpen(true)}
+                data-testid="panel-approve-final-btn"
+                className="min-h-11 gap-1.5 px-5 font-semibold"
+              >
+                <CheckCircle2Icon className="size-4" />
+                <span>{tRel('approveTrack1FinalButton')}</span>
+              </Button>
 
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>{t('confirmDialogTitle')}</DialogTitle>
-                <DialogDescription>{t('confirmDialogDesc')}</DialogDescription>
-              </DialogHeader>
-
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={isPending}
-                  onClick={() => setConfirmOpen(false)}
-                  className="min-h-11"
-                >
-                  {t('cancelDialogButton')}
-                </Button>
-                <Button
-                  type="button"
-                  disabled={isPending}
-                  data-testid="submit-confirm-event-completed-btn"
-                  onClick={handleConfirmCompleted}
-                  className="min-h-11 font-semibold"
-                >
-                  {isPending
-                    ? t('submittingConfirmButton')
-                    : t('confirmCompletedButton')}
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-        )}
+              <ApproveReleaseDialog
+                open={approveOpen}
+                onOpenChange={setApproveOpen}
+                milestone={finalMilestone}
+                showCommission={false}
+                payoutMode={payoutMode}
+              />
+            </>
+          )}
       </CardContent>
     </Card>
   );

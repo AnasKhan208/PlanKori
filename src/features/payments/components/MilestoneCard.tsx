@@ -4,23 +4,38 @@ import {
   CheckCircle2Icon,
   ClockIcon,
   CreditCardIcon,
+  FileTextIcon,
   LockIcon,
   RotateCcwIcon,
+  SendIcon,
 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import type { MilestoneStepperItem } from '@/components/shared/EscrowMilestoneStepper';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { formatDhakaDate } from '@/lib/utils/date';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { ReleaseCountdown } from '@/features/payments/components/ReleaseCountdown';
+import { Link } from '@/i18n/navigation';
+import type {
+  MilestonePayEligibility,
+  MilestoneReleaseEligibility,
+} from '@/lib/payments/helpers';
 import type { MilestoneStatus } from '@/lib/supabase/database.types';
-import type { MilestonePayEligibility } from '@/lib/payments/helpers';
 import { cn } from '@/lib/utils';
+import { formatDhakaDate } from '@/lib/utils/date';
 
 export interface MilestoneCardData extends MilestoneStepperItem {
   id: string;
   track: 'host_to_company' | 'company_to_vendor';
   fundedAt?: string | null;
+  fundedPaymentId?: string | null;
+  releaseRequestedAt?: string | null;
+  releaseNote?: string | null;
+  autoApproveAfter?: string | null;
+  approvedAt?: string | null;
+  autoApproved?: boolean;
+  releasedAt?: string | null;
+  payoutPaymentId?: string | null;
 }
 
 interface MilestoneCardProps {
@@ -29,7 +44,10 @@ interface MilestoneCardProps {
   showCommission: boolean;
   isPayer: boolean;
   eligibility: MilestonePayEligibility;
+  releaseEligibility: MilestoneReleaseEligibility;
   onPayClick?: (milestone: MilestoneCardData) => void;
+  onRequestReleaseClick?: (milestone: MilestoneCardData) => void;
+  onApproveReleaseClick?: (milestone: MilestoneCardData) => void;
 }
 
 function getStatusVariant(
@@ -59,16 +77,49 @@ export function MilestoneCard({
   showCommission,
   isPayer,
   eligibility,
+  releaseEligibility,
   onPayClick,
+  onRequestReleaseClick,
+  onApproveReleaseClick,
 }: MilestoneCardProps) {
   const locale = useLocale();
   const tEscrow = useTranslations('bidding.escrow');
   const tPay = useTranslations('payments.milestones');
+  const tRel = useTranslations('payments.release');
 
   const isCompleted =
     milestone.status === 'released' ||
     milestone.status === 'approved_for_release' ||
-    milestone.status === 'funded';
+    milestone.status === 'funded' ||
+    milestone.status === 'release_requested';
+
+  const isTrack1Final =
+    milestone.track === 'host_to_company' &&
+    milestone.milestoneType === 'final';
+
+  const receiptPaymentId = isPayer
+    ? milestone.fundedPaymentId
+    : (milestone.payoutPaymentId ?? null);
+
+  function getDisabledReleaseReasonText() {
+    switch (releaseEligibility.reason) {
+      case 'not_funded':
+        return tRel('reasonNotFunded');
+      case 'not_deliverable_booking':
+        return tRel('reasonBookingNotDelivered');
+      case 'not_deliverable_event':
+        return tRel('reasonEventNotReady');
+      case 'already_requested':
+        return tRel('reasonAlreadyRequested');
+      case 'already_approved':
+        return tRel('reasonAwaitingPayout');
+      case 'already_released':
+        return tRel('reasonAlreadyReleased');
+      case 'contract_inactive':
+      default:
+        return tRel('reasonContractInactive');
+    }
+  }
 
   return (
     <div
@@ -181,7 +232,42 @@ export function MilestoneCard({
               })}
             </p>
           )}
+          {milestone.releasedAt && (
+            <p
+              data-testid={`milestone-released-at-${milestone.sequenceOrder}`}
+              className="font-medium text-emerald-800"
+            >
+              {tRel('releasedOn', {
+                date: formatDhakaDate(
+                  milestone.releasedAt.slice(0, 10),
+                  locale
+                ),
+              })}
+              {milestone.autoApproved ? ` · ${tRel('autoApprovedTag')}` : ''}
+            </p>
+          )}
         </div>
+
+        {milestone.releaseNote &&
+          (milestone.status === 'release_requested' ||
+            milestone.status === 'approved_for_release' ||
+            milestone.status === 'released') && (
+            <div
+              data-testid={`milestone-release-note-${milestone.sequenceOrder}`}
+              className="rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-[11px] text-foreground"
+            >
+              <span className="font-semibold">{tRel('noteDisplayPrefix')}: </span>
+              <span>{milestone.releaseNote}</span>
+            </div>
+          )}
+
+        {milestone.status === 'release_requested' &&
+          milestone.autoApproveAfter && (
+            <ReleaseCountdown
+              autoApproveAfter={milestone.autoApproveAfter}
+              sequenceOrder={milestone.sequenceOrder}
+            />
+          )}
 
         {milestone.status === 'refunded' && (
           <p className="flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-50/70 px-2.5 py-1.5 text-[11px] font-medium text-amber-900">
@@ -191,46 +277,168 @@ export function MilestoneCard({
         )}
       </div>
 
-      {isPayer && milestone.status === 'pending' && (
-        <div className="space-y-1.5 border-t border-border pt-3">
-          {eligibility.payable ? (
-            <Button
-              type="button"
-              onClick={() => onPayClick?.(milestone)}
-              data-testid={`pay-milestone-btn-${milestone.sequenceOrder}`}
-              className="min-h-11 w-full gap-1.5 font-semibold"
-            >
-              <CreditCardIcon className="size-4" />
-              <span>
-                {milestone.sequenceOrder === 1
-                  ? tPay('payAdvanceButton')
-                  : tPay('payMilestoneButton')}
-              </span>
-            </Button>
-          ) : (
-            <>
+      {/* Action footer */}
+      <div className="space-y-2 border-t border-border pt-3">
+        {isPayer && milestone.status === 'pending' && (
+          <>
+            {eligibility.payable ? (
               <Button
                 type="button"
-                disabled
-                variant="outline"
-                data-testid={`pay-milestone-disabled-${milestone.sequenceOrder}`}
+                onClick={() => onPayClick?.(milestone)}
+                data-testid={`pay-milestone-btn-${milestone.sequenceOrder}`}
                 className="min-h-11 w-full gap-1.5 font-semibold"
               >
-                <LockIcon className="size-4" />
-                <span>{tPay('payMilestoneButton')}</span>
+                <CreditCardIcon className="size-4" />
+                <span>
+                  {milestone.sequenceOrder === 1
+                    ? tPay('payAdvanceButton')
+                    : tPay('payMilestoneButton')}
+                </span>
               </Button>
-              <p
-                data-testid={`pay-milestone-reason-${milestone.sequenceOrder}`}
-                className="text-[11px] text-muted-foreground"
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  disabled
+                  variant="outline"
+                  data-testid={`pay-milestone-disabled-${milestone.sequenceOrder}`}
+                  className="min-h-11 w-full gap-1.5 font-semibold"
+                >
+                  <LockIcon className="size-4" />
+                  <span>{tPay('payMilestoneButton')}</span>
+                </Button>
+                <p
+                  data-testid={`pay-milestone-reason-${milestone.sequenceOrder}`}
+                  className="text-[11px] text-muted-foreground"
+                >
+                  {eligibility.reason === 'earlier_unpaid'
+                    ? tPay('earlierUnpaidReason')
+                    : tPay('contractUnfundableReason')}
+                </p>
+              </>
+            )}
+          </>
+        )}
+
+        {isPayer && milestone.status === 'funded' && (
+          <p
+            data-testid={`awaiting-release-request-${milestone.sequenceOrder}`}
+            className="text-[11px] font-medium text-muted-foreground"
+          >
+            {tRel('awaitingProviderRequest')}
+          </p>
+        )}
+
+        {isPayer && milestone.status === 'release_requested' && (
+          <Button
+            type="button"
+            onClick={() => onApproveReleaseClick?.(milestone)}
+            data-testid={`approve-release-btn-${milestone.sequenceOrder}`}
+            className="min-h-11 w-full gap-1.5 font-semibold"
+          >
+            <CheckCircle2Icon className="size-4" />
+            <span>
+              {isTrack1Final
+                ? tRel('approveTrack1FinalButton')
+                : tRel('approveButton')}
+            </span>
+          </Button>
+        )}
+
+        {!isPayer && milestone.status === 'pending' && (
+          <>
+            <Button
+              type="button"
+              disabled
+              variant="outline"
+              data-testid={`request-release-disabled-${milestone.sequenceOrder}`}
+              className="min-h-11 w-full gap-1.5 font-semibold"
+            >
+              <LockIcon className="size-4" />
+              <span>{tRel('requestButton')}</span>
+            </Button>
+            <p
+              data-testid={`request-release-reason-${milestone.sequenceOrder}`}
+              className="text-[11px] text-muted-foreground"
+            >
+              {tRel('reasonNotFunded')}
+            </p>
+          </>
+        )}
+
+        {!isPayer && milestone.status === 'funded' && (
+          <>
+            {releaseEligibility.canRequest ? (
+              <Button
+                type="button"
+                onClick={() => onRequestReleaseClick?.(milestone)}
+                data-testid={`request-release-btn-${milestone.sequenceOrder}`}
+                className="min-h-11 w-full gap-1.5 font-semibold"
               >
-                {eligibility.reason === 'earlier_unpaid'
-                  ? tPay('earlierUnpaidReason')
-                  : tPay('contractUnfundableReason')}
-              </p>
-            </>
-          )}
-        </div>
-      )}
+                <SendIcon className="size-4" />
+                <span>{tRel('requestButton')}</span>
+              </Button>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  disabled
+                  variant="outline"
+                  data-testid={`request-release-disabled-${milestone.sequenceOrder}`}
+                  className="min-h-11 w-full gap-1.5 font-semibold"
+                >
+                  <LockIcon className="size-4" />
+                  <span>{tRel('requestButton')}</span>
+                </Button>
+                <p
+                  data-testid={`request-release-reason-${milestone.sequenceOrder}`}
+                  className="text-[11px] text-muted-foreground"
+                >
+                  {getDisabledReleaseReasonText()}
+                </p>
+              </>
+            )}
+          </>
+        )}
+
+        {!isPayer && milestone.status === 'release_requested' && (
+          <p
+            data-testid={`awaiting-approval-${milestone.sequenceOrder}`}
+            className="text-[11px] font-medium text-primary"
+          >
+            {tRel('awaitingPayerApproval')}
+          </p>
+        )}
+
+        {milestone.status === 'approved_for_release' && (
+          <p
+            data-testid={`awaiting-payout-${milestone.sequenceOrder}`}
+            className="rounded-lg border border-amber-500/35 bg-amber-50/70 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900"
+          >
+            {tRel('awaitingPayoutStatus')}
+          </p>
+        )}
+
+        {receiptPaymentId && (
+          <Link
+            href={`/payments/receipt/${receiptPaymentId}`}
+            data-testid={
+              isPayer
+                ? `funded-receipt-link-${milestone.sequenceOrder}`
+                : `payout-receipt-link-${milestone.sequenceOrder}`
+            }
+            className={cn(
+              buttonVariants({ variant: 'outline', size: 'sm' }),
+              'min-h-11 w-full gap-1.5 text-xs font-semibold'
+            )}
+          >
+            <FileTextIcon className="size-3.5" />
+            <span>
+              {isPayer ? tRel('viewPaymentReceipt') : tRel('viewPayoutAdvice')}
+            </span>
+          </Link>
+        )}
+      </div>
     </div>
   );
 }

@@ -17,6 +17,7 @@ import { MilestoneScheduleList } from '@/features/payments/components/MilestoneS
 import {
   isTrack2ContractFundable,
   type AvailableGateways,
+  type PayoutMode,
 } from '@/lib/payments/helpers';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -34,6 +35,7 @@ interface BookingSummaryCardProps {
   counterpartyName?: string | null;
   categoryLabel?: string | null;
   availableGateways?: AvailableGateways;
+  payoutMode?: PayoutMode;
 }
 
 export function BookingSummaryCard({
@@ -42,6 +44,7 @@ export function BookingSummaryCard({
   counterpartyName,
   categoryLabel,
   availableGateways = { sslcommerz: false, bkash: false },
+  payoutMode = 'sandbox_auto',
 }: BookingSummaryCardProps) {
   const locale = useLocale();
   const t = useTranslations('rfq.bookingSummary');
@@ -133,6 +136,8 @@ export function BookingSummaryCard({
             perspective={perspective}
             track="company_to_vendor"
             contractFundable={isTrack2ContractFundable(booking.status)}
+            bookingStatus={booking.status}
+            payoutMode={payoutMode}
             availableGateways={availableGateways}
           />
         </div>

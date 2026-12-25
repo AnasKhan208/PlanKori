@@ -6,6 +6,7 @@ import { BookingDetailView } from '@/features/bookings/components/BookingDetailV
 import { getCompanyBookingDetail } from '@/features/bookings/queries';
 import { getConversationIdByBookingOrRfq } from '@/features/chat/queries';
 import { getAvailableGateways } from '@/features/payments/actions';
+import { getPayoutMode } from '@/features/payments/queries';
 
 interface CompanyBookingDetailPageProps {
   params: Promise<{ id: string }>;
@@ -37,12 +38,13 @@ export default async function CompanyBookingDetailPage({
     notFound();
   }
 
-  const [conversationId, availableGateways] = await Promise.all([
+  const [conversationId, availableGateways, payoutMode] = await Promise.all([
     getConversationIdByBookingOrRfq(
       detail.booking.id,
       detail.booking.rfqId
     ),
     getAvailableGateways(),
+    getPayoutMode(),
   ]);
 
   return (
@@ -51,6 +53,7 @@ export default async function CompanyBookingDetailPage({
       perspective="company"
       conversationId={conversationId}
       availableGateways={availableGateways}
+      payoutMode={payoutMode}
     />
   );
 }
