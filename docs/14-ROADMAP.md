@@ -175,7 +175,7 @@ flowchart TD
 
 ---
 
-### Slice 11 (`S11`): SSLCommerz & bKash Sandbox Payments + Two-Track Escrow *(Split into S11a & S11b)*
+### Slice 11 (`S11`): SSLCommerz & bKash Sandbox Payments + Two-Track Escrow *(Split into S11a, S11b & S11c)*
 
 #### Slice 11a (`S11a`): Payments Foundation, Gateways & Milestone Funding
 - **1. Goal:** Implement the `payments` ledger, server-only SSLCommerz v4 and bKash Tokenized Checkout (`mode: "0011"`) sandbox clients, cookie-independent webhooks/callbacks, reconciliation, sequential milestone funding (Tracks 1 & 2), live subscription checkout, and a local mock gateway for automated testing.
@@ -189,10 +189,17 @@ flowchart TD
 - **9. Dependencies:** `S5`, `S8`, `S9`, `S10`.
 - **10. Definition of Done:** Both SSLCommerz and bKash sandboxes/mocks fund Track 1 milestones, Track 2 milestones, and subscriptions end-to-end with server validation and idempotency.
 
-#### Slice 11b (`S11b`): Milestone Releases, Auto-Approval, Cancellation Refunds & Ledger Pages *(Next Task)*
-- **1. Goal:** Deliver escrow release workflows, 72-hour auto-approval, final-milestone completion integration, cancellation/refund execution, payee-cancellation strikes, payout logging, and full transaction ledger & receipt pages.
-- **2. Scope:** `requestMilestoneRelease`, `approveMilestoneRelease`, 72h uncontested auto-approval integration, final-milestone release/completion rules, cancellation & refund tiers + payee strike tracking, refund/payout execution, `/host/payments` & payment ledger/receipt pages.
-- **3. Dependencies:** `S11a`.
+#### Slice 11b (`S11b`): Milestone Releases, Completion Integration, Payout Settlement, Ledgers & Receipts
+- **1. Goal:** Deliver escrow release requests, payer approval, an unscheduled 72-hour auto-approval processor, two settlement modes (`sandbox_auto` / `admin_manual`), final-milestone-driven booking & event completion, role payment ledgers, real dashboard KPIs, and safe printable HTML receipts.
+- **2. Scope:** `request_milestone_release()`, `approve_milestone_release()`, internal `settle_milestone_release()`, admin `admin_log_payout()`, unscheduled service-role `process_auto_approvals()`, `complete_booking_internal()` / `complete_event_internal()` (superseding S8 `confirm_booking_completed` / `confirm_event_completed`), Track 2 `'delivered'` booking funding fix, `/host/payments`, `/company/payments`, `/vendor/payments`, `/payments/receipt/[paymentId]`, dashboard financial KPIs, and S11b notification/system-message triggers (`milestone_release_approved`).
+- **3. Database Changes:** `0012_s11b_release_completion_ledger.sql` — release/approval/payout columns & `payout_payment_id` on `escrow_milestones`, `idx_payments_milestone_payout_unique`, `metadata.direction` (`'in'`/`'out'`), `purpose = 'payout'` beneficiary convention (`payer_id = beneficiary`, `payee_id = NULL`), `platform_settings.value_text` + `payout_mode = 'sandbox_auto'`, `get_payout_mode()`, `get_receipt()`, `my_payment_ledger`, `my_escrow_milestones_ledger`, revoked S8 confirm RPCs, and `trg_s11b_escrow_milestones_notify`.
+- **4. Pages / Routes:** `/host/payments`, `/company/payments`, `/vendor/payments`, `/payments/receipt/[paymentId]`, updated `/host/events/[id]`, `/company/events/[id]`, `/company/bookings/[id]`, `/vendor/bookings/[id]`, `/host/dashboard`, `/company/dashboard`, `/vendor/dashboard`.
+- **5. Dependencies:** `S8`, `S9`, `S11a`.
+
+#### Slice 11c (`S11c`): Cancellation Tiers, Refunds, Strikes & Awarded-Event Cancellation *(Next Task)*
+- **1. Goal:** Implement tiered cancellation refund calculations, refund settlement execution (including completing `S11a` late-conflict refund obligations kept in `initiated`), payee-cancellation strikes, and awarded-event cancellation.
+- **2. Scope:** Cancellation refund tier engine (`> 30d`, `15–30d`, `7–14d`, `< 7d`), payee strike logging & 90-day 3-strike suspension review flag, refund execution updating `S11a` `initiated` refund rows to `succeeded`/`refunded`, and awarded-event cancellation workflows.
+- **3. Dependencies:** `S11b`.
 
 ---
 
@@ -229,7 +236,7 @@ flowchart TD
 - **2. Scope:** `/host/analytics`, `/company/analytics`, `/vendor/analytics`, `/api/cron/daily-maintenance`, complete `messages/bn.json`, `supabase/seed.sql`, Playwright golden-path suite, production environment & Resend SMTP setup.
 - **3. Database Changes:** `0014_s14_cron_helpers.sql` — SQL helper RPCs for daily expiry batching & analytics aggregations (`get_company_analytics()`, `get_vendor_analytics()`).
 - **4. Pages / Routes:** `/host/analytics`, `/company/analytics`, `/vendor/analytics`, `/api/cron/daily-maintenance`.
-- **5. Server Logic:** `GET /api/cron/daily-maintenance` (event/bid/RFQ/quote expiration, subscription grace/fallback, 72h uncontested milestone auto-approval, rate-limit cleanup, DB keep-alive), analytics queries.
+- **5. Server Logic:** `GET /api/cron/daily-maintenance` (event/bid/RFQ/quote expiration, subscription grace/fallback, scheduling `S11b`'s `process_auto_approvals()` **after `S12` disputes launch**, rate-limit cleanup, DB keep-alive), analytics queries.
 - **6. RLS & Storage Changes:** Verify `CRON_SECRET` auth check; run full `rls_policies.sql` parity audit on Supabase remote project.
 - **7. Acceptance Criteria:** Cron authenticates strictly via `CRON_SECRET`; Playwright E2E golden flow passes on desktop & mobile viewports; `en` and `bn` UIs have 0 missing keys; deployed Vercel URL connects to Supabase Free & Resend Free at `\$0/mo`.
 - **8. Test Checklist:** Full Vitest + Supabase RLS + Playwright E2E run; Lighthouse mobile performance/accessibility pass; Manual QA checklist (`13-TESTING-AND-QA.md`) signed off.

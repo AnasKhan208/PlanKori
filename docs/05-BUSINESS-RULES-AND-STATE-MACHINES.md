@@ -42,7 +42,7 @@ stateDiagram-v2
 | `published` / `bidding_closed` | Accept Winning Bid | Host | Target bid `status IN ('submitted', 'shortlisted')` | Reject other bids, set `winning_bid_id`, create 3 `host_to_company` milestones, open chat | `awarded` |
 | `published` / `bidding_closed` | Award Window Expired | Cron | `now() > bidding_deadline + interval '7 days'` and no `winning_bid_id` | Expire remaining open bids, notify Host | `expired` |
 | `awarded` | Advance Milestone Funded | Payment IPN | `advance` milestone `status = 'funded'` | Unlock Host/Company contact info, enable RFQ workspace | `in_progress` |
-| `in_progress` | Mark Ready & Confirm Completion | Awarded Company (`mark_event_ready`) → Host (`confirm_event_completed`) (or Cron +14d in `S14`) | `COALESCE(event_end_date, event_date) <= today_dhaka`, all bookings `completed`/`cancelled`, `ready_for_completion_at IS NOT NULL` | Set `completed_at`, increment `companies.completed_events_count` (`ADR-060`); unlock reviews (`S12`) | `completed` |
+| `in_progress` | Mark Ready & Approve Final Milestone | Awarded Company (`mark_event_ready` + `request_milestone_release` on Track 1 final) → Host (`approve_milestone_release` on final; or Cron +72h `process_auto_approvals` in `S14`) | `COALESCE(event_end_date, event_date) <= today_dhaka`, all bookings `completed`/`cancelled`, `ready_for_completion_at IS NOT NULL`, final milestone `release_requested` | Internal `complete_event_internal()` sets `completed_at`, increments `companies.completed_events_count` once (`ADR-080`); settles final payout; unlocks reviews (`S12`) | `completed` |
 | `awarded` / `in_progress` | Open Dispute | Host / Company | Linked milestone funded | Freeze targeted milestone (`disputed`) | `disputed` |
 
 ---
@@ -154,7 +154,7 @@ stateDiagram-v2
     confirmed --> disputed : Party opens dispute
     in_delivery --> delivered : Vendor marks delivered
     in_delivery --> disputed : Party opens dispute
-    delivered --> completed : Company confirms & final milestone approved
+    delivered --> completed : Company approves final Track 2 milestone release (S11b)
     delivered --> disputed : Party opens dispute
     disputed --> confirmed : Dispute resolved / withdrawn
     disputed --> completed : Admin resolves release
@@ -164,7 +164,7 @@ stateDiagram-v2
 ```
 
 - **Double-Booking & `pending_advance` Rules (`ADR-053`, `ADR-058`):** Creating a `pending_advance` booking upon quotation acceptance does **not** lock `vendor_availability` (`status = 'booked'`) and does not block other companies from accepting quotations on that date. Another booking conflicts with `accept_quotation()` only when its status is already `'confirmed'`, `'in_delivery'`, or `'delivered'`. When `confirm_booking()` (service-role only; wired into `S11` payment handler) runs, it locks the booking & vendor row, overwrites existing `'tentative'` or `'blocked'` availability rows across `service_date .. COALESCE(service_end_date, service_date)` (clearing their private notes), and raises `DATE_UNAVAILABLE` atomically if any date is already `'booked'` by another booking.
-- **S8 Lifecycle Transitions & Cancel Scope (`ADR-057`):** `start_delivery()` opens when `today_dhaka >= service_date - 1`. `mark_delivered()` stores contact-redacted `bookings.delivery_note` (max 1,000 chars). `confirm_booking_completed()` blocks if any Track 2 milestone is `disputed` and increments `vendors.completed_bookings_count`. `cancel_booking()` in `S8` supports `pending_advance` only (cancelling Track 2 milestones and writing `audit_logs`; RFQ remains `accepted`), while cancelling `confirmed`/`in_delivery`/`delivered` raises `INVALID_STATE_TRANSITION` pointing to `S11` refunds.
+- **S8 / S11b Lifecycle Transitions & Cancel Scope (`ADR-057`, `ADR-080`):** `start_delivery()` opens when `today_dhaka >= service_date - 1`. `mark_delivered()` stores contact-redacted `bookings.delivery_note` (max 1,000 chars). In `S11b`, S8's standalone `confirm_booking_completed()` and `confirm_event_completed()` RPCs are superseded and revoked from clients: `approve_milestone_release()` (and `process_auto_approvals()`) on a `final` milestone atomically invokes `complete_booking_internal()` / `complete_event_internal()` (rejecting if any Track 2 booking is open or milestone is `disputed`) and increments `completed_bookings_count` / `completed_events_count` once. Also in `S11b`, `'delivered'` Track 2 bookings allow funding remaining unpaid milestones. `cancel_booking()` still supports `pending_advance` only until `S11c` cancellation tiers & refunds ship.
 
 ---
 
@@ -284,6 +284,8 @@ PlanKori operates **two independent escrow tracks** (`escrow_track`):
   $$\text{commission\_amount} = \text{ROUND}\left(\text{gross\_amount} \times \frac{\text{commission\_rate\_pct}}{100}, 2\right)$$
   $$\text{net\_payout\_amount} = \text{gross\_amount} - \text{commission\_amount}$$
 
+- **Settlement & Payout Recording (`S11b`):** The commission (`commission_amount` and `net_payout_amount`) remains locked at the milestone snapshot created on bid award or quotation acceptance; release settlement only records it. Under `payout_mode = 'sandbox_auto'` (`platform_settings`), `approve_milestone_release()` transitions `release_requested -> approved_for_release -> released` in one transaction and inserts a `payments` row (`purpose = 'payout'`, `payer_id = beneficiary profile`, `payee_id = NULL`, `gateway = 'manual_bank'`, `amount = net_payout_amount`, `metadata.direction = 'out'`, `metadata.mode = 'sandbox_simulated'`). Under `payout_mode = 'admin_manual'`, approval leaves the milestone in `approved_for_release` until an admin logs the BEFTN/bank transfer via `admin_log_payout()`.
+
 **Worked BDT Example (Default `3.00%` Rate):**
 - Host awards Company (`3.00%` platform setting) a `৳ 5,00,000` wedding contract:
   - Advance (30%): `gross_amount = ৳ 1,50,000.00`, `commission_amount = ৳ 4,500.00`, `net_payout_amount = ৳ 1,45,500.00`.
@@ -310,7 +312,7 @@ PlanKori operates **two independent escrow tracks** (`escrow_track`):
 - **RFQ Default Response Deadline:** `72 hours` from dispatch (Company may set 24h–14 days).
 - **Quotation Default Validity:** `7 days` from latest revision.
 - **Dispute Counterparty Rebuttal Window:** `48 hours` after dispute opened (`awaiting_response` → `under_review`).
-- **Uncontested Milestone Release Auto-Approval:** `72 hours` after payee marks `release_requested` (only valid on or after `event_date` / `service_date`), if payer has neither approved nor filed a dispute, daily cron auto-transitions `release_requested` → `approved_for_release`.
+- **Uncontested Milestone Release Auto-Approval (`S11b` D3/D4):** `72 hours` after payee marks `release_requested`, **`auto_approve_after = release_requested_at + 72 hours` is recorded ONLY if the request is submitted on or after `service_date` (Track 2) or `event_date` (Track 1) in `Asia/Dhaka`**; otherwise `auto_approve_after` remains `NULL` and manual payer approval is required. `process_auto_approvals()` (`service_role` only, idempotent) is built in `S11b` but intentionally **NOT scheduled yet** because payers cannot open disputes until `S12`; `S14` cron schedules it after `S12` disputes launch (`ADR-079`).
 
 ---
 
