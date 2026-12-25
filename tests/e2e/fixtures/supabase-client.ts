@@ -297,11 +297,26 @@ export async function markDeliveredViaVendorClient(
   });
 }
 
+type RawRpcInvoker = {
+  rpc: (
+    fn: string,
+    args?: Record<string, unknown>
+  ) => Promise<{ data: unknown; error: { message: string } | null }>;
+};
+
+export async function callRawRpcViaClient(
+  client: SupabaseClient<Database>,
+  fn: string,
+  args: Record<string, unknown> = {}
+) {
+  return (client as unknown as RawRpcInvoker).rpc(fn, args);
+}
+
 export async function confirmBookingCompletedViaCompanyClient(
   client: SupabaseClient<Database>,
   bookingId: string
 ) {
-  return client.rpc('confirm_booking_completed', {
+  return callRawRpcViaClient(client, 'confirm_booking_completed', {
     p_booking_id: bookingId,
   });
 }
@@ -381,7 +396,7 @@ export async function confirmEventCompletedViaHostClient(
   client: SupabaseClient<Database>,
   eventId: string
 ) {
-  return client.rpc('confirm_event_completed', {
+  return callRawRpcViaClient(client, 'confirm_event_completed', {
     p_event_id: eventId,
   });
 }
@@ -493,4 +508,54 @@ export async function resumeSubscriptionViaClient(
   client: SupabaseClient<Database>
 ) {
   return client.rpc('resume_subscription');
+}
+
+export async function requestMilestoneReleaseViaClient(
+  client: SupabaseClient<Database>,
+  milestoneId: string,
+  note?: string | null
+) {
+  return client.rpc('request_milestone_release', {
+    p_milestone_id: milestoneId,
+    p_note: note ?? null,
+  });
+}
+
+export async function approveMilestoneReleaseViaClient(
+  client: SupabaseClient<Database>,
+  milestoneId: string
+) {
+  return client.rpc('approve_milestone_release', {
+    p_milestone_id: milestoneId,
+  });
+}
+
+export async function adminLogPayoutViaClient(
+  client: SupabaseClient<Database>,
+  params: {
+    milestoneId: string;
+    reference: string;
+    note?: string | null;
+  }
+) {
+  return client.rpc('admin_log_payout', {
+    p_milestone_id: params.milestoneId,
+    p_reference: params.reference,
+    p_note: params.note ?? null,
+  });
+}
+
+export async function getReceiptViaClient(
+  client: SupabaseClient<Database>,
+  paymentId: string
+) {
+  return client.rpc('get_receipt', {
+    p_payment_id: paymentId,
+  });
+}
+
+export async function getPayoutModeViaClient(
+  client: SupabaseClient<Database>
+) {
+  return client.rpc('get_payout_mode');
 }

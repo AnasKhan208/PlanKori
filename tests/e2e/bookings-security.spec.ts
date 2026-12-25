@@ -2,10 +2,12 @@ import { expect, test } from '@playwright/test';
 import { addDaysToDhakaDate, getTodayInDhaka } from '../../src/lib/utils/date';
 import {
   acceptQuotationViaCompanyClient,
+  approveMilestoneReleaseViaClient,
   confirmBookingCompletedViaCompanyClient,
   confirmEventCompletedViaHostClient,
   createAnonSupabaseTestClient,
   createUserSupabaseTestClient,
+  requestMilestoneReleaseViaClient,
   sendRfqViaCompanyClient,
   submitQuotationViaVendorClient,
   upsertEventTaskViaCompanyClient,
@@ -17,10 +19,14 @@ import {
   createThrowawayPendingBookingSetup,
   createThrowawayVerifiedCompany,
   deleteThrowawayTestUsers,
+  fundAllRemainingMilestonesWithAdmin,
   getVendorCategoryIdBySlugWithAdmin,
   listEventTasksForEventWithAdmin,
   listVendorAvailabilityWithAdmin,
   readCompanyByIdWithAdmin,
+  readMilestonesForEventWithAdmin,
+  readPayoutPaymentsForMilestoneWithAdmin,
+  readTrack2MilestonesForBookingWithAdmin,
   readVendorByIdWithAdmin,
   releaseBookingDatesWithAdmin,
   seedVendorServiceWithAdmin,
@@ -154,13 +160,17 @@ test.describe('S8 RLS Security, Guard Triggers & Database Concurrency Tests', ()
     expect(hostMaskedBookings.data ?? []).toHaveLength(1);
     expect(anonMasked.error).not.toBeNull();
 
-    // 4. D4: Service-role-only confirm_booking & release_booking_dates rejected for authenticated callers
-    const [userConfirm, userRelease] = await Promise.all([
+    // 4. D4/D5: Service-role-only & revoked S8 completion RPCs rejected for authenticated callers
+    const [userConfirm, userRelease, revokedBkgComp, revokedEvtComp] = await Promise.all([
       compSession.client.rpc('confirm_booking', { p_booking_id: setup.booking.id }),
       compSession.client.rpc('release_booking_dates', { p_booking_id: setup.booking.id }),
+      confirmBookingCompletedViaCompanyClient(compSession.client, setup.booking.id),
+      confirmEventCompletedViaHostClient(hostSession.client, setup.event.id),
     ]);
     expect(userConfirm.error).not.toBeNull();
     expect(userRelease.error).not.toBeNull();
+    expect(revokedBkgComp.error).not.toBeNull();
+    expect(revokedEvtComp.error).not.toBeNull();
 
     // 5. D5: Guard triggers STILL block direct owner tampering of sensitive columns
     const [profTamper, compCntTamper, compVerTamper, vendCntTamper, vendRatTamper] =
@@ -372,10 +382,20 @@ test.describe('S8 RLS Security, Guard Triggers & Database Concurrency Tests', ()
     const tasksInDb = await listEventTasksForEventWithAdmin(setup.event.id);
     expect(tasksInDb.filter((t) => t.status !== 'cancelled')).toHaveLength(100);
 
-    // Move event & booking to ready-to-complete state
+    // Move event & booking to ready-to-complete state & fund remaining milestones (S11b D5)
     await shiftBookingServiceDateWithAdmin(setup.booking.id, todayDhaka);
     await setEventDateWithAdmin(setup.event.id, pastDate, null);
     await simulateAdvanceFunded(setup.event.id);
+    await fundAllRemainingMilestonesWithAdmin({
+      track: 'company_to_vendor',
+      contractId: setup.booking.id,
+      payerEmail: setup.company.email,
+    });
+    await fundAllRemainingMilestonesWithAdmin({
+      track: 'host_to_company',
+      contractId: setup.event.id,
+      payerEmail: setup.host.email,
+    });
 
     await vendSession.client.rpc('start_delivery', {
       p_booking_id: setup.booking.id,
@@ -385,17 +405,20 @@ test.describe('S8 RLS Security, Guard Triggers & Database Concurrency Tests', ()
       p_note: 'Delivered on site.',
     });
 
-    // Concurrency Test 4: Two concurrent confirm_booking_completed calls -> vendor counter increments ONCE
+    const t2Rows = await readTrack2MilestonesForBookingWithAdmin(setup.booking.id);
+    const t2Final = t2Rows.find((m) => m.milestone_type === 'final')!;
+    const { error: reqT2Err } = await requestMilestoneReleaseViaClient(
+      vendSession.client,
+      t2Final.id,
+      'Delivered cleanly.'
+    );
+    expect(reqT2Err).toBeNull();
+
+    // Concurrency Test 4: Two concurrent approve_milestone_release calls on Track 2 final -> vendor counter increments ONCE & single payout
     const vendPre = await readVendorByIdWithAdmin(setup.vendor.vendorId);
     const [bkgComp1, bkgComp2] = await Promise.all([
-      confirmBookingCompletedViaCompanyClient(
-        compSession.client,
-        setup.booking.id
-      ),
-      confirmBookingCompletedViaCompanyClient(
-        compSession.client,
-        setup.booking.id
-      ),
+      approveMilestoneReleaseViaClient(compSession.client, t2Final.id),
+      approveMilestoneReleaseViaClient(compSession.client, t2Final.id),
     ]);
     const bkgOkCount = [bkgComp1, bkgComp2].filter((r) => !r.error).length;
     expect(bkgOkCount).toBe(1);
@@ -403,18 +426,31 @@ test.describe('S8 RLS Security, Guard Triggers & Database Concurrency Tests', ()
     expect(vendPost?.completed_bookings_count).toBe(
       (vendPre?.completed_bookings_count ?? 0) + 1
     );
+    const t2Payouts = await readPayoutPaymentsForMilestoneWithAdmin(t2Final.id);
+    expect(t2Payouts).toHaveLength(1);
 
-    // Mark event ready, then Concurrency Test 5: Two concurrent confirm_event_completed calls -> company counter increments ONCE
+    // Mark event ready & request Track 1 final release, then Concurrency Test 5: Two concurrent approve_milestone_release calls -> company counter increments ONCE
     await setEventStatusWithAdmin(setup.event.id, 'in_progress');
     const { error: readyErr } = await compSession.client.rpc('mark_event_ready', {
       p_event_id: setup.event.id,
     });
     expect(readyErr).toBeNull();
 
+    const t1Rows = (await readMilestonesForEventWithAdmin(setup.event.id)).filter(
+      (m) => m.track === 'host_to_company'
+    );
+    const t1Final = t1Rows.find((m) => m.milestone_type === 'final')!;
+    const { error: reqT1Err } = await requestMilestoneReleaseViaClient(
+      compSession.client,
+      t1Final.id,
+      'Event complete and ready.'
+    );
+    expect(reqT1Err).toBeNull();
+
     const compPre = await readCompanyByIdWithAdmin(setup.company.companyId);
     const [evtComp1, evtComp2] = await Promise.all([
-      confirmEventCompletedViaHostClient(hostSession.client, setup.event.id),
-      confirmEventCompletedViaHostClient(hostSession.client, setup.event.id),
+      approveMilestoneReleaseViaClient(hostSession.client, t1Final.id),
+      approveMilestoneReleaseViaClient(hostSession.client, t1Final.id),
     ]);
     const evtOkCount = [evtComp1, evtComp2].filter((r) => !r.error).length;
     expect(evtOkCount).toBe(1);
@@ -422,5 +458,7 @@ test.describe('S8 RLS Security, Guard Triggers & Database Concurrency Tests', ()
     expect(compPost?.completed_events_count).toBe(
       (compPre?.completed_events_count ?? 0) + 1
     );
+    const t1Payouts = await readPayoutPaymentsForMilestoneWithAdmin(t1Final.id);
+    expect(t1Payouts).toHaveLength(1);
   });
 });
