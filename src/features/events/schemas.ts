@@ -334,6 +334,31 @@ export function createCancelEventSchema(
       .trim()
       .min(10, msgs.cancelReasonMin)
       .max(1000, msgs.cancelReasonMax),
+    expectedHash: z
+      .string()
+      .trim()
+      .min(16)
+      .max(128)
+      .nullable()
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : null)),
+  });
+}
+
+export function createCompanyWithdrawSchema(
+  msgs: Pick<
+    EventValidationMessages,
+    'cancelReasonMin' | 'cancelReasonMax'
+  > = DEFAULT_EVENT_VALIDATION_MESSAGES
+) {
+  return z.object({
+    eventId: z.string().uuid(),
+    reason: z
+      .string()
+      .trim()
+      .min(10, msgs.cancelReasonMin)
+      .max(500, msgs.cancelReasonMax),
+    expectedHash: z.string().trim().min(16).max(128),
   });
 }
 
@@ -367,11 +392,13 @@ export const removeEventAttachmentSchema = z.object({
 export const eventDraftSchema = createEventDraftSchema();
 export const publishedEventEditSchema = createPublishedEventEditSchema();
 export const cancelEventSchema = createCancelEventSchema();
+export const companyWithdrawSchema = createCompanyWithdrawSchema();
 
 export type EventDraftInput = z.input<typeof eventDraftSchema>;
 export type EventDraftParsed = z.output<typeof eventDraftSchema>;
 export type PublishedEventEditInput = z.input<typeof publishedEventEditSchema>;
 export type CancelEventInput = z.input<typeof cancelEventSchema>;
+export type CompanyWithdrawInput = z.input<typeof companyWithdrawSchema>;
 export type AddEventAttachmentInput = z.infer<typeof addEventAttachmentSchema>;
 export type RemoveEventAttachmentInput = z.infer<
   typeof removeEventAttachmentSchema

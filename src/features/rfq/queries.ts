@@ -63,7 +63,7 @@ const BOOKING_SELECT_COLUMNS =
   'id, booking_reference, event_id, company_id, vendor_id, rfq_id, quotation_id, vendor_service_id, service_date, service_end_date, agreed_amount, commission_rate_pct, delivery_address, status, created_at, updated_at' as const;
 
 const MILESTONE_SELECT_COLUMNS =
-  'id, track, event_id, bid_id, booking_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status, funded_at, funded_payment_id, release_requested_at, release_requested_by, release_note, auto_approve_after, approved_at, approved_by, auto_approved, released_at, payout_payment_id' as const;
+  'id, track, event_id, bid_id, booking_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status, funded_at, funded_payment_id, release_requested_at, release_requested_by, release_note, auto_approve_after, approved_at, approved_by, auto_approved, released_at, payout_payment_id, refunded_amount, retained_amount, retained_commission_amount, retained_net_payout_amount, cancelled_at' as const;
 
 export interface CompanyRfqQuotaSummary {
   periodMonth: string;
@@ -205,6 +205,9 @@ export interface CompanyAwardedEventDetail {
     createdAt: string;
     readyForCompletionAt: string | null;
     completedAt: string | null;
+    cancelledAt: string | null;
+    cancelledBy: string | null;
+    cancellationReason: string | null;
   };
   attachments: EventAttachmentWithSignedUrl[];
   track1Milestones: EscrowMilestoneItem[];
@@ -315,6 +318,11 @@ function mapMilestoneRow(
     | 'auto_approved'
     | 'released_at'
     | 'payout_payment_id'
+    | 'refunded_amount'
+    | 'retained_amount'
+    | 'retained_commission_amount'
+    | 'retained_net_payout_amount'
+    | 'cancelled_at'
   >
 ): EscrowMilestoneItem {
   return {
@@ -344,6 +352,11 @@ function mapMilestoneRow(
     autoApproved: row.auto_approved,
     releasedAt: row.released_at,
     payoutPaymentId: row.payout_payment_id,
+    refundedAmount: Number(row.refunded_amount ?? 0),
+    retainedAmount: Number(row.retained_amount ?? 0),
+    retainedCommissionAmount: Number(row.retained_commission_amount ?? 0),
+    retainedNetPayoutAmount: Number(row.retained_net_payout_amount ?? 0),
+    cancelledAt: row.cancelled_at,
   };
 }
 
@@ -759,7 +772,7 @@ export async function getCompanyAwardedEventDetail(
   const { data: eventRow } = await supabase
     .from('company_awarded_events')
     .select(
-      'id, title, description, category_id, event_date, event_end_date, start_time, division, district, venue_name, address_line, guest_count, agreed_total_amount, status, created_at, ready_for_completion_at, completed_at'
+      'id, title, description, category_id, event_date, event_end_date, start_time, division, district, venue_name, address_line, guest_count, agreed_total_amount, status, created_at, ready_for_completion_at, completed_at, cancelled_at, cancelled_by, cancellation_reason'
     )
     .eq('id', eventId)
     .maybeSingle();
@@ -872,6 +885,9 @@ export async function getCompanyAwardedEventDetail(
       createdAt: eventRow.created_at,
       readyForCompletionAt: eventRow.ready_for_completion_at,
       completedAt: eventRow.completed_at,
+      cancelledAt: eventRow.cancelled_at,
+      cancelledBy: eventRow.cancelled_by,
+      cancellationReason: eventRow.cancellation_reason,
       rfqCount: rfqsWithTitle.length,
       bookingCount: bookings.length,
     },
