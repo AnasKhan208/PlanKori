@@ -6,6 +6,10 @@ import { getServerEnv } from '@/env';
 import {
   getAvailableGatewaysFromEnv,
   type AvailableGateways,
+  type CancellationBlockReason,
+  type CancellationTargetType,
+  type PayoutMode,
+  type RefundMode,
 } from '@/lib/payments/helpers';
 import { scheduleEmailDispatch } from '@/lib/email/dispatcher';
 import { createBkashPayment } from '@/lib/payments/bkash';
@@ -28,6 +32,7 @@ import {
   approveMilestoneReleaseSchema,
   initiateMilestonePaymentSchema,
   initiateSubscriptionCheckoutSchema,
+  previewCancellationSchema,
   requestMilestoneReleaseSchema,
 } from '@/features/payments/schemas';
 
@@ -35,6 +40,8 @@ const PAY_INIT_MAX_REQUESTS = 10;
 const PAY_INIT_WINDOW_SECONDS = 900;
 const RELEASE_ACTION_MAX_REQUESTS = 30;
 const RELEASE_ACTION_WINDOW_SECONDS = 3600;
+const CANCEL_PREVIEW_MAX_REQUESTS = 60;
+const CANCEL_PREVIEW_WINDOW_SECONDS = 3600;
 
 export async function getAvailableGateways(): Promise<AvailableGateways> {
   try {
@@ -516,5 +523,214 @@ export async function approveMilestoneRelease(
       typeof payload.payout_payment_id === 'string'
         ? payload.payout_payment_id
         : null,
+  });
+}
+
+export interface CancellationPreviewMilestone {
+  id: string;
+  sequenceOrder: number;
+  milestoneType: 'advance' | 'milestone' | 'final';
+  title: string;
+  status: MilestoneStatus;
+  grossAmount: number;
+  commissionRatePct: number;
+  refundPct: number;
+  refundedAmount: number;
+  retainedAmount: number;
+  retainedCommissionAmount: number;
+  retainedNetPayoutAmount: number;
+}
+
+export interface CancellationPreviewCascadeBooking {
+  bookingId: string;
+  bookingReference: string | null;
+  categoryNameEn: string;
+  categoryNameBn: string;
+  status: string;
+  serviceDate: string;
+  daysBefore: number;
+  tier: string;
+  advanceRefundPct: number;
+  totalRefund: number | null;
+  totalRetained: number | null;
+  totalRetainedNetPayout: number | null;
+  releasedTotal: number | null;
+}
+
+export interface CancellationPreviewUntouchedBooking {
+  bookingId: string;
+  bookingReference: string | null;
+  categoryNameEn: string;
+  categoryNameBn: string;
+  status: string;
+  serviceDate: string;
+}
+
+export interface CancellationPreviewData {
+  targetType: CancellationTargetType;
+  targetId: string;
+  status: string;
+  todayDhaka: string;
+  targetDate: string;
+  daysBefore: number;
+  isPayerCancel: boolean;
+  tier: string;
+  advanceRefundPct: number;
+  canCancel: boolean;
+  blockedReasons: CancellationBlockReason[];
+  willRecordStrike: boolean;
+  refundMode: RefundMode;
+  payoutMode: PayoutMode;
+  milestones: CancellationPreviewMilestone[];
+  cascadeBookings: CancellationPreviewCascadeBooking[];
+  untouchedBookings: CancellationPreviewUntouchedBooking[];
+  openRfqsCount: number;
+  pendingMilestonesToCancel: number;
+  alreadyReleasedTotal: number;
+  totalRefundToPayer: number;
+  totalRetained: number;
+  totalRetainedCommission: number;
+  totalRetainedNetPayout: number;
+  previewHash: string;
+}
+
+export async function previewCancellation(
+  rawInput: unknown
+): Promise<ActionResult<CancellationPreviewData>> {
+  const tErr = await getTranslations('payments.errors');
+  const supabase = await createServerSupabase();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return actionError('UNAUTHENTICATED', tErr('unauthenticated'));
+  }
+
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('role, is_active')
+    .eq('id', user.id)
+    .is('deleted_at', null)
+    .maybeSingle();
+
+  if (
+    !profile ||
+    !profile.is_active ||
+    (profile.role !== 'host' &&
+      profile.role !== 'company' &&
+      profile.role !== 'vendor')
+  ) {
+    return actionError('FORBIDDEN', tErr('forbidden'));
+  }
+
+  const parsed = previewCancellationSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    return actionError('VALIDATION_ERROR', tErr('validationError'));
+  }
+
+  const allowed = await enforceUserRateLimit({
+    scope: 'cancel-preview',
+    userId: user.id,
+    maxRequests: CANCEL_PREVIEW_MAX_REQUESTS,
+    windowSeconds: CANCEL_PREVIEW_WINDOW_SECONDS,
+  });
+  if (!allowed) {
+    return actionError('RATE_LIMITED', tErr('rateLimited'));
+  }
+
+  const { data, error } = await supabase.rpc('preview_cancellation', {
+    p_target_type: parsed.data.targetType,
+    p_target_id: parsed.data.targetId,
+  });
+
+  if (error || !data || typeof data !== 'object' || Array.isArray(data)) {
+    return mapPaymentRpcError(error?.message ?? '', tErr);
+  }
+
+  const r = data as Record<string, unknown>;
+  const rawMilestones = Array.isArray(r.milestones)
+    ? (r.milestones as Array<Record<string, unknown>>)
+    : [];
+  const rawCascade = Array.isArray(r.cascade_bookings)
+    ? (r.cascade_bookings as Array<Record<string, unknown>>)
+    : [];
+  const rawUntouched = Array.isArray(r.untouched_bookings)
+    ? (r.untouched_bookings as Array<Record<string, unknown>>)
+    : [];
+  const rawBlocked = Array.isArray(r.blocked_reasons)
+    ? (r.blocked_reasons as string[])
+    : [];
+
+  return actionSuccess({
+    targetType: parsed.data.targetType,
+    targetId: parsed.data.targetId,
+    status: String(r.status ?? ''),
+    todayDhaka: String(r.today_dhaka ?? ''),
+    targetDate: String(r.target_date ?? ''),
+    daysBefore: Number(r.days_before ?? 0),
+    isPayerCancel: Boolean(r.is_payer_cancel),
+    tier: String(r.tier ?? 'd_1_to_6'),
+    advanceRefundPct: Number(r.advance_refund_pct ?? 0),
+    canCancel: Boolean(r.can_cancel),
+    blockedReasons: rawBlocked as CancellationBlockReason[],
+    willRecordStrike: Boolean(r.will_record_strike),
+    refundMode:
+      r.refund_mode === 'admin_manual' ? 'admin_manual' : 'sandbox_auto',
+    payoutMode:
+      r.payout_mode === 'admin_manual' ? 'admin_manual' : 'sandbox_auto',
+    milestones: rawMilestones.map((m) => ({
+      id: String(m.id ?? ''),
+      sequenceOrder: Number(m.sequence_order ?? 1),
+      milestoneType: (m.milestone_type as 'advance' | 'milestone' | 'final') ?? 'advance',
+      title: String(m.title ?? ''),
+      status: (m.status as MilestoneStatus) ?? 'pending',
+      grossAmount: Number(m.gross_amount ?? 0),
+      commissionRatePct: Number(m.commission_rate_pct ?? 0),
+      refundPct: Number(m.refund_pct ?? 0),
+      refundedAmount: Number(m.refunded_amount ?? 0),
+      retainedAmount: Number(m.retained_amount ?? 0),
+      retainedCommissionAmount: Number(m.retained_commission_amount ?? 0),
+      retainedNetPayoutAmount: Number(m.retained_net_payout_amount ?? 0),
+    })),
+    cascadeBookings: rawCascade.map((bk) => ({
+      bookingId: String(bk.booking_id ?? ''),
+      bookingReference:
+        typeof bk.booking_reference === 'string' ? bk.booking_reference : null,
+      categoryNameEn: String(bk.category_name_en ?? ''),
+      categoryNameBn: String(bk.category_name_bn ?? ''),
+      status: String(bk.status ?? ''),
+      serviceDate: String(bk.service_date ?? ''),
+      daysBefore: Number(bk.days_before ?? 0),
+      tier: String(bk.tier ?? 'd_1_to_6'),
+      advanceRefundPct: Number(bk.advance_refund_pct ?? 0),
+      totalRefund:
+        typeof bk.total_refund === 'number' ? bk.total_refund : null,
+      totalRetained:
+        typeof bk.total_retained === 'number' ? bk.total_retained : null,
+      totalRetainedNetPayout:
+        typeof bk.total_retained_net_payout === 'number'
+          ? bk.total_retained_net_payout
+          : null,
+      releasedTotal:
+        typeof bk.released_total === 'number' ? bk.released_total : null,
+    })),
+    untouchedBookings: rawUntouched.map((bk) => ({
+      bookingId: String(bk.booking_id ?? ''),
+      bookingReference:
+        typeof bk.booking_reference === 'string' ? bk.booking_reference : null,
+      categoryNameEn: String(bk.category_name_en ?? ''),
+      categoryNameBn: String(bk.category_name_bn ?? ''),
+      status: String(bk.status ?? ''),
+      serviceDate: String(bk.service_date ?? ''),
+    })),
+    openRfqsCount: Number(r.open_rfqs_count ?? 0),
+    pendingMilestonesToCancel: Number(r.pending_milestones_to_cancel ?? 0),
+    alreadyReleasedTotal: Number(r.already_released_total ?? 0),
+    totalRefundToPayer: Number(r.total_refund_to_payer ?? 0),
+    totalRetained: Number(r.total_retained ?? 0),
+    totalRetainedCommission: Number(r.total_retained_commission ?? 0),
+    totalRetainedNetPayout: Number(r.total_retained_net_payout ?? 0),
+    previewHash: String(r.preview_hash ?? ''),
   });
 }

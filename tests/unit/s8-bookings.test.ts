@@ -45,6 +45,7 @@ describe('S8 Booking Lifecycle, Availability Locking, Checklist & Sign-Off Rules
       ]);
       expect(BOOKING_STATE_TRANSITIONS.in_delivery).toEqual([
         'delivered',
+        'cancelled',
         'disputed',
       ]);
       expect(BOOKING_STATE_TRANSITIONS.delivered).toEqual([
@@ -81,12 +82,19 @@ describe('S8 Booking Lifecycle, Availability Locking, Checklist & Sign-Off Rules
       expect(
         canActorTransitionBooking('pending_advance', 'cancelled', 'vendor')
       ).toBe(true);
+      // S11c: company and vendor may cancel confirmed; vendor may cancel in_delivery
       expect(
         canActorTransitionBooking('confirmed', 'cancelled', 'company')
-      ).toBe(false);
+      ).toBe(true);
       expect(canActorTransitionBooking('confirmed', 'cancelled', 'vendor')).toBe(
-        false
+        true
       );
+      expect(
+        canActorTransitionBooking('in_delivery', 'cancelled', 'vendor')
+      ).toBe(true);
+      expect(
+        canActorTransitionBooking('in_delivery', 'cancelled', 'company')
+      ).toBe(false);
 
       expect(
         canActorTransitionBooking('confirmed', 'in_delivery', 'vendor')

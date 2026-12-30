@@ -147,3 +147,9 @@ Daily cron deletes stale rows in `rate_limit_buckets` where `window_started_at <
 | **A08 Software & Data Integrity** | Server-to-server payment validation; idempotent `gateway_trx_id` unique index; immutable `audit_logs` & `payments`. |
 | **A09 Security Logging & Monitoring** | `audit_logs` records all admin KYC, dispute, and override events; structured error logs in Vercel. |
 | **A10 SSRF** | Server outbound HTTP restricted strictly to whitelisted base URLs (`SSLCOMMERZ_*`, `BKASH_BASE_URL`, Resend); user-supplied URLs never fetched server-side. |
+
+## S11c Security Additions (`0013_s11c_cancellation_refunds.sql`)
+- **`public.provider_strikes`:** RLS enabled, zero client privileges (`REVOKE ALL FROM PUBLIC, anon, authenticated`). Unique partial indexes prevent duplicate strikes for the same cancellation. Read strictly by admins through owner-rights view `public.admin_strike_review` (filtering `is_admin()`).
+- **`public.escrow_milestones` retention/cancel columns & `CHECK`:** Client writes remain revoked; `refunded_amount + retained_amount = gross_amount` and `retained_commission_amount + retained_net_payout_amount = retained_amount` enforced for `status = 'refunded'`.
+- **RPC privilege boundaries:** `preview_cancellation`, `cancel_event`, `company_withdraw_from_event`, `cancel_booking`, and `get_refund_mode` granted to `authenticated` (with caller role/ownership validation and fixed lock order `event -> bookings by id -> milestones by id`); `admin_log_refund` enforces `is_admin()` + mandatory reference + `audit_logs`; `settle_pending_refunds(p_limit)` is **`service_role` only**.
+- **Rate limits:** `cancel-preview` (`60/hr`) and `cancel-action` (`10/hr`).

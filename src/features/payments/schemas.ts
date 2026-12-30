@@ -35,6 +35,15 @@ export const approveMilestoneReleaseSchema = z.object({
   milestoneId: z.string().uuid('Invalid milestone ID.'),
 });
 
+export const previewCancellationSchema = z.object({
+  targetType: z.enum(['event', 'company_withdrawal', 'booking']),
+  targetId: z.string().uuid('Invalid target ID.'),
+});
+
+export type PreviewCancellationInput = z.infer<
+  typeof previewCancellationSchema
+>;
+
 export type RequestMilestoneReleaseInput = z.infer<
   typeof requestMilestoneReleaseSchema
 >;

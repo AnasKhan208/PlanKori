@@ -102,6 +102,11 @@ export interface EscrowMilestoneItem {
   autoApproved?: boolean;
   releasedAt?: string | null;
   payoutPaymentId?: string | null;
+  refundedAmount?: number;
+  retainedAmount?: number;
+  retainedCommissionAmount?: number;
+  retainedNetPayoutAmount?: number;
+  cancelledAt?: string | null;
 }
 
 export interface InvitableCompanyItem {
@@ -200,6 +205,7 @@ export interface HostEventDetail extends EventListItem {
   description: string;
   addressLine: string | null;
   cancellationReason: string | null;
+  cancelledBy: string | null;
   cancelledAt: string | null;
   winningBidId: string | null;
   awardedCompanyId: string | null;
@@ -716,7 +722,7 @@ export const getHostEventDetail = cache(
         supabase
           .from('escrow_milestones')
           .select(
-            'id, track, event_id, bid_id, booking_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status, funded_at, funded_payment_id, release_requested_at, release_requested_by, release_note, auto_approve_after, approved_at, approved_by, auto_approved, released_at, payout_payment_id'
+            'id, track, event_id, bid_id, booking_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status, funded_at, funded_payment_id, release_requested_at, release_requested_by, release_note, auto_approve_after, approved_at, approved_by, auto_approved, released_at, payout_payment_id, refunded_amount, retained_amount, retained_commission_amount, retained_net_payout_amount, cancelled_at'
           )
           .eq('event_id', eventId)
           .eq('track', 'host_to_company')
@@ -813,6 +819,11 @@ export const getHostEventDetail = cache(
         autoApproved: m.auto_approved,
         releasedAt: m.released_at,
         payoutPaymentId: m.payout_payment_id,
+        refundedAmount: Number(m.refunded_amount ?? 0),
+        retainedAmount: Number(m.retained_amount ?? 0),
+        retainedCommissionAmount: Number(m.retained_commission_amount ?? 0),
+        retainedNetPayoutAmount: Number(m.retained_net_payout_amount ?? 0),
+        cancelledAt: m.cancelled_at,
       })
     );
 
@@ -821,6 +832,7 @@ export const getHostEventDetail = cache(
       description: eventRes.data.description,
       addressLine: eventRes.data.address_line,
       cancellationReason: eventRes.data.cancellation_reason,
+      cancelledBy: eventRes.data.cancelled_by,
       cancelledAt: eventRes.data.cancelled_at,
       winningBidId: eventRes.data.winning_bid_id,
       awardedCompanyId: eventRes.data.awarded_company_id,

@@ -103,6 +103,14 @@ export function createCancelBookingSchema(
       .trim()
       .min(CANCELLATION_REASON_MIN, messages.cancellationReasonMin)
       .max(CANCELLATION_REASON_MAX, messages.cancellationReasonMax),
+    expectedHash: z
+      .string()
+      .trim()
+      .min(16)
+      .max(128)
+      .nullable()
+      .optional()
+      .transform((val) => (val && val.length > 0 ? val : null)),
   });
 }
 

@@ -126,30 +126,69 @@ export default async function VendorPaymentsPage({
                       {m.bookingReference ?? m.eventTitle} · {m.counterpartLabel}
                     </p>
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                      <span>
-                        {t('grossShort')}:{' '}
-                        <CurrencyDisplay
-                          amount={m.grossAmount}
-                          showDecimals={true}
-                          className="font-semibold text-foreground"
-                        />
-                      </span>
-                      <span>
-                        {t('commissionShort')}:{' '}
-                        <CurrencyDisplay
-                          amount={m.commissionAmount ?? 0}
-                          showDecimals={true}
-                          className="font-semibold text-destructive"
-                        />
-                      </span>
-                      <span>
-                        {t('netShort')}:{' '}
-                        <CurrencyDisplay
-                          amount={m.netPayoutAmount ?? 0}
-                          showDecimals={true}
-                          className="font-bold text-primary"
-                        />
-                      </span>
+                      {m.status === 'refunded' ? (
+                        <>
+                          <span>
+                            {t('refundedShort')}:{' '}
+                            <CurrencyDisplay
+                              amount={m.refundedAmount}
+                              showDecimals={true}
+                              className="font-semibold text-foreground"
+                            />
+                          </span>
+                          <span>
+                            {t('retainedShort')}:{' '}
+                            <CurrencyDisplay
+                              amount={m.retainedAmount}
+                              showDecimals={true}
+                              className="font-semibold text-foreground"
+                            />
+                          </span>
+                          <span>
+                            {t('commissionShort')}:{' '}
+                            <CurrencyDisplay
+                              amount={m.retainedCommissionAmount ?? 0}
+                              showDecimals={true}
+                              className="font-semibold text-destructive"
+                            />
+                          </span>
+                          <span>
+                            {t('netShort')}:{' '}
+                            <CurrencyDisplay
+                              amount={m.retainedNetPayoutAmount ?? 0}
+                              showDecimals={true}
+                              className="font-bold text-primary"
+                            />
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span>
+                            {t('grossShort')}:{' '}
+                            <CurrencyDisplay
+                              amount={m.grossAmount}
+                              showDecimals={true}
+                              className="font-semibold text-foreground"
+                            />
+                          </span>
+                          <span>
+                            {t('commissionShort')}:{' '}
+                            <CurrencyDisplay
+                              amount={m.commissionAmount ?? 0}
+                              showDecimals={true}
+                              className="font-semibold text-destructive"
+                            />
+                          </span>
+                          <span>
+                            {t('netShort')}:{' '}
+                            <CurrencyDisplay
+                              amount={m.netPayoutAmount ?? 0}
+                              showDecimals={true}
+                              className="font-bold text-primary"
+                            />
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
 

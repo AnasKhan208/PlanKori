@@ -31,9 +31,11 @@ import {
   actionSuccess,
   type ActionResult,
 } from '@/lib/utils/action-result';
+import { scheduleEmailDispatch } from '@/lib/email/dispatcher';
 import { enforceUserRateLimit } from '@/lib/utils/rate-limit';
 
 const BOOKING_ACTION_RATE_LIMIT_MAX = 30;
+const CANCEL_ACTION_RATE_LIMIT_MAX = 10;
 const TASK_WRITE_RATE_LIMIT_MAX = 120;
 const TASK_REORDER_RATE_LIMIT_MAX = 60;
 const EVENT_COMPLETE_RATE_LIMIT_MAX = 20;
@@ -122,6 +124,9 @@ function mapBookingsRpcError<T>(
   errorMessage: string,
   tErr: Awaited<ReturnType<typeof getTranslations<'bookings.errors'>>>
 ): ActionResult<T> {
+  if (errorMessage.includes('PREVIEW_CHANGED')) {
+    return actionError('PREVIEW_CHANGED', tErr('previewChanged'));
+  }
   if (errorMessage.includes('UNAUTHENTICATED')) {
     return actionError('UNAUTHENTICATED', tErr('unauthenticated'));
   }
@@ -138,6 +143,12 @@ function mapBookingsRpcError<T>(
     return actionError('FORBIDDEN', tErr('forbidden'));
   }
   if (errorMessage.includes('INVALID_STATE_TRANSITION')) {
+    if (errorMessage.includes('Slice S12') || errorMessage.toLowerCase().includes('on or after the service date')) {
+      return actionError('INVALID_STATE_TRANSITION', tErr('onOrAfterServiceDate'));
+    }
+    if (errorMessage.toLowerCase().includes('pending release')) {
+      return actionError('INVALID_STATE_TRANSITION', tErr('pendingReleaseBlocksCancel'));
+    }
     if (errorMessage.includes('Slice S11')) {
       return actionError('INVALID_STATE_TRANSITION', tErr('cancelFundedS11'));
     }
@@ -181,13 +192,17 @@ function mapBookingsRpcError<T>(
 
 function revalidateBookingAndEventPaths(bookingId?: string, eventId?: string) {
   revalidatePath('/company/bookings');
+  revalidatePath('/company/payments');
   revalidatePath('/vendor/bookings');
   revalidatePath('/vendor/availability');
   revalidatePath('/vendor/dashboard');
+  revalidatePath('/vendor/payments');
   revalidatePath('/company/dashboard');
   revalidatePath('/company/events');
   revalidatePath('/host/dashboard');
   revalidatePath('/host/events');
+  revalidatePath('/host/payments');
+  revalidatePath('/messages');
   if (bookingId) {
     revalidatePath(`/company/bookings/${bookingId}`);
     revalidatePath(`/vendor/bookings/${bookingId}`);
@@ -325,9 +340,9 @@ export async function cancelBooking(
   }
 
   const allowed = await enforceUserRateLimit({
-    scope: 'booking-action',
+    scope: 'cancel-action',
     userId: caller.userId,
-    maxRequests: BOOKING_ACTION_RATE_LIMIT_MAX,
+    maxRequests: CANCEL_ACTION_RATE_LIMIT_MAX,
     windowSeconds: RATE_LIMIT_WINDOW_SEC,
   });
   if (!allowed) {
@@ -337,12 +352,14 @@ export async function cancelBooking(
   const { data: status, error } = await caller.supabase.rpc('cancel_booking', {
     p_booking_id: parsed.data.bookingId,
     p_reason: parsed.data.reason,
+    p_expected_hash: parsed.data.expectedHash ?? null,
   });
 
   if (error || !status) {
     return mapBookingsRpcError(error?.message ?? '', tErr);
   }
 
+  scheduleEmailDispatch();
   revalidateBookingAndEventPaths(parsed.data.bookingId);
   return actionSuccess({ bookingId: parsed.data.bookingId, status });
 }

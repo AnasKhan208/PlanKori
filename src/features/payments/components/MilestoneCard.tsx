@@ -36,6 +36,11 @@ export interface MilestoneCardData extends MilestoneStepperItem {
   autoApproved?: boolean;
   releasedAt?: string | null;
   payoutPaymentId?: string | null;
+  refundedAmount?: number;
+  retainedAmount?: number;
+  retainedCommissionAmount?: number;
+  retainedNetPayoutAmount?: number;
+  cancelledAt?: string | null;
 }
 
 interface MilestoneCardProps {
@@ -270,9 +275,40 @@ export function MilestoneCard({
           )}
 
         {milestone.status === 'refunded' && (
-          <p className="flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-50/70 px-2.5 py-1.5 text-[11px] font-medium text-amber-900">
-            <RotateCcwIcon className="size-3.5 shrink-0" />
-            <span>{tPay('refundPendingBadgeNote')}</span>
+          <div className="space-y-1 rounded-lg border border-amber-500/30 bg-amber-50/70 px-2.5 py-2 text-[11px] text-amber-950">
+            <p className="flex items-center gap-1.5 font-semibold">
+              <RotateCcwIcon className="size-3.5 shrink-0" />
+              <span>
+                {milestone.refundedAmount !== undefined
+                  ? tPay('refundedAmountNote', {
+                      amount: Number(milestone.refundedAmount).toFixed(2),
+                    })
+                  : tPay('refundPendingBadgeNote')}
+              </span>
+            </p>
+            {(milestone.retainedAmount ?? 0) > 0 && (
+              <p className="pl-5 text-[11px]">
+                {showCommission
+                  ? tPay('retainedNetAmountNote', {
+                      retained: Number(milestone.retainedAmount ?? 0).toFixed(2),
+                      commission: Number(
+                        milestone.retainedCommissionAmount ?? 0
+                      ).toFixed(2),
+                      net: Number(milestone.retainedNetPayoutAmount ?? 0).toFixed(
+                        2
+                      ),
+                    })
+                  : tPay('retainedAmountNote', {
+                      amount: Number(milestone.retainedAmount ?? 0).toFixed(2),
+                    })}
+              </p>
+            )}
+          </div>
+        )}
+
+        {milestone.status === 'cancelled' && (
+          <p className="rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground">
+            {tPay('cancelledMilestoneNote')}
           </p>
         )}
       </div>

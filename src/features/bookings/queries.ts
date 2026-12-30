@@ -50,7 +50,7 @@ const BOOKING_COLUMNS =
   'id, booking_reference, event_id, company_id, vendor_id, rfq_id, quotation_id, vendor_service_id, service_date, service_end_date, agreed_amount, commission_rate_pct, delivery_address, special_instructions, delivery_note, status, confirmed_at, delivered_at, completed_at, cancellation_reason, cancelled_by, cancelled_at, created_at, updated_at' as const;
 
 const MILESTONE_COLUMNS =
-  'id, track, event_id, bid_id, booking_id, payer_id, payee_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status, funded_at, funded_payment_id, release_requested_at, release_requested_by, release_note, auto_approve_after, approved_at, approved_by, auto_approved, released_at, payout_payment_id' as const;
+  'id, track, event_id, bid_id, booking_id, payer_id, payee_id, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, due_date, status, funded_at, funded_payment_id, release_requested_at, release_requested_by, release_note, auto_approve_after, approved_at, approved_by, auto_approved, released_at, payout_payment_id, refunded_amount, retained_amount, retained_commission_amount, retained_net_payout_amount, cancelled_at' as const;
 
 const EVENT_TASK_COLUMNS =
   'id, event_id, company_id, booking_id, assigned_to_profile_id, title, description, due_at, status, is_visible_to_host, display_order, completed_at, completed_by, created_at, updated_at' as const;
@@ -133,6 +133,7 @@ export interface BookingListItem {
   deliveredAt: string | null;
   completedAt: string | null;
   cancellationReason: string | null;
+  cancelledBy: string | null;
   cancelledAt: string | null;
   createdAt: string;
   hasDisputedMilestone: boolean;
@@ -258,6 +259,11 @@ function mapMilestoneRow(
     | 'auto_approved'
     | 'released_at'
     | 'payout_payment_id'
+    | 'refunded_amount'
+    | 'retained_amount'
+    | 'retained_commission_amount'
+    | 'retained_net_payout_amount'
+    | 'cancelled_at'
   >
 ): BookingMilestoneItem {
   return {
@@ -289,6 +295,11 @@ function mapMilestoneRow(
     autoApproved: row.auto_approved,
     releasedAt: row.released_at,
     payoutPaymentId: row.payout_payment_id,
+    refundedAmount: Number(row.refunded_amount ?? 0),
+    retainedAmount: Number(row.retained_amount ?? 0),
+    retainedCommissionAmount: Number(row.retained_commission_amount ?? 0),
+    retainedNetPayoutAmount: Number(row.retained_net_payout_amount ?? 0),
+    cancelledAt: row.cancelled_at,
   };
 }
 
@@ -420,6 +431,7 @@ async function hydrateBookingRows(
       deliveredAt: row.delivered_at,
       completedAt: row.completed_at,
       cancellationReason: row.cancellation_reason,
+      cancelledBy: row.cancelled_by,
       cancelledAt: row.cancelled_at,
       createdAt: row.created_at,
       hasDisputedMilestone: milestones.some((m) => m.status === 'disputed'),

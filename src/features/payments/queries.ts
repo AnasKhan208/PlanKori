@@ -7,6 +7,7 @@ import {
   computeHostLedgerTotals,
   computePayeeLedgerTotals,
   type PayoutMode,
+  type RefundMode,
 } from '@/lib/payments/helpers';
 import type {
   EscrowTrack,
@@ -27,10 +28,10 @@ export const PAYMENT_SAFE_COLUMNS =
   'id, payment_reference, payer_id, payee_id, purpose, gateway, subscription_id, milestone_id, amount, currency, status, gateway_trx_id, metadata, paid_at, created_at, updated_at' as const;
 
 export const MY_PAYMENT_LEDGER_COLUMNS =
-  'id, payment_reference, purpose, direction, gateway, amount, currency, status, masked_trx_id, milestone_id, subscription_id, event_id, booking_id, event_title, booking_reference, milestone_title, milestone_sequence, track, viewer_side, counterpart_label, gross_amount, commission_amount, net_payout_amount, payout_mode, paid_at, created_at' as const;
+  'id, payment_reference, purpose, direction, gateway, amount, currency, status, masked_trx_id, milestone_id, subscription_id, event_id, booking_id, event_title, booking_reference, milestone_title, milestone_sequence, track, viewer_side, counterpart_label, gross_amount, commission_amount, net_payout_amount, payout_mode, paid_at, created_at, refunded_total, payment_kind, refund_mode, original_payment_reference' as const;
 
 export const MY_MILESTONE_LEDGER_COLUMNS =
-  'id, track, event_id, bid_id, booking_id, viewer_side, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, refunded_amount, due_date, status, funded_at, funded_payment_id, release_requested_at, auto_approve_after, approved_at, auto_approved, released_at, payout_payment_id, event_title, booking_reference, counterpart_label, created_at' as const;
+  'id, track, event_id, bid_id, booking_id, viewer_side, milestone_type, title, sequence_order, percentage, gross_amount, commission_rate_pct, commission_amount, net_payout_amount, refunded_amount, due_date, status, funded_at, funded_payment_id, release_requested_at, auto_approve_after, approved_at, auto_approved, released_at, payout_payment_id, event_title, booking_reference, counterpart_label, created_at, retained_amount, retained_commission_amount, retained_net_payout_amount, cancelled_at' as const;
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -99,6 +100,7 @@ export interface ReceiptData {
   paymentId: string;
   paymentReference: string;
   purpose: PaymentPurpose;
+  paymentKind: string | null;
   direction: 'in' | 'out';
   amount: number;
   currency: string;
@@ -119,6 +121,9 @@ export interface ReceiptData {
   planNameBn: string | null;
   billingCycle: string | null;
   payoutMode: string | null;
+  refundMode: string | null;
+  originalPaymentReference: string | null;
+  refundReason: string | null;
   fromLabel: string;
   toLabel: string;
   showCommission: boolean;
@@ -132,6 +137,7 @@ export interface PaymentLedgerItem {
   id: string;
   paymentReference: string;
   purpose: PaymentPurpose;
+  paymentKind: string | null;
   direction: 'in' | 'out';
   gateway: PaymentGateway;
   amount: number;
@@ -153,6 +159,9 @@ export interface PaymentLedgerItem {
   commissionAmount: number | null;
   netPayoutAmount: number | null;
   payoutMode: string | null;
+  refundMode: string | null;
+  refundedTotal: number;
+  originalPaymentReference: string | null;
   paidAt: string | null;
   createdAt: string;
 }
@@ -173,6 +182,10 @@ export interface MilestoneLedgerItem {
   commissionAmount: number | null;
   netPayoutAmount: number | null;
   refundedAmount: number;
+  retainedAmount: number;
+  retainedCommissionAmount: number | null;
+  retainedNetPayoutAmount: number | null;
+  cancelledAt: string | null;
   dueDate: string;
   status: MilestoneStatus;
   fundedAt: string | null;
@@ -195,8 +208,10 @@ export interface HostPaymentsLedgerData {
     inEscrowBdt: number;
     releasedBdt: number;
     refundedBdt: number;
+    retainedBdt: number;
   };
   payments: PaymentLedgerItem[];
+  refunds: PaymentLedgerItem[];
   paymentsTotalCount: number;
   page: number;
   totalPages: number;
@@ -207,6 +222,7 @@ export interface HostPaymentsLedgerData {
   }>;
   eventOptions: Array<{ id: string; title: string }>;
   payoutMode: PayoutMode;
+  refundMode: RefundMode;
 }
 
 export interface CompanyPaymentsLedgerData {
@@ -221,14 +237,17 @@ export interface CompanyPaymentsLedgerData {
     inEscrowBdt: number;
     releasedBdt: number;
     refundedBdt: number;
+    retainedBdt: number;
   };
   incomingMilestones: MilestoneLedgerItem[];
   incomingPayouts: PaymentLedgerItem[];
   outgoingPayments: PaymentLedgerItem[];
+  refunds: PaymentLedgerItem[];
   outgoingPaymentsTotalCount: number;
   page: number;
   totalPages: number;
   payoutMode: PayoutMode;
+  refundMode: RefundMode;
 }
 
 export interface VendorPaymentsLedgerData {
@@ -244,6 +263,7 @@ export interface VendorPaymentsLedgerData {
   page: number;
   totalPages: number;
   payoutMode: PayoutMode;
+  refundMode: RefundMode;
 }
 
 function readMetaString(
@@ -439,6 +459,15 @@ export async function getPayoutMode(): Promise<PayoutMode> {
   return 'admin_manual';
 }
 
+export async function getRefundMode(): Promise<RefundMode> {
+  const supabase = await createServerSupabase();
+  const { data, error } = await supabase.rpc('get_refund_mode');
+  if (error || data !== 'admin_manual') {
+    return 'sandbox_auto';
+  }
+  return 'admin_manual';
+}
+
 export async function getReceiptById(
   paymentId: string
 ): Promise<ReceiptData | null> {
@@ -465,6 +494,7 @@ export async function getReceiptById(
     paymentId: String(r.payment_id ?? paymentId),
     paymentReference: String(r.payment_reference ?? ''),
     purpose: (r.purpose as PaymentPurpose) ?? 'host_escrow',
+    paymentKind: strOrNull(r.payment_kind),
     direction: r.direction === 'out' ? 'out' : 'in',
     amount: Number(r.amount ?? 0),
     currency: String(r.currency ?? 'BDT'),
@@ -485,6 +515,9 @@ export async function getReceiptById(
     planNameBn: strOrNull(r.plan_name_bn),
     billingCycle: strOrNull(r.billing_cycle),
     payoutMode: strOrNull(r.payout_mode),
+    refundMode: strOrNull(r.refund_mode),
+    originalPaymentReference: strOrNull(r.original_payment_reference),
+    refundReason: strOrNull(r.refund_reason),
     fromLabel: String(r.from_label ?? 'PlanKori'),
     toLabel: String(r.to_label ?? 'PlanKori'),
     showCommission: Boolean(r.show_commission),
@@ -522,11 +555,16 @@ function mapPaymentLedgerRow(row: {
   payout_mode: string | null;
   paid_at: string | null;
   created_at: string;
+  refunded_total: number;
+  payment_kind: string | null;
+  refund_mode: string | null;
+  original_payment_reference: string | null;
 }): PaymentLedgerItem {
   return {
     id: row.id,
     paymentReference: row.payment_reference,
     purpose: row.purpose,
+    paymentKind: row.payment_kind,
     direction: row.direction === 'out' ? 'out' : 'in',
     gateway: row.gateway,
     amount: Number(row.amount),
@@ -550,6 +588,9 @@ function mapPaymentLedgerRow(row: {
     netPayoutAmount:
       row.net_payout_amount !== null ? Number(row.net_payout_amount) : null,
     payoutMode: row.payout_mode,
+    refundMode: row.refund_mode,
+    refundedTotal: Number(row.refunded_total ?? 0),
+    originalPaymentReference: row.original_payment_reference,
     paidAt: row.paid_at,
     createdAt: row.created_at,
   };
@@ -585,6 +626,10 @@ function mapMilestoneLedgerRow(row: {
   booking_reference: string | null;
   counterpart_label: string;
   created_at: string;
+  retained_amount: number;
+  retained_commission_amount: number;
+  retained_net_payout_amount: number;
+  cancelled_at: string | null;
 }): MilestoneLedgerItem {
   return {
     id: row.id,
@@ -605,6 +650,16 @@ function mapMilestoneLedgerRow(row: {
     netPayoutAmount:
       row.net_payout_amount !== null ? Number(row.net_payout_amount) : null,
     refundedAmount: Number(row.refunded_amount ?? 0),
+    retainedAmount: Number(row.retained_amount ?? 0),
+    retainedCommissionAmount:
+      row.retained_commission_amount !== null
+        ? Number(row.retained_commission_amount)
+        : null,
+    retainedNetPayoutAmount:
+      row.retained_net_payout_amount !== null
+        ? Number(row.retained_net_payout_amount)
+        : null,
+    cancelledAt: row.cancelled_at,
     dueDate: row.due_date,
     status: row.status,
     fundedAt: row.funded_at,
@@ -627,7 +682,10 @@ export async function getHostPaymentsLedger(
   filters: ParsedLedgerSearchParams
 ): Promise<HostPaymentsLedgerData> {
   const supabase = await createServerSupabase();
-  const payoutMode = await getPayoutMode();
+  const [payoutMode, refundMode] = await Promise.all([
+    getPayoutMode(),
+    getRefundMode(),
+  ]);
 
   const fromIso = filters.from ? dhakaDateStartToIso(filters.from) : null;
   const toExclusiveIso = filters.to
@@ -659,7 +717,7 @@ export async function getHostPaymentsLedger(
 
   const offset = (filters.page - 1) * LEDGER_PAGE_SIZE;
 
-  const [msRes, payRes, eventsRes] = await Promise.all([
+  const [msRes, payRes, refundsRes, eventsRes] = await Promise.all([
     supabase
       .from('my_escrow_milestones_ledger')
       .select(MY_MILESTONE_LEDGER_COLUMNS)
@@ -671,6 +729,12 @@ export async function getHostPaymentsLedger(
       .order('created_at', { ascending: false })
       .range(offset, offset + LEDGER_PAGE_SIZE - 1),
     supabase
+      .from('my_payment_ledger')
+      .select(MY_PAYMENT_LEDGER_COLUMNS)
+      .eq('purpose', 'refund')
+      .order('created_at', { ascending: false })
+      .limit(50),
+    supabase
       .from('events')
       .select('id, title')
       .eq('host_id', userId)
@@ -678,6 +742,16 @@ export async function getHostPaymentsLedger(
       .in('status', ['awarded', 'in_progress', 'completed', 'disputed', 'cancelled'])
       .order('created_at', { ascending: false }),
   ]);
+
+  if (msRes.error || payRes.error || refundsRes.error || eventsRes.error) {
+    console.error('[payments:getHostPaymentsLedger] query failed', {
+      ms: Boolean(msRes.error),
+      pay: Boolean(payRes.error),
+      refunds: Boolean(refundsRes.error),
+      events: Boolean(eventsRes.error),
+    });
+    throw new Error('Failed to load host payments ledger');
+  }
 
   const allMilestones = (msRes.data ?? []).map(mapMilestoneLedgerRow);
   const totals = computeHostLedgerTotals(allMilestones);
@@ -729,6 +803,7 @@ export async function getHostPaymentsLedger(
   return {
     totals,
     payments: (payRes.data ?? []).map(mapPaymentLedgerRow),
+    refunds: (refundsRes.data ?? []).map(mapPaymentLedgerRow),
     paymentsTotalCount: totalCount,
     page: Math.min(filters.page, totalPages),
     totalPages,
@@ -738,6 +813,7 @@ export async function getHostPaymentsLedger(
       title: e.title,
     })),
     payoutMode,
+    refundMode,
   };
 }
 
@@ -745,11 +821,14 @@ export async function getCompanyPaymentsLedger(
   filters: ParsedLedgerSearchParams
 ): Promise<CompanyPaymentsLedgerData> {
   const supabase = await createServerSupabase();
-  const payoutMode = await getPayoutMode();
+  const [payoutMode, refundMode] = await Promise.all([
+    getPayoutMode(),
+    getRefundMode(),
+  ]);
 
   const offset = (filters.page - 1) * LEDGER_PAGE_SIZE;
 
-  const [incomingMsRes, outgoingMsRes, payoutsRes, outgoingPayRes] =
+  const [incomingMsRes, outgoingMsRes, payoutsRes, outgoingPayRes, refundsRes] =
     await Promise.all([
       supabase
         .from('my_escrow_milestones_ledger')
@@ -775,6 +854,12 @@ export async function getCompanyPaymentsLedger(
         .in('purpose', ['vendor_escrow', 'refund'])
         .order('created_at', { ascending: false })
         .range(offset, offset + LEDGER_PAGE_SIZE - 1),
+      supabase
+        .from('my_payment_ledger')
+        .select(MY_PAYMENT_LEDGER_COLUMNS)
+        .eq('purpose', 'refund')
+        .order('created_at', { ascending: false })
+        .limit(50),
     ]);
 
   const incomingMilestones = (incomingMsRes.data ?? []).map(
@@ -783,6 +868,12 @@ export async function getCompanyPaymentsLedger(
   const outgoingMilestones = (outgoingMsRes.data ?? []).map(
     mapMilestoneLedgerRow
   );
+  const incomingPayouts = (payoutsRes.data ?? []).map(mapPaymentLedgerRow);
+  const payoutStatusByMilestone = new Map(
+    incomingPayouts
+      .filter((p) => p.milestoneId)
+      .map((p) => [p.milestoneId as string, p.status])
+  );
 
   const incomingTotals = computePayeeLedgerTotals(
     incomingMilestones.map((m) => ({
@@ -790,6 +881,10 @@ export async function getCompanyPaymentsLedger(
       grossAmount: m.grossAmount,
       commissionAmount: m.commissionAmount ?? 0,
       netPayoutAmount: m.netPayoutAmount ?? 0,
+      retainedAmount: m.retainedAmount,
+      retainedCommissionAmount: m.retainedCommissionAmount,
+      retainedNetPayoutAmount: m.retainedNetPayoutAmount,
+      retentionPayoutStatus: payoutStatusByMilestone.get(m.id) ?? null,
     }))
   );
 
@@ -801,12 +896,14 @@ export async function getCompanyPaymentsLedger(
     incomingTotals,
     outgoingTotals,
     incomingMilestones,
-    incomingPayouts: (payoutsRes.data ?? []).map(mapPaymentLedgerRow),
+    incomingPayouts,
     outgoingPayments: (outgoingPayRes.data ?? []).map(mapPaymentLedgerRow),
+    refunds: (refundsRes.data ?? []).map(mapPaymentLedgerRow),
     outgoingPaymentsTotalCount: totalCount,
     page: Math.min(filters.page, totalPages),
     totalPages,
     payoutMode,
+    refundMode,
   };
 }
 
@@ -814,7 +911,10 @@ export async function getVendorPaymentsLedger(
   filters: ParsedLedgerSearchParams
 ): Promise<VendorPaymentsLedgerData> {
   const supabase = await createServerSupabase();
-  const payoutMode = await getPayoutMode();
+  const [payoutMode, refundMode] = await Promise.all([
+    getPayoutMode(),
+    getRefundMode(),
+  ]);
 
   const offset = (filters.page - 1) * LEDGER_PAGE_SIZE;
 
@@ -835,12 +935,23 @@ export async function getVendorPaymentsLedger(
   ]);
 
   const milestones = (msRes.data ?? []).map(mapMilestoneLedgerRow);
+  const payouts = (payoutsRes.data ?? []).map(mapPaymentLedgerRow);
+  const payoutStatusByMilestone = new Map(
+    payouts
+      .filter((p) => p.milestoneId)
+      .map((p) => [p.milestoneId as string, p.status])
+  );
+
   const totals = computePayeeLedgerTotals(
     milestones.map((m) => ({
       status: m.status,
       grossAmount: m.grossAmount,
       commissionAmount: m.commissionAmount ?? 0,
       netPayoutAmount: m.netPayoutAmount ?? 0,
+      retainedAmount: m.retainedAmount,
+      retainedCommissionAmount: m.retainedCommissionAmount,
+      retainedNetPayoutAmount: m.retainedNetPayoutAmount,
+      retentionPayoutStatus: payoutStatusByMilestone.get(m.id) ?? null,
     }))
   );
 
@@ -850,11 +961,12 @@ export async function getVendorPaymentsLedger(
   return {
     totals,
     milestones,
-    payouts: (payoutsRes.data ?? []).map(mapPaymentLedgerRow),
+    payouts,
     payoutsTotalCount: totalCount,
     page: Math.min(filters.page, totalPages),
     totalPages,
     payoutMode,
+    refundMode,
   };
 }
 
@@ -864,7 +976,7 @@ export async function getHostEscrowProtectedTotal(
   const supabase = await createServerSupabase();
   const { data } = await supabase
     .from('escrow_milestones')
-    .select('status, gross_amount, refunded_amount')
+    .select('status, gross_amount, refunded_amount, retained_amount')
     .eq('track', 'host_to_company')
     .eq('payer_id', userId)
     .in('status', [
@@ -879,6 +991,7 @@ export async function getHostEscrowProtectedTotal(
       status: row.status,
       grossAmount: Number(row.gross_amount),
       refundedAmount: Number(row.refunded_amount ?? 0),
+      retainedAmount: Number(row.retained_amount ?? 0),
     }))
   );
   return totals.inEscrowBdt;
@@ -888,19 +1001,38 @@ export async function getCompanyNetPayoutsTotal(
   userId: string
 ): Promise<number> {
   const supabase = await createServerSupabase();
-  const { data } = await supabase
-    .from('escrow_milestones')
-    .select('status, gross_amount, commission_amount, net_payout_amount')
-    .eq('track', 'host_to_company')
-    .eq('payee_id', userId)
-    .eq('status', 'released');
+  const [msRes, payoutRes] = await Promise.all([
+    supabase
+      .from('escrow_milestones')
+      .select(
+        'id, status, gross_amount, commission_amount, net_payout_amount, retained_amount, retained_commission_amount, retained_net_payout_amount'
+      )
+      .eq('track', 'host_to_company')
+      .eq('payee_id', userId)
+      .in('status', ['released', 'refunded']),
+    supabase
+      .from('payments')
+      .select('milestone_id, status')
+      .eq('payer_id', userId)
+      .eq('purpose', 'payout'),
+  ]);
+
+  const payoutStatusMap = new Map(
+    (payoutRes.data ?? [])
+      .filter((p) => p.milestone_id)
+      .map((p) => [p.milestone_id as string, p.status])
+  );
 
   const totals = computePayeeLedgerTotals(
-    (data ?? []).map((row) => ({
+    (msRes.data ?? []).map((row) => ({
       status: row.status,
       grossAmount: Number(row.gross_amount),
       commissionAmount: Number(row.commission_amount),
       netPayoutAmount: Number(row.net_payout_amount),
+      retainedAmount: Number(row.retained_amount ?? 0),
+      retainedCommissionAmount: Number(row.retained_commission_amount ?? 0),
+      retainedNetPayoutAmount: Number(row.retained_net_payout_amount ?? 0),
+      retentionPayoutStatus: payoutStatusMap.get(row.id) ?? null,
     }))
   );
   return totals.releasedNetBdt;
@@ -926,4 +1058,41 @@ export async function getVendorPendingReleasesTotal(
     }))
   );
   return totals.pendingReleaseNetBdt;
+}
+
+export interface ContractSettlementLinkItem {
+  id: string;
+  paymentReference: string;
+  purpose: PaymentPurpose;
+  paymentKind: string | null;
+  status: PaymentStatus;
+  amount: number;
+  milestoneId: string | null;
+}
+
+export async function getContractSettlementLinks(
+  milestoneIds: readonly string[]
+): Promise<ContractSettlementLinkItem[]> {
+  if (milestoneIds.length === 0) {
+    return [];
+  }
+  const supabase = await createServerSupabase();
+  const { data } = await supabase
+    .from('my_payment_ledger')
+    .select(
+      'id, payment_reference, purpose, payment_kind, status, amount, milestone_id'
+    )
+    .in('milestone_id', [...milestoneIds])
+    .in('purpose', ['refund', 'payout'])
+    .order('created_at', { ascending: false });
+
+  return (data ?? []).map((r) => ({
+    id: r.id,
+    paymentReference: r.payment_reference,
+    purpose: r.purpose,
+    paymentKind: r.payment_kind,
+    status: r.status,
+    amount: Number(r.amount),
+    milestoneId: r.milestone_id,
+  }));
 }

@@ -58,6 +58,11 @@ export const HOST_CANCELABLE_S3_STATUSES: readonly EventStatus[] = [
   'bidding_closed',
 ];
 
+export const HOST_CANCELABLE_AWARDED_STATUSES: readonly EventStatus[] = [
+  'awarded',
+  'in_progress',
+];
+
 export const HOST_EDITABLE_EVENT_STATUSES: readonly EventStatus[] = [
   'draft',
   'published',
@@ -72,6 +77,10 @@ export function canTransitionEventStatus(
 
 export function canHostCancelEventInS3(status: EventStatus): boolean {
   return HOST_CANCELABLE_S3_STATUSES.includes(status);
+}
+
+export function canHostCancelAwardedEvent(status: EventStatus): boolean {
+  return HOST_CANCELABLE_AWARDED_STATUSES.includes(status);
 }
 
 export function canHostEditEventContent(status: EventStatus): boolean {
@@ -286,7 +295,7 @@ export const BOOKING_STATE_TRANSITIONS: Readonly<
 > = {
   pending_advance: ['confirmed', 'cancelled'],
   confirmed: ['in_delivery', 'cancelled', 'disputed'],
-  in_delivery: ['delivered', 'disputed'],
+  in_delivery: ['delivered', 'cancelled', 'disputed'],
   delivered: ['completed', 'disputed'],
   disputed: ['confirmed', 'completed', 'cancelled'],
   completed: [],
@@ -318,8 +327,12 @@ export function canActorTransitionBooking(
     return actor === 'vendor';
   }
   if (from === 'confirmed' && to === 'cancelled') {
-    // S8 only permits pending_advance cancellation; confirmed+ requires S11 refunds
-    return false;
+    // S11c: company cancels as payer (tier refund, >=1d before), vendor as payee (100% refund + strike)
+    return actor === 'company' || actor === 'vendor' || actor === 'system';
+  }
+  if (from === 'in_delivery' && to === 'cancelled') {
+    // S11c: vendor may cancel in_delivery (100% refund + strike); system via event cancel cascade
+    return actor === 'vendor' || actor === 'system';
   }
   if (from === 'in_delivery' && to === 'delivered') {
     return actor === 'vendor';

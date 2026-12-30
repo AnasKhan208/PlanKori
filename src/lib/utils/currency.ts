@@ -266,3 +266,127 @@ export function calculateSourcingCostSummary(
     quotedPendingTotal: Number(pendingPaisa) / 100,
   };
 }
+
+export type CancellationTierKey =
+  | 'gt_30_days'
+  | 'd_15_to_30'
+  | 'd_7_to_14'
+  | 'd_1_to_6'
+  | 'payee_full'
+  | 'non_advance_full';
+
+/**
+ * Exact TypeScript mirror of PostgreSQL IMMUTABLE function
+ * `public.cancellation_refund_pct(p_days int, p_is_advance boolean, p_payer_cancel boolean)`.
+ */
+export function cancellationRefundPct(
+  daysBefore: number,
+  isAdvance: boolean,
+  isPayerCancel: boolean
+): 0 | 25 | 50 | 90 | 100 {
+  if (!isPayerCancel) {
+    return 100;
+  }
+  if (!isAdvance) {
+    return 100;
+  }
+  if (daysBefore >= 31) {
+    return 90;
+  }
+  if (daysBefore >= 15) {
+    return 50;
+  }
+  if (daysBefore >= 7) {
+    return 25;
+  }
+  return 0;
+}
+
+export function getCancellationTierKey(
+  daysBefore: number,
+  isAdvance: boolean,
+  isPayerCancel: boolean
+): CancellationTierKey {
+  if (!isPayerCancel) {
+    return 'payee_full';
+  }
+  if (!isAdvance) {
+    return 'non_advance_full';
+  }
+  if (daysBefore >= 31) {
+    return 'gt_30_days';
+  }
+  if (daysBefore >= 15) {
+    return 'd_15_to_30';
+  }
+  if (daysBefore >= 7) {
+    return 'd_7_to_14';
+  }
+  return 'd_1_to_6';
+}
+
+export interface MilestoneCancellationSplitInput {
+  grossAmount: number;
+  commissionRatePct: number;
+  isAdvance: boolean;
+  isPayerCancel: boolean;
+  daysBefore: number;
+}
+
+export interface MilestoneCancellationSplit {
+  refundPct: 0 | 25 | 50 | 90 | 100;
+  tier: CancellationTierKey;
+  refundedAmount: number;
+  retainedAmount: number;
+  retainedCommissionAmount: number;
+  retainedNetPayoutAmount: number;
+}
+
+/**
+ * Computes exact per-milestone refund, retention, commission, and net payout
+ * matching PostgreSQL `ROUND(numeric, 2)` half-up rules (S11c D3).
+ * Guarantees `refundedAmount + retainedAmount === grossAmount` and
+ * `retainedCommissionAmount + retainedNetPayoutAmount === retainedAmount`.
+ */
+export function calculateMilestoneCancellationSplit(
+  input: MilestoneCancellationSplitInput
+): MilestoneCancellationSplit {
+  const { grossAmount, commissionRatePct, isAdvance, isPayerCancel, daysBefore } =
+    input;
+
+  if (!Number.isFinite(grossAmount) || grossAmount < 0) {
+    throw new Error('grossAmount must be non-negative');
+  }
+  if (
+    !Number.isFinite(commissionRatePct) ||
+    commissionRatePct < 0 ||
+    commissionRatePct > 100
+  ) {
+    throw new Error('commissionRatePct must be between 0 and 100');
+  }
+
+  const refundPct = cancellationRefundPct(daysBefore, isAdvance, isPayerCancel);
+  const tier = getCancellationTierKey(daysBefore, isAdvance, isPayerCancel);
+
+  const grossPaisa = BigInt(Math.round(grossAmount * 100));
+  const rateBps = BigInt(Math.round(commissionRatePct * 100));
+
+  const refundedPaisa =
+    refundPct === 100
+      ? grossPaisa
+      : refundPct === 0
+        ? 0n
+        : (grossPaisa * BigInt(refundPct) + 50n) / 100n;
+  const retainedPaisa = grossPaisa - refundedPaisa;
+  const retainedCommPaisa = roundHalfUpCommissionPaisa(retainedPaisa, rateBps);
+  const retainedNetPaisa = retainedPaisa - retainedCommPaisa;
+
+  return {
+    refundPct,
+    tier,
+    refundedAmount: paisaToBdt(refundedPaisa),
+    retainedAmount: paisaToBdt(retainedPaisa),
+    retainedCommissionAmount: paisaToBdt(retainedCommPaisa),
+    retainedNetPayoutAmount: paisaToBdt(retainedNetPaisa),
+  };
+}

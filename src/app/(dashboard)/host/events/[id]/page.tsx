@@ -46,7 +46,11 @@ import {
 } from '@/lib/utils/date';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
 import { getAvailableGateways } from '@/features/payments/actions';
-import { getPayoutMode } from '@/features/payments/queries';
+import {
+  getContractSettlementLinks,
+  getPayoutMode,
+} from '@/features/payments/queries';
+import { CancellationOutcomeCard } from '@/features/payments/components/CancellationOutcomeCard';
 import { MilestoneScheduleList } from '@/features/payments/components/MilestoneScheduleList';
 import type { MilestoneCardData } from '@/features/payments/components/MilestoneCard';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -106,17 +110,28 @@ export default async function HostEventDetailPage({
     event.status === 'completed' ||
     event.status === 'disputed';
 
-  const hostProgress = showHostProgress
-    ? await getHostEventProgress(event.id)
-    : null;
+  const isPostAwardCancelled =
+    event.status === 'cancelled' && event.milestones.length > 0;
 
-  const awardedConversationMap =
-    showHostProgress && event.awardedCompany?.id
-      ? await getHostEventConversationMap(event.id)
-      : {};
+  const [hostProgress, awardedConversationMap, settlementLinks] =
+    await Promise.all([
+      showHostProgress ? getHostEventProgress(event.id) : Promise.resolve(null),
+      (showHostProgress || isPostAwardCancelled) && event.awardedCompany?.id
+        ? getHostEventConversationMap(event.id)
+        : Promise.resolve({} as Record<string, string>),
+      isPostAwardCancelled
+        ? getContractSettlementLinks(event.milestones.map((m) => m.id))
+        : Promise.resolve([]),
+    ]);
+
   const awardedConversationId = event.awardedCompany?.id
     ? (awardedConversationMap[event.awardedCompany.id] ?? null)
     : null;
+
+  const cancelledByLabel =
+    event.cancelledBy === session.userId
+      ? t('cancelledByYou')
+      : (event.awardedCompany?.companyName ?? t('cancelledByCompany'));
 
   const finalMilestone =
     event.milestones.find((m) => m.milestoneType === 'final') ?? null;
@@ -209,17 +224,58 @@ export default async function HostEventDetailPage({
 
         <EventDetailActions
           eventId={event.id}
+          eventTitle={event.title}
+          eventDate={event.eventDate}
           status={event.status}
           quota={quota}
           activeBidsCount={event.activeBidsCount}
+          milestoneStatuses={event.milestones.map((m) => m.status)}
         />
       </div>
 
-      {event.status === 'cancelled' && event.cancellationReason && (
-        <Alert variant="destructive">
-          <AlertTitle>{t('cancelledReasonTitle')}</AlertTitle>
-          <AlertDescription>{event.cancellationReason}</AlertDescription>
-        </Alert>
+      {isPostAwardCancelled ? (
+        <div className="space-y-4">
+          <CancellationOutcomeCard
+            entityType="event"
+            cancelledByLabel={cancelledByLabel}
+            cancelledAt={event.cancelledAt}
+            cancellationReason={event.cancellationReason}
+            milestones={event.milestones}
+            settlementLinks={settlementLinks}
+            showCommission={false}
+          />
+          <Card className="border-border bg-card shadow-xs">
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+              <CardTitle className="text-base font-bold text-foreground sm:text-lg">
+                {t('awardedSectionTitle')}
+              </CardTitle>
+              {awardedConversationId && (
+                <OpenChatButton conversationId={awardedConversationId} />
+              )}
+            </CardHeader>
+            <CardContent>
+              <MilestoneScheduleList
+                milestones={event.milestones as MilestoneCardData[]}
+                perspective="host"
+                track="host_to_company"
+                contractFundable={false}
+                eventStatus={event.status}
+                eventReadyForCompletionAt={event.readyForCompletionAt}
+                payoutMode={payoutMode}
+                availableGateways={availableGateways}
+                conversationId={awardedConversationId}
+              />
+            </CardContent>
+          </Card>
+        </div>
+      ) : (
+        event.status === 'cancelled' &&
+        event.cancellationReason && (
+          <Alert variant="destructive">
+            <AlertTitle>{t('cancelledReasonTitle')}</AlertTitle>
+            <AlertDescription>{event.cancellationReason}</AlertDescription>
+          </Alert>
+        )
       )}
 
       {/* Awarded Summary & Track 1 Escrow Schedule (D9) */}

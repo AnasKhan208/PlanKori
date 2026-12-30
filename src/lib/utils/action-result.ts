@@ -16,6 +16,7 @@ export type ErrorCode =
   | 'RATE_LIMITED'
   | 'PAYMENT_ERROR'
   | 'PAYMENT_ALREADY_IN_PROGRESS'
+  | 'PREVIEW_CHANGED'
   | 'INTERNAL_ERROR';
 
 export type ActionResult<T = void> =

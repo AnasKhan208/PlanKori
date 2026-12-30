@@ -662,6 +662,9 @@
       "invalidEventDate": "ইভেন্টের তারিখ আজকের পরের হতে হবে (Asia/Dhaka)।",
       "cancelReasonInvalid": "বাতিলের কারণ ১০ থেকে ১,০০০ অক্ষরের মধ্যে হতে হবে।",
       "cancelAfterAwardS11": "অ্যাওয়ার্ডের পর বাতিল করার সুবিধা S11 এ এসক্রো পেমেন্টের সাথে যুক্ত হবে।",
+      "previewChanged": "তারিখ বা চুক্তির অবস্থা পরিবর্তনের কারণে বাতিলের হিসাব বদলে গেছে। নতুন হিসাব দেখে আবার নিশ্চিত করুন।",
+      "onOrAfterEventDate": "ইভেন্টের তারিখের আগেই (Asia/Dhaka) কেবল বাতিল করা যাবে। তারিখে বা পরে বিরোধ নিষ্পত্তি (Slice S12) ব্যবহার করুন।",
+      "pendingReleaseBlocksCancel": "কোনো মাইলস্টোন রিলিজ অনুমোদনের অপেক্ষায় বা বিরোধপূর্ণ থাকলে বাতিল করা যাবে না। আগে সেটি নিষ্পত্তি করুন।",
       "inviteLimitReached": "আপনার বর্তমান প্ল্যানে এই ইভেন্টের সরাসরি আমন্ত্রণ সীমা পূর্ণ হয়েছে।",
       "targetNotVerified": "কেবল KYC যাচাইকৃত কোম্পানিকে আমন্ত্রণ জানানো যাবে।",
       "companyNotFound": "কাঙ্ক্ষিত কোম্পানিটি পাওয়া যায়নি।",
@@ -826,6 +829,8 @@
       "visibilityPublic": "সবার জন্য উন্মুক্ত মার্কেটপ্লেস",
       "attachmentsTitle": "সংযুক্ত ফাইল ({count} / ৫)",
       "cancelledReasonTitle": "বাতিলের কারণ",
+      "cancelledByYou": "আপনি",
+      "cancelledByCompany": "নির্বাচিত এজেন্সি",
       "editDraftButton": "খসড়া সম্পাদনা",
       "editDetailsButton": "তথ্য সম্পাদনা",
       "publishButton": "ইভেন্ট প্রকাশ করুন",
@@ -2032,6 +2037,9 @@
       "notFound": "বুকিং বা কাজের তথ্য পাওয়া যায়নি।",
       "forbidden": "এই কাজটি করার অনুমতি আপনার নেই।",
       "cancelFundedS11": "নিশ্চিতকৃত, চলমান বা ডেলিভারিকৃত বুকিংয়ের রিফান্ড-সমর্থিত বাতিল সুবিধা S11 স্লাইসে যুক্ত হবে।",
+      "previewChanged": "তারিখ বা বুকিংয়ের অবস্থা পরিবর্তনের কারণে বাতিলের হিসাব বদলে গেছে। নতুন হিসাব দেখে আবার নিশ্চিত করুন।",
+      "onOrAfterServiceDate": "সার্ভিস তারিখের আগেই (Asia/Dhaka) কেবল বুকিং বাতিল করা যাবে। তারিখে বা পরে বিরোধ নিষ্পত্তি (Slice S12) ব্যবহার করুন।",
+      "pendingReleaseBlocksCancel": "কোনো মাইলস্টোন রিলিজ অনুমোদনের অপেক্ষায় বা বিরোধপূর্ণ থাকলে বাতিল করা যাবে না। আগে সেটি নিষ্পত্তি করুন।",
       "deliveryWindowNotOpen": "সার্ভিস তারিখের ১ দিন আগে থেকে (Asia/Dhaka) ডেলিভারি শুরু করা যাবে।",
       "bookingHasDisputedMilestone": "কোনো এসক্রো মাইলস্টোন বিরোধপূর্ণ অবস্থায় থাকায় সম্পন্ন নিশ্চিত করা যাচ্ছে না।",
       "eventDateNotPassed": "ইভেন্টের তারিখে বা তার পর (Asia/Dhaka) ইভেন্টটি প্রস্তুত হিসেবে চিহ্নিত করা যাবে।",
@@ -2270,6 +2278,8 @@
       "agreedAmountLabel": "সম্মত মোট মূল্য",
       "pendingAdvanceBanner": "অগ্রিম পরিশোধ না হওয়া পর্যন্ত তারিখ লক হয় না",
       "cancelledReasonTitle": "বাতিলের কারণ",
+      "cancelledByYou": "আপনি",
+      "cancelledByCounterparty": "অপর পক্ষ",
       "logisticsTitle": "লজিস্টিকস ও হস্তান্তর তথ্য",
       "serviceDateLabel": "সার্ভিস তারিখ",
       "guestCountLabel": "ইউনিট / অতিথি সংখ্যা",
@@ -2384,7 +2394,11 @@
       "release_requested": "{milestoneTitle} রিলিজের অনুরোধ করা হয়েছে (৳ {amount})।",
       "release_approved": "{milestoneTitle} রিলিজ অনুমোদিত হয়েছে (নিট ৳ {amount})।",
       "release_auto_approved": "{milestoneTitle} ৭২ ঘণ্টা পর স্বয়ংক্রিয়ভাবে অনুমোদিত হয়েছে (নিট ৳ {amount})।",
-      "payout_recorded": "{milestoneTitle} পেআউট রেকর্ড হয়েছে (নিট ৳ {amount})।"
+      "payout_recorded": "{milestoneTitle} পেআউট রেকর্ড হয়েছে (নিট ৳ {amount})।",
+      "cancelled_by_payer": "পরিশোধকারী চুক্তি বাতিল করেছেন — রিফান্ড ৳ {refundedAmount}, সংরক্ষিত ৳ {retainedAmount}। এই কথোপকথনটি এখন বন্ধ।",
+      "cancelled_by_payee": "প্রদানকারী চুক্তি বাতিল করেছেন — অবমুক্ত না হওয়া ফান্ডকৃত সব মাইলস্টোন ১০০% রিফান্ড (৳ {refundedAmount})। এই কথোপকথনটি এখন বন্ধ।",
+      "refund_settled": "রিফান্ড {paymentReference} নিষ্পত্তি হয়েছে (৳ {amount})।",
+      "strike_recorded": "এই চুক্তির জন্য {providerName}-এর প্রোফাইলে একটি বাতিলকরণ স্ট্রাইক রেকর্ড করা হয়েছে।"
     },
     "errorBoundary": {
       "title": "বার্তা লোড করা যায়নি",
@@ -2539,6 +2553,18 @@
       "payment_refund_pending": {
         "title": "বিরোধপূর্ণ পেমেন্টের রিফান্ড রেকর্ড হয়েছে",
         "body": "চুক্তি বা তারিখ পরিবর্তনের কারণে আপনার ৳ {amount} পেমেন্টটি প্রয়োগ করা যায়নি। রিফান্ড প্রক্রিয়াধীন।"
+      },
+      "contract_cancelled": {
+        "title": "চুক্তি বাতিল হয়েছে",
+        "body": "একটি চুক্তি বাতিল হয়েছে। রিফান্ড: ৳ {refundedAmount}, সংরক্ষিত: ৳ {retainedAmount}।"
+      },
+      "refund_settled": {
+        "title": "রিফান্ড নিষ্পত্তি হয়েছে",
+        "body": "রিফান্ড {paymentReference} (৳ {amount}) নিষ্পত্তি হয়েছে।"
+      },
+      "strike_threshold": {
+        "title": "স্ট্রাইক পর্যালোচনার সীমা পূর্ণ হয়েছে",
+        "body": "{providerName} ({providerType}) গত ৯০ দিনে {strikeCount}টি বাতিলকরণ স্ট্রাইক পেয়েছে।"
       }
     },
     "errorBoundary": {
@@ -2879,7 +2905,11 @@
       "earlierUnpaidReason": "এটি পে করার আগে পূর্ববর্তী মাইলস্টোন পরিশোধ করুন।",
       "contractUnfundableReason": "এই চুক্তিতে বর্তমানে পেমেন্ট করা যাচ্ছে না।",
       "fundedOn": "ফান্ড হয়েছে: {date}",
-      "refundPendingBadgeNote": "সংঘাতের কারণে রিফান্ড রেকর্ড হয়েছে — নিষ্পত্তি প্রক্রিয়াধীন।"
+      "refundPendingBadgeNote": "সংঘাতের কারণে রিফান্ড রেকর্ড হয়েছে — নিষ্পত্তি প্রক্রিয়াধীন।",
+      "refundedAmountNote": "রিফান্ড হয়েছে: ৳ {amount}",
+      "retainedAmountNote": "সংরক্ষিত: ৳ {amount}",
+      "retainedNetAmountNote": "সংরক্ষিত মোট: ৳ {retained} · কমিশন: ৳ {commission} · নিট: ৳ {net}",
+      "cancelledMilestoneNote": "ফান্ডিংয়ের আগেই বাতিল হয়েছে।"
     },
     "result": {
       "metaTitle": "পেমেন্ট ফলাফল | প্ল্যানকরি",
@@ -3015,6 +3045,15 @@
       "trxLabel": "Trx",
       "viewReceipt": "রসিদ দেখুন",
       "viewPayoutAdvice": "পেআউট অ্যাডভাইস",
+      "viewRefundAdvice": "রিফান্ড অ্যাডভাইস",
+      "sandboxRefundBanner": "স্যান্ডবক্স মোড: রিফান্ড সিমুলেট করা হচ্ছে, প্রকৃত অর্থ লেনদেন হয় না।",
+      "refundsSectionTitle": "রিফান্ডসমূহ",
+      "refundsSectionDesc": "আপনার অ্যাকাউন্টে রেকর্ডকৃত বাতিলকরণ ও সংঘাতজনিত রিফান্ড।",
+      "originalRefShort": "মূল রেফারেন্স",
+      "refundedShort": "রিফান্ড",
+      "retainedShort": "সংরক্ষিত",
+      "cancellationFeeLabel": "বাতিলকরণ সংরক্ষণ",
+      "refundedTotalHint": "রিফান্ড হয়েছে: ৳ {amount}",
       "grossShort": "মোট",
       "commissionShort": "কমিশন",
       "netShort": "নিট",
@@ -3116,10 +3155,16 @@
       "backButton": "পেমেন্ট তালিকায় ফিরুন",
       "printButton": "প্রিন্ট / পিডিএফ সংরক্ষণ",
       "payoutAdviceTitle": "পেআউট অ্যাডভাইস",
+      "retentionPayoutAdviceTitle": "বাতিলকরণ সংরক্ষণ পেআউট অ্যাডভাইস",
+      "retentionPayoutDesc": "কমিশন কর্তনের পর পরিশোধকারীর বাতিলকরণ থেকে সংরক্ষিত অর্থ।",
+      "refundAdviceTitle": "রিফান্ড অ্যাডভাইস",
       "paymentReceiptTitle": "পেমেন্ট রসিদ",
+      "sandboxRefundBanner": "স্যান্ডবক্স মোড: রিফান্ড সিমুলেট করা হচ্ছে, প্রকৃত অর্থ লেনদেন হয় না।",
       "manualBankLabel": "ব্যাংক / স্যান্ডবক্স ট্রান্সফার",
       "subscriptionLabel": "সাবস্ক্রিপশন প্ল্যান",
       "netPayoutAmountLabel": "নিট পেআউট পরিমাণ",
+      "refundAmountLabel": "রিফান্ডের পরিমাণ",
+      "originalPaymentRefLabel": "মূল পেমেন্ট রেফারেন্স",
       "amountLabel": "পরিমাণ",
       "referenceLabel": "রেফারেন্স",
       "dateLabel": "তারিখ ও সময় (ঢাকা)",
@@ -3144,6 +3189,98 @@
         "refund": "এসক্রো রিফান্ড রেকর্ড",
         "payout": "এসক্রো মাইলস্টোন পেআউট অ্যাডভাইস"
       }
+    }
+  },
+  "cancellation": {
+    "tierTable": {
+      "title": "পরিশোধকারী বাতিলকরণ রিফান্ড স্তর (শুধু অ্যাডভান্স)",
+      "currentBadge": "বর্তমান স্তর",
+      "splitLabel": "রিফান্ড {refund}% · সংরক্ষিত {retain}%",
+      "advanceOnlyNote": "এই স্তরগুলো শুধু ফান্ডকৃত অ্যাডভান্স মাইলস্টোনে প্রযোজ্য। অন্য যেকোনো অবমুক্ত না হওয়া ফান্ডকৃত মাইলস্টোন ১০০% রিফান্ড হয়।",
+      "rows": {
+        "gt_30_days": "তারিখের ৩১+ দিন আগে",
+        "d_15_to_30": "তারিখের ১৫ থেকে ৩০ দিন আগে",
+        "d_7_to_14": "তারিখের ৭ থেকে ১৪ দিন আগে",
+        "d_1_to_6": "তারিখের ১ থেকে ৬ দিন আগে"
+      }
+    },
+    "strikeWarning": {
+      "title": "প্রদানকারী স্ট্রাইক সতর্কতা",
+      "body": "নিশ্চিতকৃত চুক্তি বাতিল বা প্রত্যাহার করলে আপনার প্রোফাইলে ১টি স্ট্রাইক রেকর্ড হবে। ৯০ দিনে ৩টি স্ট্রাইক হলে PlanKori অ্যাডমিনদের পর্যালোচনার নোটিফিকেশন পাঠানো হয়।"
+    },
+    "refundStatus": {
+      "settled": "রিফান্ড নিষ্পত্তি",
+      "pending": "রিফান্ড অপেক্ষমাণ"
+    },
+    "blocked": {
+      "onOrAfterTargetDate": "ইভেন্ট বা সার্ভিস তারিখে বা তার পরে বাতিল করা যাবে না (Asia/Dhaka)। বিরোধ নিষ্পত্তি (Slice S12) ব্যবহার করুন।",
+      "pendingRelease": "কোনো মাইলস্টোন রিলিজ অনুরোধ অনুমোদন বা পেআউটের অপেক্ষায় থাকায় বাতিল করা যাচ্ছে না। আগে সেটি নিষ্পত্তি করুন।",
+      "disputedMilestone": "কোনো মাইলস্টোন বিরোধপূর্ণ থাকায় বাতিল করা যাচ্ছে না। আগে বিরোধ নিষ্পত্তি করুন।",
+      "wrongRole": "এই চুক্তি বাতিল করার অনুমতি আপনার নেই।",
+      "invalidStatus": "বর্তমান অবস্থায় এই চুক্তিটি বাতিল করা যাবে না।",
+      "deliveredBookingBlocked": "ডেলিভারিকৃত বুকিং বাতিল করা যাবে না। সম্পন্ন করুন বা বিরোধের মাধ্যমে নিষ্পত্তি করুন।",
+      "inDeliveryCompanyBlocked": "ডেলিভারি শুরু হওয়ার পর কোম্পানি বুকিং বাতিল করতে পারবে না।"
+    },
+    "companyWorkspace": {
+      "withdrawButton": "ইভেন্ট থেকে প্রত্যাহার",
+      "cancelledByYou": "আপনি (প্রত্যাহার)",
+      "cancelledByHost": "হোস্ট"
+    },
+    "outcome": {
+      "title": "চুক্তি বাতিল হয়েছে",
+      "cancelledMeta": "{by} কর্তৃক বাতিলকৃত।",
+      "cancelledMetaWithDate": "{by} কর্তৃক {date} তারিখে বাতিলকৃত।",
+      "reasonLabel": "বাতিলের কারণ",
+      "refundedTotalLabel": "পরিশোধকারীকে রিফান্ড",
+      "retainedTotalLabel": "প্রদানকারীর সংরক্ষিত অর্থ",
+      "retainedNetLabel": "সংরক্ষিত নিট পেআউট",
+      "commissionHint": "কমিশন কর্তন: ৳ {amount}",
+      "releasedUntouchedLabel": "পূর্বে অবমুক্ত (অপরিবর্তিত)",
+      "settlementsTitle": "সংযুক্ত রিফান্ড ও পেআউট রেকর্ড",
+      "refundItemLabel": "রিফান্ড",
+      "retentionPayoutLabel": "বাতিলকরণ সংরক্ষণ পেআউট",
+      "payoutLabel": "পেআউট",
+      "viewRefundAdvice": "রিফান্ড অ্যাডভাইস",
+      "viewPayoutAdvice": "পেআউট অ্যাডভাইস"
+    },
+    "dialog": {
+      "cancelEventTitle": "ইভেন্ট বাতিল করুন",
+      "cancelEventTitleWithLabel": "ইভেন্ট বাতিল করুন: {label}",
+      "withdrawTitle": "ইভেন্ট থেকে প্রত্যাহার করুন",
+      "withdrawTitleWithLabel": "ইভেন্ট থেকে প্রত্যাহার করুন: {label}",
+      "cancelBookingTitle": "বুকিং বাতিল করুন",
+      "cancelBookingTitleWithLabel": "বুকিং বাতিল করুন: {label}",
+      "description": "নিশ্চিত করার আগে সার্ভার থেকে হিসাব করা সঠিক রিফান্ড, সংরক্ষণ ও ক্যাসকেড প্রভাব দেখে নিন।",
+      "retryPreviewButton": "আবার প্রিভিউ নিন",
+      "previewChangedAlert": "তারিখ বা চুক্তির অবস্থা পরিবর্তনের কারণে রিফান্ডের হিসাব বদলে গেছে। নতুন হিসাব দেখে আবার নিশ্চিত করুন।",
+      "sandboxRefundBanner": "স্যান্ডবক্স মোড: রিফান্ড সিমুলেট করা হচ্ছে, প্রকৃত অর্থ লেনদেন হয় না।",
+      "manualRefundBanner": "ম্যানুয়াল রিফান্ড মোড: প্ল্যাটফর্ম অ্যাডমিন রেকর্ড না করা পর্যন্ত রিফান্ড অপেক্ষমাণ থাকবে।",
+      "targetDateLabel": "নির্ধারিত তারিখ: {date}",
+      "daysBeforeBadge": "{days} দিন আগে",
+      "payeeFullRefundNote": "প্রদানকারী বাতিলকরণ: অবমুক্ত না হওয়া ফান্ডকৃত প্রতিটি মাইলস্টোনের ১০০% কোনো সংরক্ষণ ছাড়াই রিফান্ড হবে।",
+      "totalRefundLabel": "মোট রিফান্ড",
+      "totalRetainedLabel": "মোট সংরক্ষিত",
+      "retainedCommissionNote": "কমিশন: ৳ {commission} · নিট পেআউট: ৳ {net}",
+      "alreadyReleasedLabel": "পূর্বে অবমুক্ত",
+      "milestonesBreakdownTitle": "মাইলস্টোন বিভাজন",
+      "milestoneFundedOutcome": "ফান্ডকৃত → {pct}% রিফান্ড",
+      "milestonePendingOutcome": "অপেক্ষমাণ (আনফান্ডেড) → বাতিল",
+      "milestoneReleasedOutcome": "পূর্বে অবমুক্ত → অপরিবর্তিত",
+      "refundShort": "রিফান্ড",
+      "retainShort": "সংরক্ষিত",
+      "cascadeSectionTitle": "ভেন্ডর বুকিং ও RFQ-তে প্রভাব",
+      "cascadeBookingMeta": "সার্ভিস তারিখ: {date} ({days} দিন আগে) · অ্যাডভান্স রিফান্ড স্তর: {pct}%",
+      "untouchedBookingsNote": "{count}টি ডেলিভারিকৃত/সম্পন্ন বুকিং অপরিবর্তিত থাকবে।",
+      "openRfqsCancelNote": "{count}টি খোলা RFQ বাতিল হবে।",
+      "reasonLabel": "বাতিলের কারণ (১০–৫০০ অক্ষর)",
+      "reasonPlaceholder": "চুক্তিটি কেন বাতিল করা হচ্ছে তা স্পষ্টভাবে লিখুন...",
+      "reasonMinError": "অনুগ্রহ করে কমপক্ষে ১০টি অক্ষর লিখুন।",
+      "reasonMaxError": "কারণ সর্বোচ্চ ৫০০ অক্ষরের মধ্যে হতে হবে।",
+      "keepButton": "চুক্তি রাখুন",
+      "confirmCancelButton": "বাতিল নিশ্চিত করুন",
+      "confirmWithdrawButton": "প্রত্যাহার নিশ্চিত করুন",
+      "cancelledToast": "চুক্তি বাতিল হয়েছে এবং লেজার আপডেট হয়েছে।",
+      "withdrawnToast": "ইভেন্ট থেকে প্রত্যাহার সফল হয়েছে। রিফান্ড ও স্ট্রাইক রেকর্ড হয়েছে।"
     }
   }
 }

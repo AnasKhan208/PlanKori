@@ -5,7 +5,10 @@ import { requireRoleProfile } from '@/features/auth/queries';
 import { BookingDetailView } from '@/features/bookings/components/BookingDetailView';
 import { getVendorBookingDetail } from '@/features/bookings/queries';
 import { getConversationIdByBookingOrRfq } from '@/features/chat/queries';
-import { getPayoutMode } from '@/features/payments/queries';
+import {
+  getContractSettlementLinks,
+  getPayoutMode,
+} from '@/features/payments/queries';
 
 interface VendorBookingDetailPageProps {
   params: Promise<{ id: string }>;
@@ -37,12 +40,15 @@ export default async function VendorBookingDetailPage({
     notFound();
   }
 
-  const [conversationId, payoutMode] = await Promise.all([
+  const [conversationId, payoutMode, settlementLinks] = await Promise.all([
     getConversationIdByBookingOrRfq(
       detail.booking.id,
       detail.booking.rfqId
     ),
     getPayoutMode(),
+    detail.booking.status === 'cancelled'
+      ? getContractSettlementLinks(detail.booking.milestones.map((m) => m.id))
+      : Promise.resolve([]),
   ]);
 
   return (
@@ -51,6 +57,8 @@ export default async function VendorBookingDetailPage({
       perspective="vendor"
       conversationId={conversationId}
       payoutMode={payoutMode}
+      currentUserId={session.userId}
+      settlementLinks={settlementLinks}
     />
   );
 }

@@ -295,16 +295,22 @@ PlanKori operates **two independent escrow tracks** (`escrow_track`):
   - At `3.00%` Advance (30%): `gross = ৳ 60,000.00`, `commission = ৳ 1,800.00`, `net = ৳ 58,200.00`.
   - At `5.00%` Advance (30%): `gross = ৳ 60,000.00`, `commission = ৳ 3,000.00`, `net = ৳ 57,000.00`.
 
-### 2.4 Cancellation & Refund Policy
+### 2.4 Cancellation & Refund Policy *(S11c Canonical Rules)*
+
+All date comparisons use `Asia/Dhaka` (`days_before = target_date - today_dhaka`). New payer cancellations and company withdrawals require `days_before >= 1`; on or after the target date the RPC refuses with `INVALID_STATE_TRANSITION` pointing to disputes (`S12`). Any milestone in `release_requested`, `approved_for_release`, or `disputed` blocks cancellation; already-`released` milestones are never clawed back.
+
+**Important:** Payer tiers apply to the **funded advance milestone only**. Any other funded unreleased milestone (`milestone` / `final`) is refunded **100%**. Unfunded `pending` milestones are set to `cancelled`. For every refunded milestone, `refunded_amount = ROUND(gross_amount * refund_pct / 100, 2)`, `retained_amount = gross_amount - refunded_amount`, `retained_commission_amount = ROUND(retained_amount * commission_rate_pct / 100, 2)` (using the snapshotted rate on the milestone), and `retained_net_payout_amount = retained_amount - retained_commission_amount`.
 
 | Scenario | Timing Before `event_date` / `service_date` | Refund to Payer (on Funded Milestones) | Retention / Fee to Payee | Side Effects |
 | :--- | :--- | :---: | :---: | :--- |
-| **Payer Cancels** (Host cancels event OR Company cancels booking) | **> 30 days** before date | **90%** of funded Advance (100% of unfunded/future milestones cancelled) | **10%** of funded Advance (retained as planning/date-hold fee, minus commission) | Availability unlocked; notification sent |
-| | **15 – 30 days** before date | **50%** of funded Advance (plus 100% of unused mid/final milestones if not yet incurred) | **50%** of funded Advance | Availability unlocked |
-| | **7 – 14 days** before date | **25%** of funded Advance | **75%** of funded Advance | Availability unlocked |
-| | **< 7 days** before date | **0%** of Advance (100% of unstarted final milestone if service not rendered) | **100%** of Advance | Counterparty may dispute if force majeure |
-| **Payee Cancels** (Company withdraws post-award OR Vendor cancels confirmed booking) | Any time | **100%** of all funded milestones refunded to Payer | **0%** | Strike logged in `audit_logs`; 3 strikes in 90 days triggers Admin `suspended` review; Host/Company can invite backup provider |
-| **Mutual Cancellation / Force Majeure** | Any time | Per mutually agreed split or Admin resolution | Per mutually agreed split | Both parties confirm or Admin executes `resolved_split` |
+| **Payer Cancels** (Host cancels `awarded`/`in_progress` event OR Company cancels `confirmed` booking) | **≥ 31 days** (`> 30d`) | **90%** of funded Advance (100% of mid/final) | **10%** of funded Advance (minus commission) | Availability unlocked; live sessions closed; chat locked |
+| | **15 – 30 days** before date | **50%** of funded Advance (100% of mid/final) | **50%** of funded Advance (minus commission) | Availability unlocked |
+| | **7 – 14 days** before date | **25%** of funded Advance (100% of mid/final) | **75%** of funded Advance (minus commission) | Availability unlocked |
+| | **1 – 6 days** before date *(0d refused → S12)* | **0%** of funded Advance (100% of mid/final) | **100%** of funded Advance (minus commission) | No refund row created when `refunded_amount = 0` |
+| **Payee Cancels** (Company withdraws from `awarded`/`in_progress` event `days_before >= 1`, OR Vendor cancels `confirmed`/`in_delivery` booking any time) | Any allowed time | **100%** of all funded unreleased milestones refunded to Payer | **0%** | 1 strike in `provider_strikes` (not for vendor `pending_advance`); 3 strikes in 90d notifies admins (`strike_threshold`, no email, no auto-suspend); accepted bid marked `withdrawn` on company withdrawal; backup-provider invite is future work (host posts a new event) |
+| **Event Cancellation Cascade** | Triggered atomically on Host cancel or Company withdrawal | Company-as-payer tier per booking's `service_date` | Same payer retention per booking | Cancels `pending_advance`/`confirmed`/`in_delivery` bookings (0 strikes), releases vendor dates, cancels open RFQs (`sent`/`quoted`/`negotiating`), locks conversations after system message; `delivered`/`completed` bookings left untouched |
+| **Refund Settlement Modes** (`platform_settings.refund_mode`) | Immediate (`sandbox_auto`) or manual (`admin_manual`) | `purpose = 'refund'`, `payer_id = recipient`, `metadata.direction = 'out'` | Retention payout `purpose = 'payout'`, `metadata.kind = 'cancellation_fee'` | Partial refund keeps original inbound payment `'succeeded'` (ledger exposes `refunded_total`); becomes `'refunded'` only when settled refunds equal original amount. `settle_pending_refunds(p_limit)` (`service_role` only, unscheduled until `S14`) also settles `S11a` late-conflict obligations |
+| **Mutual Cancellation / Force Majeure** *(S12/S13)* | Any time | Per mutually agreed split or Admin resolution | Per mutually agreed split | Deferred to `S12` and `S13` |
 
 ### 2.5 Expiry & Auto-Approval Windows
 - **Bid Default Validity:** `14 days` from submission or `bidding_deadline + 7 days`, whichever is later (editable by Company on submission).

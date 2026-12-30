@@ -31,7 +31,7 @@ import {
   type MarkDeliveredInput,
 } from '@/features/bookings/schemas';
 import { useRouter } from '@/i18n/navigation';
-import type { BookingStatus } from '@/lib/supabase/database.types';
+import type { BookingStatus, MilestoneStatus } from '@/lib/supabase/database.types';
 import { addDaysToDhakaDate, formatDhakaDate } from '@/lib/utils/date';
 
 interface DeliveryActionsProps {
@@ -42,6 +42,7 @@ interface DeliveryActionsProps {
   serviceDate: string;
   canStartDeliveryWindow: boolean;
   hasDisputedMilestone: boolean;
+  milestoneStatuses?: readonly MilestoneStatus[];
 }
 
 export function DeliveryActions({
@@ -52,6 +53,7 @@ export function DeliveryActions({
   serviceDate,
   canStartDeliveryWindow,
   hasDisputedMilestone,
+  milestoneStatuses = [],
 }: DeliveryActionsProps) {
   const locale = useLocale();
   const router = useRouter();
@@ -255,7 +257,10 @@ export function DeliveryActions({
         <CancelBookingDialog
           bookingId={bookingId}
           bookingReference={bookingReference}
+          perspective={perspective}
           status={status}
+          serviceDate={serviceDate}
+          milestoneStatuses={milestoneStatuses}
         />
       </div>
     </div>

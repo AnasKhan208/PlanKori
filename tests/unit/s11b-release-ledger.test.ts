@@ -238,6 +238,7 @@ describe('S11b Release Eligibility, Auto-Approval, Settlement, Completion & Ledg
       inEscrowBdt: 50000.4,
       releasedBdt: 30000.3,
       refundedBdt: 15000,
+      retainedBdt: 0,
     });
 
     const payeeTotals = computePayeeLedgerTotals([

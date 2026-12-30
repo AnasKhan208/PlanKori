@@ -662,6 +662,9 @@
       "invalidEventDate": "Event date must be after today (Asia/Dhaka).",
       "cancelReasonInvalid": "Cancellation reason must be between 10 and 1,000 characters.",
       "cancelAfterAwardS11": "Cancelling after award arrives with escrow payments in Slice S11.",
+      "previewChanged": "The cancellation calculation changed because the date or contract state updated. Please review the refreshed preview and confirm again.",
+      "onOrAfterEventDate": "Events can only be cancelled before the event date (Asia/Dhaka). On or after the event date, please use the dispute path (Slice S12).",
+      "pendingReleaseBlocksCancel": "Cancellation is blocked while a milestone release is pending approval or a milestone is disputed. Resolve that first.",
       "inviteLimitReached": "You have reached the maximum number of invitations per event for your current plan.",
       "targetNotVerified": "Only KYC-verified companies can be invited.",
       "companyNotFound": "Target company could not be found.",
@@ -826,6 +829,8 @@
       "visibilityPublic": "Public Marketplace",
       "attachmentsTitle": "Attachments ({count} / 5)",
       "cancelledReasonTitle": "Cancellation Reason",
+      "cancelledByYou": "you",
+      "cancelledByCompany": "the awarded agency",
       "editDraftButton": "Edit Draft",
       "editDetailsButton": "Edit Details",
       "publishButton": "Publish Event",
@@ -2032,6 +2037,9 @@
       "notFound": "Booking or task record was not found.",
       "forbidden": "You do not have permission to perform this action.",
       "cancelFundedS11": "Refund-enabled cancellation for confirmed, in-delivery, or delivered bookings launches in Slice S11.",
+      "previewChanged": "The cancellation calculation changed because the date or booking state updated. Please review the refreshed preview and confirm again.",
+      "onOrAfterServiceDate": "Bookings can only be cancelled before the service date (Asia/Dhaka). On or after the service date, please use the dispute path (Slice S12).",
+      "pendingReleaseBlocksCancel": "Cancellation is blocked while a milestone release is pending approval or a milestone is disputed. Resolve that first.",
       "deliveryWindowNotOpen": "Delivery can only start on or after the day before the service date (Asia/Dhaka).",
       "bookingHasDisputedMilestone": "Cannot confirm completion while an escrow milestone on this booking is disputed.",
       "eventDateNotPassed": "Event can be marked ready only on or after the event date (Asia/Dhaka).",
@@ -2270,6 +2278,8 @@
       "agreedAmountLabel": "Agreed Total",
       "pendingAdvanceBanner": "Date is not locked until the advance is paid",
       "cancelledReasonTitle": "Cancellation Reason",
+      "cancelledByYou": "you",
+      "cancelledByCounterparty": "the other party",
       "logisticsTitle": "Logistics & Handover Details",
       "serviceDateLabel": "Service Date",
       "guestCountLabel": "Units / Guests",
@@ -2384,7 +2394,11 @@
       "release_requested": "{milestoneTitle} release requested (BDT {amount}).",
       "release_approved": "{milestoneTitle} release approved (net BDT {amount}).",
       "release_auto_approved": "{milestoneTitle} auto-approved after 72 hours (net BDT {amount}).",
-      "payout_recorded": "{milestoneTitle} payout recorded (net BDT {amount})."
+      "payout_recorded": "{milestoneTitle} payout recorded (net BDT {amount}).",
+      "cancelled_by_payer": "Contract cancelled by payer — refunded BDT {refundedAmount}, retained BDT {retainedAmount}. This conversation is now closed.",
+      "cancelled_by_payee": "Contract cancelled by provider — 100% of funded unreleased milestones refunded (BDT {refundedAmount}). This conversation is now closed.",
+      "refund_settled": "Refund {paymentReference} settled (BDT {amount}).",
+      "strike_recorded": "A cancellation strike was recorded against {providerName} for this contract."
     },
     "errorBoundary": {
       "title": "Could not load messages",
@@ -2539,6 +2553,18 @@
       "payment_refund_pending": {
         "title": "Refund recorded for conflicting payment",
         "body": "Your payment of BDT {amount} could not be applied because the contract or date changed. A refund is pending."
+      },
+      "contract_cancelled": {
+        "title": "Contract cancelled",
+        "body": "A contract was cancelled. Refunded: BDT {refundedAmount}, retained: BDT {retainedAmount}."
+      },
+      "refund_settled": {
+        "title": "Refund settled",
+        "body": "Refund {paymentReference} of BDT {amount} has been settled."
+      },
+      "strike_threshold": {
+        "title": "Strike review threshold reached",
+        "body": "{providerName} ({providerType}) reached {strikeCount} cancellation strikes in the last 90 days."
       }
     },
     "errorBoundary": {
@@ -2879,7 +2905,11 @@
       "earlierUnpaidReason": "Pay the earlier milestone before funding this one.",
       "contractUnfundableReason": "This contract is not currently open for funding.",
       "fundedOn": "Funded on {date}",
-      "refundPendingBadgeNote": "Late-conflict refund recorded — pending settlement."
+      "refundPendingBadgeNote": "Late-conflict refund recorded — pending settlement.",
+      "refundedAmountNote": "Refunded: BDT {amount}",
+      "retainedAmountNote": "Retained: BDT {amount}",
+      "retainedNetAmountNote": "Retained gross: BDT {retained} · Commission: BDT {commission} · Net: BDT {net}",
+      "cancelledMilestoneNote": "Cancelled before funding."
     },
     "result": {
       "metaTitle": "Payment Result | PlanKori",
@@ -3015,6 +3045,15 @@
       "trxLabel": "Trx",
       "viewReceipt": "View Receipt",
       "viewPayoutAdvice": "Payout Advice",
+      "viewRefundAdvice": "Refund Advice",
+      "sandboxRefundBanner": "Sandbox mode: refunds are simulated, no real money moves.",
+      "refundsSectionTitle": "Refunds",
+      "refundsSectionDesc": "Cancellation and late-conflict refunds recorded for your account.",
+      "originalRefShort": "Original Ref",
+      "refundedShort": "Refunded",
+      "retainedShort": "Retained",
+      "cancellationFeeLabel": "Cancellation Retention",
+      "refundedTotalHint": "Refunded: BDT {amount}",
       "grossShort": "Gross",
       "commissionShort": "Commission",
       "netShort": "Net",
@@ -3116,10 +3155,16 @@
       "backButton": "Back to Payments",
       "printButton": "Print / Save PDF",
       "payoutAdviceTitle": "Payout Advice",
+      "retentionPayoutAdviceTitle": "Cancellation Retention Payout Advice",
+      "retentionPayoutDesc": "Retained amount from a payer cancellation after commission deduction.",
+      "refundAdviceTitle": "Refund Advice",
       "paymentReceiptTitle": "Payment Receipt",
+      "sandboxRefundBanner": "Sandbox mode: refunds are simulated, no real money moves.",
       "manualBankLabel": "Bank / Sandbox Transfer",
       "subscriptionLabel": "Subscription Plan",
       "netPayoutAmountLabel": "Net Payout Amount",
+      "refundAmountLabel": "Refund Amount",
+      "originalPaymentRefLabel": "Original Payment Reference",
       "amountLabel": "Amount",
       "referenceLabel": "Reference",
       "dateLabel": "Date & Time (Asia/Dhaka)",
@@ -3144,6 +3189,98 @@
         "refund": "Escrow Refund Record",
         "payout": "Escrow Milestone Payout Advice"
       }
+    }
+  },
+  "cancellation": {
+    "tierTable": {
+      "title": "Payer Cancellation Refund Tiers (Advance Only)",
+      "currentBadge": "Current Tier",
+      "splitLabel": "Refund {refund}% · Retain {retain}%",
+      "advanceOnlyNote": "Tiers apply to the funded advance milestone only. Any other funded unreleased milestone is refunded 100%.",
+      "rows": {
+        "gt_30_days": "31+ days before date",
+        "d_15_to_30": "15 to 30 days before date",
+        "d_7_to_14": "7 to 14 days before date",
+        "d_1_to_6": "1 to 6 days before date"
+      }
+    },
+    "strikeWarning": {
+      "title": "Provider Strike Warning",
+      "body": "Cancelling or withdrawing from a confirmed contract records 1 cancellation strike on your profile. Reaching 3 strikes within 90 days alerts PlanKori admins for manual review."
+    },
+    "refundStatus": {
+      "settled": "Refund Settled",
+      "pending": "Refund Pending"
+    },
+    "blocked": {
+      "onOrAfterTargetDate": "Cancellation is not allowed on or after the event or service date (Asia/Dhaka). Please use the dispute flow (Slice S12).",
+      "pendingRelease": "Cancellation is blocked while a milestone release request is pending approval or payout. Resolve it first.",
+      "disputedMilestone": "Cancellation is blocked while a milestone is disputed. Resolve the dispute first.",
+      "wrongRole": "You do not have permission to cancel this contract.",
+      "invalidStatus": "This contract cannot be cancelled in its current status.",
+      "deliveredBookingBlocked": "Delivered bookings cannot be cancelled. Complete or resolve via dispute.",
+      "inDeliveryCompanyBlocked": "Companies cannot cancel a booking once delivery has started."
+    },
+    "companyWorkspace": {
+      "withdrawButton": "Withdraw from Event",
+      "cancelledByYou": "you (withdrew)",
+      "cancelledByHost": "the host"
+    },
+    "outcome": {
+      "title": "Contract Cancelled",
+      "cancelledMeta": "Cancelled by {by}.",
+      "cancelledMetaWithDate": "Cancelled by {by} on {date}.",
+      "reasonLabel": "Cancellation Reason",
+      "refundedTotalLabel": "Refunded to Payer",
+      "retainedTotalLabel": "Retained by Provider",
+      "retainedNetLabel": "Retained Net Payout",
+      "commissionHint": "Commission deducted: BDT {amount}",
+      "releasedUntouchedLabel": "Already Released (Untouched)",
+      "settlementsTitle": "Linked Refund & Payout Records",
+      "refundItemLabel": "Refund",
+      "retentionPayoutLabel": "Cancellation Retention Payout",
+      "payoutLabel": "Payout",
+      "viewRefundAdvice": "Refund Advice",
+      "viewPayoutAdvice": "Payout Advice"
+    },
+    "dialog": {
+      "cancelEventTitle": "Cancel Event",
+      "cancelEventTitleWithLabel": "Cancel Event: {label}",
+      "withdrawTitle": "Withdraw from Event",
+      "withdrawTitleWithLabel": "Withdraw from Event: {label}",
+      "cancelBookingTitle": "Cancel Booking",
+      "cancelBookingTitleWithLabel": "Cancel Booking: {label}",
+      "description": "Review the exact server-calculated refund, retention, and cascade impact before confirming.",
+      "retryPreviewButton": "Retry Preview",
+      "previewChangedAlert": "The refund calculation changed because the date or contract state updated. Review the refreshed figures and confirm again.",
+      "sandboxRefundBanner": "Sandbox mode: refunds are simulated, no real money moves.",
+      "manualRefundBanner": "Manual refund mode: refunds will stay pending until recorded by a PlanKori admin.",
+      "targetDateLabel": "Target date: {date}",
+      "daysBeforeBadge": "{days} day(s) before",
+      "payeeFullRefundNote": "Provider cancellation: 100% of every funded unreleased milestone is refunded to the payer with no retention.",
+      "totalRefundLabel": "Total Refund",
+      "totalRetainedLabel": "Total Retained",
+      "retainedCommissionNote": "Commission: BDT {commission} · Net payout: BDT {net}",
+      "alreadyReleasedLabel": "Already Released",
+      "milestonesBreakdownTitle": "Milestone Breakdown",
+      "milestoneFundedOutcome": "Funded → {pct}% refunded",
+      "milestonePendingOutcome": "Pending (unfunded) → Cancelled",
+      "milestoneReleasedOutcome": "Already released → Untouched",
+      "refundShort": "Refund",
+      "retainShort": "Retain",
+      "cascadeSectionTitle": "Cascade Impact on Vendor Bookings & RFQs",
+      "cascadeBookingMeta": "Service date: {date} ({days}d before) · Advance refund tier: {pct}%",
+      "untouchedBookingsNote": "{count} delivered/completed booking(s) will remain untouched.",
+      "openRfqsCancelNote": "{count} open RFQ(s) will be cancelled.",
+      "reasonLabel": "Cancellation Reason (10–500 characters)",
+      "reasonPlaceholder": "Explain clearly why this contract is being cancelled...",
+      "reasonMinError": "Please enter at least 10 characters.",
+      "reasonMaxError": "Reason must be 500 characters or fewer.",
+      "keepButton": "Keep Contract",
+      "confirmCancelButton": "Confirm Cancellation",
+      "confirmWithdrawButton": "Confirm Withdrawal",
+      "cancelledToast": "Contract cancelled and ledger entries updated.",
+      "withdrawnToast": "Withdrew from event. Refund and strike recorded."
     }
   }
 }

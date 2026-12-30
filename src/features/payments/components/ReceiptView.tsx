@@ -1,8 +1,14 @@
 'use client';
 
-import { ArrowLeftIcon, PrinterIcon, ShieldCheckIcon } from 'lucide-react';
+import {
+  ArrowLeftIcon,
+  FlaskConicalIcon,
+  PrinterIcon,
+  ShieldCheckIcon,
+} from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
@@ -13,6 +19,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { RefundStatusBadge } from '@/features/payments/components/RefundStatusBadge';
 import { SandboxPayoutBanner } from '@/features/payments/components/SandboxPayoutBanner';
 import type { ReceiptData } from '@/features/payments/queries';
 import { Link } from '@/i18n/navigation';
@@ -32,7 +39,12 @@ export function ReceiptView({ receipt, backHref }: ReceiptViewProps) {
   const tGw = useTranslations('payments.gateways');
 
   const isPayout = receipt.purpose === 'payout';
+  const isRefund = receipt.purpose === 'refund';
+  const isRetentionPayout =
+    isPayout && receipt.paymentKind === 'cancellation_fee';
   const isSandboxSimulated = receipt.payoutMode === 'sandbox_simulated';
+  const isRefundSandboxSimulated =
+    isRefund && receipt.refundMode === 'sandbox_simulated';
 
   const gatewayLabel =
     receipt.gateway === 'sslcommerz' || receipt.gateway === 'bkash'
@@ -78,6 +90,18 @@ export function ReceiptView({ receipt, backHref }: ReceiptViewProps) {
         <SandboxPayoutBanner className="print:border-border" />
       )}
 
+      {isRefundSandboxSimulated && (
+        <Alert
+          data-testid="sandbox-refund-banner"
+          className="border-amber-500/40 bg-amber-50/75 text-amber-950 print:border-border"
+        >
+          <FlaskConicalIcon className="size-4 shrink-0 text-amber-700" />
+          <AlertDescription className="text-xs font-medium">
+            {t('sandboxRefundBanner')}
+          </AlertDescription>
+        </Alert>
+      )}
+
       <Card
         data-testid="receipt-card"
         className="border-border bg-card shadow-xs print:border print:shadow-none"
@@ -95,26 +119,42 @@ export function ReceiptView({ receipt, backHref }: ReceiptViewProps) {
                 data-testid="receipt-title"
                 className="text-xl font-extrabold text-foreground sm:text-2xl"
               >
-                {isPayout ? t('payoutAdviceTitle') : t('paymentReceiptTitle')}
+                {isRefund
+                  ? t('refundAdviceTitle')
+                  : isRetentionPayout
+                    ? t('retentionPayoutAdviceTitle')
+                    : isPayout
+                      ? t('payoutAdviceTitle')
+                      : t('paymentReceiptTitle')}
               </CardTitle>
               <CardDescription className="text-xs sm:text-sm">
-                {t(`purposes.${receipt.purpose}`)}
+                {isRetentionPayout
+                  ? t('retentionPayoutDesc')
+                  : t(`purposes.${receipt.purpose}`)}
               </CardDescription>
             </div>
 
-            <Badge
-              variant={receipt.status === 'succeeded' ? 'success' : 'secondary'}
-              data-testid="receipt-status-badge"
-            >
-              {tStatus(receipt.status)}
-            </Badge>
+            {isRefund ? (
+              <RefundStatusBadge status={receipt.status} />
+            ) : (
+              <Badge
+                variant={receipt.status === 'succeeded' ? 'success' : 'secondary'}
+                data-testid="receipt-status-badge"
+              >
+                {tStatus(receipt.status)}
+              </Badge>
+            )}
           </div>
         </CardHeader>
 
         <CardContent className="space-y-5 pt-5">
           <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-center">
             <p className="text-xs font-medium text-muted-foreground">
-              {isPayout ? t('netPayoutAmountLabel') : t('amountLabel')}
+              {isRefund
+                ? t('refundAmountLabel')
+                : isPayout
+                  ? t('netPayoutAmountLabel')
+                  : t('amountLabel')}
             </p>
             <p
               data-testid="receipt-amount"
@@ -182,6 +222,20 @@ export function ReceiptView({ receipt, backHref }: ReceiptViewProps) {
               </dd>
             </div>
 
+            {isRefund && receipt.originalPaymentReference && (
+              <div className="rounded-xl border border-border bg-muted/25 p-3 sm:col-span-2">
+                <dt className="text-muted-foreground">
+                  {t('originalPaymentRefLabel')}
+                </dt>
+                <dd
+                  data-testid="receipt-original-ref"
+                  className="mt-0.5 font-mono font-bold text-foreground"
+                >
+                  {receipt.originalPaymentReference}
+                </dd>
+              </div>
+            )}
+
             <div className="rounded-xl border border-border bg-muted/25 p-3 sm:col-span-2">
               <dt className="text-muted-foreground">{t('itemLabel')}</dt>
               <dd className="mt-0.5 font-semibold text-foreground">
@@ -197,7 +251,8 @@ export function ReceiptView({ receipt, backHref }: ReceiptViewProps) {
             </div>
           </dl>
 
-          {receipt.showCommission &&
+          {!isRefund &&
+            receipt.showCommission &&
             receipt.grossAmount !== null &&
             receipt.commissionAmount !== null &&
             receipt.netPayoutAmount !== null && (

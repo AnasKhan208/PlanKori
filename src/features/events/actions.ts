@@ -7,6 +7,7 @@ import {
   addEventAttachmentSchema,
   closeEventBiddingSchema,
   createCancelEventSchema,
+  createCompanyWithdrawSchema,
   createEventDraftSchema,
   createInviteCompanySchema,
   createPublishedEventEditSchema,
@@ -38,6 +39,7 @@ import {
 
 const DRAFT_RATE_LIMIT_MAX = 30;
 const EVENT_ACTION_RATE_LIMIT_MAX = 20;
+const CANCEL_ACTION_RATE_LIMIT_MAX = 10;
 const INVITE_RATE_LIMIT_MAX = 30;
 const UPLOAD_RATE_LIMIT_MAX = 20;
 const RATE_LIMIT_WINDOW_SEC = 3600;
@@ -139,6 +141,9 @@ function mapEventRpcError<T>(
   errorMessage: string,
   tErr: Awaited<ReturnType<typeof getTranslations<'events.errors'>>>
 ): ActionResult<T> {
+  if (errorMessage.includes('PREVIEW_CHANGED')) {
+    return actionError('PREVIEW_CHANGED', tErr('previewChanged'));
+  }
   if (errorMessage.includes('SUBSCRIPTION_REQUIRED')) {
     return actionError('SUBSCRIPTION_REQUIRED', tErr('subscriptionRequired'));
   }
@@ -172,6 +177,12 @@ function mapEventRpcError<T>(
         'INVALID_STATE_TRANSITION',
         tErr('publishedBidsLocked')
       );
+    }
+    if (errorMessage.includes('Slice S12') || errorMessage.toLowerCase().includes('on or after the event date')) {
+      return actionError('INVALID_STATE_TRANSITION', tErr('onOrAfterEventDate'));
+    }
+    if (errorMessage.toLowerCase().includes('pending release')) {
+      return actionError('INVALID_STATE_TRANSITION', tErr('pendingReleaseBlocksCancel'));
     }
     if (errorMessage.includes('Slice S11')) {
       return actionError('INVALID_STATE_TRANSITION', tErr('cancelAfterAwardS11'));
@@ -212,8 +223,19 @@ function revalidateHostEventPaths(eventId?: string): void {
   revalidatePath('/host/dashboard');
   revalidatePath('/host/events');
   revalidatePath('/host/events/new');
+  revalidatePath('/host/payments');
+  revalidatePath('/company/dashboard');
+  revalidatePath('/company/events');
+  revalidatePath('/company/bookings');
+  revalidatePath('/company/payments');
+  revalidatePath('/vendor/dashboard');
+  revalidatePath('/vendor/bookings');
+  revalidatePath('/vendor/availability');
+  revalidatePath('/vendor/payments');
+  revalidatePath('/messages');
   if (eventId) {
     revalidatePath(`/host/events/${eventId}`);
+    revalidatePath(`/company/events/${eventId}`);
   }
 }
 
@@ -905,9 +927,9 @@ export async function cancelEvent(
   }
 
   const withinLimit = await enforceUserRateLimit({
-    scope: 'event-action',
+    scope: 'cancel-action',
     userId: caller.userId,
-    maxRequests: EVENT_ACTION_RATE_LIMIT_MAX,
+    maxRequests: CANCEL_ACTION_RATE_LIMIT_MAX,
     windowSeconds: RATE_LIMIT_WINDOW_SEC,
   });
 
@@ -919,16 +941,100 @@ export async function cancelEvent(
     const { error } = await caller.supabase.rpc('cancel_event', {
       p_event_id: parsed.data.eventId,
       p_reason: parsed.data.reason,
+      p_expected_hash: parsed.data.expectedHash ?? null,
     });
 
     if (error) {
       return mapEventRpcError(error.message, tErr);
     }
 
+    scheduleEmailDispatch();
     revalidateHostEventPaths(parsed.data.eventId);
     return actionSuccess({ status: 'cancelled' });
   } catch (err) {
     console.error('[events:cancelEvent] unexpected failure', {
+      name: err instanceof Error ? err.name : 'UnknownError',
+    });
+    return actionError('INTERNAL_ERROR', tErr('internalError'));
+  }
+}
+
+export async function companyWithdrawFromEvent(
+  rawInput: unknown
+): Promise<ActionResult<{ eventId: string; status: 'cancelled'; strikesLast90d: number }>> {
+  const tErr = await getTranslations('events.errors');
+  const validationMsgs = await loadEventValidationMessages();
+
+  const supabase = await createServerSupabase();
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    return actionError('UNAUTHENTICATED', tErr('unauthenticated'));
+  }
+
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('id, role, is_active, deleted_at')
+    .eq('id', user.id)
+    .maybeSingle();
+
+  if (
+    !profile ||
+    !profile.is_active ||
+    profile.deleted_at !== null ||
+    profile.role !== 'company'
+  ) {
+    return actionError('FORBIDDEN', tErr('forbidden'));
+  }
+
+  const parsed = createCompanyWithdrawSchema(validationMsgs).safeParse(rawInput);
+  if (!parsed.success) {
+    return actionError(
+      'VALIDATION_ERROR',
+      tErr('validationError'),
+      extractFieldErrors(parsed.error.issues)
+    );
+  }
+
+  const withinLimit = await enforceUserRateLimit({
+    scope: 'cancel-action',
+    userId: profile.id,
+    maxRequests: CANCEL_ACTION_RATE_LIMIT_MAX,
+    windowSeconds: RATE_LIMIT_WINDOW_SEC,
+  });
+
+  if (!withinLimit) {
+    return actionError('RATE_LIMITED', tErr('rateLimited'));
+  }
+
+  try {
+    const { data, error } = await supabase.rpc('company_withdraw_from_event', {
+      p_event_id: parsed.data.eventId,
+      p_reason: parsed.data.reason,
+      p_expected_hash: parsed.data.expectedHash,
+    });
+
+    if (error) {
+      return mapEventRpcError(error.message, tErr);
+    }
+
+    const payload =
+      data && typeof data === 'object' && !Array.isArray(data)
+        ? (data as Record<string, unknown>)
+        : {};
+
+    scheduleEmailDispatch();
+    revalidateHostEventPaths(parsed.data.eventId);
+    return actionSuccess({
+      eventId: parsed.data.eventId,
+      status: 'cancelled',
+      strikesLast90d: Number(payload.strikes_last_90d ?? 1),
+    });
+  } catch (err) {
+    console.error('[events:companyWithdrawFromEvent] unexpected failure', {
       name: err instanceof Error ? err.name : 'UnknownError',
     });
     return actionError('INTERNAL_ERROR', tErr('internalError'));

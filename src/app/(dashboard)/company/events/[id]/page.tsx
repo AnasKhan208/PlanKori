@@ -8,7 +8,10 @@ import { getCompanyEventExecutionData } from '@/features/bookings/queries';
 import { OpenChatButton } from '@/features/chat/components/OpenChatButton';
 import { getCompanyEventConversationMap } from '@/features/chat/queries';
 import { getAvailableGateways } from '@/features/payments/actions';
-import { getPayoutMode } from '@/features/payments/queries';
+import {
+  getContractSettlementLinks,
+  getPayoutMode,
+} from '@/features/payments/queries';
 import { CompanyEventWorkspaceTabs } from '@/features/rfq/components/CompanyEventWorkspaceTabs';
 import { getCompanyAwardedEventDetail } from '@/features/rfq/queries';
 import { Link } from '@/i18n/navigation';
@@ -55,22 +58,30 @@ export default async function CompanyAwardedEventDetailPage({
     detail.track1Milestones.find((m) => m.milestoneType === 'final')?.status ??
     null;
 
-  const [execution, conversationMap, availableGateways, payoutMode] =
-    await Promise.all([
-      getCompanyEventExecutionData({
-        userId: session.userId,
-        companyId: compContext.companyId,
-        eventId: detail.event.id,
-        eventStatus: detail.event.status,
-        eventDate: detail.event.eventDate,
-        eventEndDate: detail.event.eventEndDate,
-        readyForCompletionAt: detail.event.readyForCompletionAt,
-        finalMilestoneStatus,
-      }),
-      getCompanyEventConversationMap([detail.event.id]),
-      getAvailableGateways(),
-      getPayoutMode(),
-    ]);
+  const [
+    execution,
+    conversationMap,
+    availableGateways,
+    payoutMode,
+    settlementLinks,
+  ] = await Promise.all([
+    getCompanyEventExecutionData({
+      userId: session.userId,
+      companyId: compContext.companyId,
+      eventId: detail.event.id,
+      eventStatus: detail.event.status,
+      eventDate: detail.event.eventDate,
+      eventEndDate: detail.event.eventEndDate,
+      readyForCompletionAt: detail.event.readyForCompletionAt,
+      finalMilestoneStatus,
+    }),
+    getCompanyEventConversationMap([detail.event.id]),
+    getAvailableGateways(),
+    getPayoutMode(),
+    detail.event.status === 'cancelled'
+      ? getContractSettlementLinks(detail.track1Milestones.map((m) => m.id))
+      : Promise.resolve([]),
+  ]);
 
   const conversationId = conversationMap[detail.event.id] ?? null;
 
@@ -106,6 +117,8 @@ export default async function CompanyAwardedEventDetailPage({
         availableGateways={availableGateways}
         payoutMode={payoutMode}
         conversationId={conversationId}
+        currentUserId={session.userId}
+        settlementLinks={settlementLinks}
       />
     </div>
   );

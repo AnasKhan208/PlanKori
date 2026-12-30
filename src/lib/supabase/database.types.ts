@@ -154,7 +154,10 @@ export type NotificationType =
   | 'dispute_opened'
   | 'dispute_resolved'
   | 'review_received'
-  | 'payment_refund_pending';
+  | 'payment_refund_pending'
+  | 'contract_cancelled'
+  | 'refund_settled'
+  | 'strike_threshold';
 
 export type PaymentGateway = 'sslcommerz' | 'bkash' | 'manual_bank';
 
@@ -1171,6 +1174,11 @@ export type Database = {
           released_at: string | null;
           payout_payment_id: string | null;
           refunded_amount: number;
+          retained_amount: number;
+          retained_commission_amount: number;
+          retained_net_payout_amount: number;
+          cancelled_at: string | null;
+          cancellation_ref: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -1204,6 +1212,11 @@ export type Database = {
           released_at?: string | null;
           payout_payment_id?: string | null;
           refunded_amount?: number;
+          retained_amount?: number;
+          retained_commission_amount?: number;
+          retained_net_payout_amount?: number;
+          cancelled_at?: string | null;
+          cancellation_ref?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -1237,6 +1250,11 @@ export type Database = {
           released_at?: string | null;
           payout_payment_id?: string | null;
           refunded_amount?: number;
+          retained_amount?: number;
+          retained_commission_amount?: number;
+          retained_net_payout_amount?: number;
+          cancelled_at?: string | null;
+          cancellation_ref?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -2120,8 +2138,80 @@ export type Database = {
           },
         ];
       };
+      provider_strikes: {
+        Row: {
+          id: string;
+          provider_type: 'company' | 'vendor';
+          provider_id: string;
+          owner_profile_id: string;
+          source: 'event_withdrawal' | 'booking_cancellation';
+          booking_id: string | null;
+          event_id: string | null;
+          reason: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          provider_type: 'company' | 'vendor';
+          provider_id: string;
+          owner_profile_id: string;
+          source: 'event_withdrawal' | 'booking_cancellation';
+          booking_id?: string | null;
+          event_id?: string | null;
+          reason: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          provider_type?: 'company' | 'vendor';
+          provider_id?: string;
+          owner_profile_id?: string;
+          source?: 'event_withdrawal' | 'booking_cancellation';
+          booking_id?: string | null;
+          event_id?: string | null;
+          reason?: string;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'provider_strikes_owner_profile_id_fkey';
+            columns: ['owner_profile_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'provider_strikes_booking_id_fkey';
+            columns: ['booking_id'];
+            isOneToOne: false;
+            referencedRelation: 'bookings';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'provider_strikes_event_id_fkey';
+            columns: ['event_id'];
+            isOneToOne: false;
+            referencedRelation: 'events';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
     };
     Views: {
+      admin_strike_review: {
+        Row: {
+          provider_type: 'company' | 'vendor';
+          provider_id: string;
+          provider_name: string;
+          owner_profile_id: string;
+          strikes_last_90d: number;
+          total_strikes: number;
+          last_strike_at: string | null;
+          needs_review: boolean;
+          contract_refs: Json;
+        };
+        Relationships: [];
+      };
       company_awarded_events: {
         Row: {
           id: string;
@@ -2141,6 +2231,9 @@ export type Database = {
           created_at: string;
           ready_for_completion_at: string | null;
           completed_at: string | null;
+          cancelled_at: string | null;
+          cancelled_by: string | null;
+          cancellation_reason: string | null;
         };
         Relationships: [
           {
@@ -2374,6 +2467,10 @@ export type Database = {
           payout_mode: string | null;
           paid_at: string | null;
           created_at: string;
+          refunded_total: number;
+          payment_kind: string | null;
+          refund_mode: string | null;
+          original_payment_reference: string | null;
         };
         Relationships: [];
       };
@@ -2408,6 +2505,10 @@ export type Database = {
           booking_reference: string | null;
           counterpart_label: string;
           created_at: string;
+          retained_amount: number;
+          retained_commission_amount: number;
+          retained_net_payout_amount: number;
+          cancelled_at: string | null;
         };
         Relationships: [];
       };
@@ -2473,8 +2574,17 @@ export type Database = {
         Args: {
           p_event_id: string;
           p_reason: string;
+          p_expected_hash?: string | null;
         };
         Returns: EventStatus;
+      };
+      company_withdraw_from_event: {
+        Args: {
+          p_event_id: string;
+          p_reason: string;
+          p_expected_hash: string;
+        };
+        Returns: Json;
       };
       set_event_invite_only: {
         Args: {
@@ -2780,6 +2890,7 @@ export type Database = {
         Args: {
           p_booking_id: string;
           p_reason: string;
+          p_expected_hash?: string | null;
         };
         Returns: BookingStatus;
       };
@@ -3082,6 +3193,39 @@ export type Database = {
       get_receipt: {
         Args: {
           p_payment_id: string;
+        };
+        Returns: Json;
+      };
+      get_refund_mode: {
+        Args: Record<string, never>;
+        Returns: string;
+      };
+      cancellation_refund_pct: {
+        Args: {
+          p_days: number;
+          p_is_advance: boolean;
+          p_payer_cancel: boolean;
+        };
+        Returns: number;
+      };
+      preview_cancellation: {
+        Args: {
+          p_target_type: string;
+          p_target_id: string;
+        };
+        Returns: Json;
+      };
+      settle_pending_refunds: {
+        Args: {
+          p_limit?: number;
+        };
+        Returns: number;
+      };
+      admin_log_refund: {
+        Args: {
+          p_payment_id: string;
+          p_reference: string;
+          p_note?: string | null;
         };
         Returns: Json;
       };

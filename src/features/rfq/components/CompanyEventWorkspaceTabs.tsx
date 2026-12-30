@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import {
+  AlertTriangleIcon,
+  BanIcon,
   CalendarDaysIcon,
   ClockIcon,
   FolderKanbanIcon,
@@ -29,12 +31,17 @@ import {
 import { toBengaliDigits } from '@/lib/utils/currency';
 import { formatDhakaDate, normalizeTimeToHHMM } from '@/lib/utils/date';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
+import { CancellationDialog } from '@/features/payments/components/CancellationDialog';
+import { CancellationOutcomeCard } from '@/features/payments/components/CancellationOutcomeCard';
 import type { MilestoneCardData } from '@/features/payments/components/MilestoneCard';
 import { MilestoneScheduleList } from '@/features/payments/components/MilestoneScheduleList';
-import type {
-  AvailableGateways,
-  PayoutMode,
+import type { ContractSettlementLinkItem } from '@/features/payments/queries';
+import {
+  evaluateCancellationEligibility,
+  type AvailableGateways,
+  type PayoutMode,
 } from '@/lib/payments/helpers';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -52,6 +59,8 @@ interface CompanyEventWorkspaceTabsProps {
   availableGateways?: AvailableGateways;
   payoutMode?: PayoutMode;
   conversationId?: string | null;
+  currentUserId?: string;
+  settlementLinks?: readonly ContractSettlementLinkItem[];
 }
 
 export function CompanyEventWorkspaceTabs({
@@ -61,14 +70,19 @@ export function CompanyEventWorkspaceTabs({
   availableGateways = { sslcommerz: false, bkash: false },
   payoutMode = 'sandbox_auto',
   conversationId = null,
+  currentUserId,
+  settlementLinks = [],
 }: CompanyEventWorkspaceTabsProps) {
   const locale = useLocale();
   const t = useTranslations('rfq.eventWorkspace');
   const tBkg = useTranslations('bookings.eventTabs');
+  const tBlocks = useTranslations('cancellation.blocked');
+  const tCancel = useTranslations('cancellation.companyWorkspace');
   const [activeTab, setActiveTab] = useState<
     'overview' | 'sourcing' | 'checklist' | 'bookings'
   >(initialTab);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
 
   const {
     event,
@@ -90,16 +104,76 @@ export function CompanyEventWorkspaceTabs({
   const canSource =
     event.status === 'awarded' || event.status === 'in_progress';
 
+  const withdrawEligibility = canSource
+    ? evaluateCancellationEligibility({
+        targetType: 'company_withdrawal',
+        actorRole: 'company',
+        status: event.status,
+        targetDateYmd: event.eventDate,
+        milestoneStatuses: track1Milestones.map((m) => m.status),
+        cascadedBookingMilestoneStatuses: execution.bookings.flatMap((bk) =>
+          bk.milestones.map((m) => m.status)
+        ),
+      })
+    : null;
+
+  const withdrawBlockedLabel = (() => {
+    const first = withdrawEligibility?.blockedReasons[0];
+    if (first === 'on_or_after_target_date') {
+      return tBlocks('onOrAfterTargetDate');
+    }
+    if (first === 'pending_release') {
+      return tBlocks('pendingRelease');
+    }
+    if (first === 'disputed_milestone') {
+      return tBlocks('disputedMilestone');
+    }
+    return tBlocks('invalidStatus');
+  })();
+
+  const cancelledByLabel =
+    currentUserId && event.cancelledBy === currentUserId
+      ? tCancel('cancelledByYou')
+      : tCancel('cancelledByHost');
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-bold tracking-wide text-primary uppercase">
-            {categoryName}
-          </span>
-          <EventStatusBadge status={event.status} />
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold tracking-wide text-primary uppercase">
+              {categoryName}
+            </span>
+            <EventStatusBadge status={event.status} />
+          </div>
+          {canSource && withdrawEligibility?.canCancel && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="open-withdraw-event-dialog"
+              onClick={() => setWithdrawOpen(true)}
+              className="min-h-11 gap-1.5 border-destructive/40 px-3 text-xs font-semibold text-destructive hover:bg-destructive/10"
+            >
+              <BanIcon className="size-4" />
+              <span>{tCancel('withdrawButton')}</span>
+            </Button>
+          )}
         </div>
+
+        {canSource && withdrawEligibility && !withdrawEligibility.canCancel && (
+          <Alert
+            variant="destructive"
+            data-testid="withdraw-blocked-reason"
+            className="border-destructive/40 bg-destructive/5"
+          >
+            <AlertTriangleIcon className="size-4 shrink-0" />
+            <AlertDescription className="text-xs">
+              {withdrawBlockedLabel}
+            </AlertDescription>
+          </Alert>
+        )}
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <h1 className="text-xl font-extrabold tracking-tight text-foreground sm:text-2xl">
@@ -222,6 +296,18 @@ export function CompanyEventWorkspaceTabs({
           </button>
         </div>
       </div>
+
+      {event.status === 'cancelled' && (
+        <CancellationOutcomeCard
+          entityType="event"
+          cancelledByLabel={cancelledByLabel}
+          cancelledAt={event.cancelledAt}
+          cancellationReason={event.cancellationReason}
+          milestones={track1Milestones}
+          settlementLinks={settlementLinks}
+          showCommission={true}
+        />
+      )}
 
       {activeTab === 'overview' ? (
         <div className="space-y-6">
@@ -516,6 +602,14 @@ export function CompanyEventWorkspaceTabs({
         }}
         categories={vendorCategories}
         quota={quota}
+      />
+
+      <CancellationDialog
+        open={withdrawOpen}
+        onOpenChange={setWithdrawOpen}
+        targetType="company_withdrawal"
+        targetId={event.id}
+        targetLabel={event.title}
       />
     </div>
   );
