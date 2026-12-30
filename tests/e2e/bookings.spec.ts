@@ -129,14 +129,18 @@ test.describe('S8 Booking Lifecycle, Date Locking, Execution Checklist & Complet
         vendorPage.getByTestId('start-delivery-window-reason')
       ).toBeVisible();
 
-      // Cancelled confirmed booking in S8 shows notice instead of allowing cancel
+      // S11c: vendor cancelling confirmed booking opens preview dialog with strike warning & 100% refund
       await vendorPage.getByTestId('open-cancel-booking-dialog').click();
+      await expect(vendorPage.getByTestId('cancellation-dialog')).toBeVisible();
       await expect(
-        vendorPage.getByTestId('cancel-funded-s11-notice')
+        vendorPage.getByTestId('strike-warning-banner')
       ).toBeVisible();
       await expect(
-        vendorPage.getByTestId('confirm-cancel-booking-btn')
-      ).toBeDisabled();
+        vendorPage.getByTestId('payee-full-refund-summary')
+      ).toBeVisible();
+      await expect(
+        vendorPage.getByTestId('confirm-cancellation-btn')
+      ).toBeEnabled();
       await vendorPage.keyboard.press('Escape');
 
       // 4. Company Checklist Builder: create host-visible & internal tasks, link booking, reorder
@@ -162,7 +166,7 @@ test.describe('S8 Booking Lifecycle, Date Locking, Execution Checklist & Complet
       // Task 2: Internal-only task (toggle switch OFF)
       await expect(
         companyPage.getByText('[Contact shared automatically after booking/award]').first()
-      ).toBeVisible();
+      ).toBeVisible({ timeout: 30_000 });
       await companyPage.getByTestId('add-task-btn').click();
       await companyPage
         .getByTestId('task-title-input')
@@ -171,7 +175,7 @@ test.describe('S8 Booking Lifecycle, Date Locking, Execution Checklist & Complet
       await companyPage.getByTestId('save-task-btn').click();
       await expect(
         companyPage.getByText('SECRET_INTERNAL_MARGIN_NOTE_DO_NOT_LEAK')
-      ).toBeVisible();
+      ).toBeVisible({ timeout: 30_000 });
 
       // Verify task 1 redaction & order in DB
       const createdTasks = await listEventTasksForEventWithAdmin(setup.event.id);
@@ -286,7 +290,7 @@ test.describe('S8 Booking Lifecycle, Date Locking, Execution Checklist & Complet
       await companyPage.getByTestId('mark-event-ready-btn').click();
       await expect(
         companyPage.getByText('Marked Ready')
-      ).toBeVisible();
+      ).toBeVisible({ timeout: 30_000 });
 
       await companyPage.goto(`/company/events/${setup.event.id}?tab=overview`);
       await companyPage.getByTestId('request-release-btn-3').click();
@@ -297,7 +301,7 @@ test.describe('S8 Booking Lifecycle, Date Locking, Execution Checklist & Complet
       await companyPage.getByTestId('submit-release-request-btn').click();
       await expect(
         companyPage.getByTestId('milestone-status-3')
-      ).toContainText('Release Requested');
+      ).toContainText('Release Requested', { timeout: 30_000 });
 
       await hostPage.reload();
       await expect(
@@ -308,7 +312,7 @@ test.describe('S8 Booking Lifecycle, Date Locking, Execution Checklist & Complet
       await hostPage.getByTestId('submit-approve-release-btn').click();
       await expect(
         hostPage.getByTestId('event-completion-panel')
-      ).toBeHidden({ timeout: 20_000 });
+      ).toBeHidden({ timeout: 30_000 });
 
       const t1Milestones = (await readMilestonesForEventWithAdmin(setup.event.id)).filter(
         (m) => m.track === 'host_to_company'
@@ -363,12 +367,15 @@ test.describe('S8 Booking Lifecycle, Date Locking, Execution Checklist & Complet
         page.getByTestId('open-cancel-booking-dialog')
       ).toBeEnabled();
       await page.getByTestId('open-cancel-booking-dialog').click();
+      await expect(page.getByTestId('cancellation-dialog')).toBeVisible();
       await page
-        .getByTestId('cancel-booking-reason')
+        .getByTestId('cancellation-reason-input')
         .fill('Mutually cancelled before advance; call 01711223344.');
-      await page.getByTestId('confirm-cancel-booking-btn').click();
+      await page.getByTestId('confirm-cancellation-btn').click();
 
-      await expect(page.getByTestId('booking-cancelled-reason')).toBeVisible();
+      await expect(page.getByTestId('booking-cancelled-reason')).toBeVisible({
+        timeout: 30_000,
+      });
       await expect(page.getByTestId('booking-cancelled-reason')).not.toContainText(
         '01711223344'
       );

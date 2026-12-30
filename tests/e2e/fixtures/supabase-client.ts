@@ -324,11 +324,13 @@ export async function confirmBookingCompletedViaCompanyClient(
 export async function cancelBookingViaClient(
   client: SupabaseClient<Database>,
   bookingId: string,
-  reason: string
+  reason: string,
+  expectedHash?: string | null
 ) {
   return client.rpc('cancel_booking', {
     p_booking_id: bookingId,
     p_reason: reason,
+    p_expected_hash: expectedHash ?? null,
   });
 }
 
@@ -558,4 +560,68 @@ export async function getPayoutModeViaClient(
   client: SupabaseClient<Database>
 ) {
   return client.rpc('get_payout_mode');
+}
+
+export async function getRefundModeViaClient(
+  client: SupabaseClient<Database>
+) {
+  return client.rpc('get_refund_mode');
+}
+
+export async function previewCancellationViaClient(
+  client: SupabaseClient<Database>,
+  params: {
+    targetType: 'event' | 'company_withdrawal' | 'booking';
+    targetId: string;
+  }
+) {
+  return client.rpc('preview_cancellation', {
+    p_target_type: params.targetType,
+    p_target_id: params.targetId,
+  });
+}
+
+export async function cancelEventViaClient(
+  client: SupabaseClient<Database>,
+  params: {
+    eventId: string;
+    reason: string;
+    expectedHash?: string | null;
+  }
+) {
+  return client.rpc('cancel_event', {
+    p_event_id: params.eventId,
+    p_reason: params.reason,
+    p_expected_hash: params.expectedHash ?? null,
+  });
+}
+
+export async function companyWithdrawFromEventViaClient(
+  client: SupabaseClient<Database>,
+  params: {
+    eventId: string;
+    reason: string;
+    expectedHash: string;
+  }
+) {
+  return client.rpc('company_withdraw_from_event', {
+    p_event_id: params.eventId,
+    p_reason: params.reason,
+    p_expected_hash: params.expectedHash,
+  });
+}
+
+export async function adminLogRefundViaClient(
+  client: SupabaseClient<Database>,
+  params: {
+    paymentId: string;
+    reference: string;
+    note?: string | null;
+  }
+) {
+  return client.rpc('admin_log_refund', {
+    p_payment_id: params.paymentId,
+    p_reference: params.reference,
+    p_note: params.note ?? null,
+  });
 }

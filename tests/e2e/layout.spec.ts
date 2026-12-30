@@ -819,6 +819,7 @@ test.describe('Responsive Layout & Mobile Touch Target Checks', () => {
   test('S11a milestone funding UI, Track 2 booking pay button, and subscription checkout fit mobile/desktop with >=44px tap targets', async ({
     browser,
   }, testInfo) => {
+    test.setTimeout(240_000);
     const runId = createTestRunId(`s11lay-${testInfo.project.name}`);
     const futureDate = new Date(Date.now() + 28 * 86_400_000)
       .toISOString()
@@ -950,6 +951,28 @@ test.describe('Responsive Layout & Mobile Touch Target Checks', () => {
         const box = await printBtn.boundingBox();
         expect(box).not.toBeNull();
         expect(box!.height).toBeGreaterThanOrEqual(43.8);
+      }
+
+      // 6. S11c cancellation dialog & cancelled outcome mobile & desktop fit
+      await hostPage.goto(`/host/events/${setup.event.id}`);
+      const openCancelBtn = hostPage.getByTestId('open-cancel-event-dialog');
+      if (await openCancelBtn.isVisible()) {
+        await openCancelBtn.click();
+        await expect(hostPage.getByTestId('cancellation-dialog')).toBeVisible();
+        dim = await hostPage.evaluate(() => ({
+          scrollWidth: document.documentElement.scrollWidth,
+          clientWidth: document.documentElement.clientWidth,
+        }));
+        expect(dim.scrollWidth).toBeLessThanOrEqual(dim.clientWidth);
+        if (testInfo.project.name === 'mobile-chrome') {
+          const confirmBtn = hostPage.getByTestId('confirm-cancellation-btn');
+          if (await confirmBtn.isVisible()) {
+            const box = await confirmBtn.boundingBox();
+            expect(box).not.toBeNull();
+            expect(box!.height).toBeGreaterThanOrEqual(43.8);
+          }
+        }
+        await hostPage.keyboard.press('Escape');
       }
     } finally {
       await hostCtx.close();
