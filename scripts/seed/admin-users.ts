@@ -20,7 +20,11 @@ import type {
   TaskStatus,
   UserRole,
 } from '../../src/lib/supabase/database.types';
-import { getCurrentMonthStartInDhaka } from '../../src/lib/utils/date';
+import {
+  addDaysToDhakaDate,
+  getCurrentMonthStartInDhaka,
+  getTodayInDhaka,
+} from '../../src/lib/utils/date';
 import { createSeedAdminClient, loadSeedEnv } from './env';
 
 export const PLANKORI_TEST_EMAIL_SUFFIX = '@plankori.test';
@@ -595,6 +599,48 @@ export async function deletePlankoriTestUsers(
     }
   }
 
+  // Delete provider_strikes referencing test owners, events, or bookings (S11c; tolerate missing table pre-0013)
+  const { error: delStrikesOwnerErr } = await admin
+    .from('provider_strikes')
+    .delete()
+    .in('owner_profile_id', userIds);
+  if (
+    delStrikesOwnerErr &&
+    !delStrikesOwnerErr.message.includes('provider_strikes')
+  ) {
+    throw new Error(
+      `Failed deleting provider_strikes by owner_profile_id: ${delStrikesOwnerErr.message}`
+    );
+  }
+  if (hostEventIds.length > 0) {
+    const { error: delStrikesEvtErr } = await admin
+      .from('provider_strikes')
+      .delete()
+      .in('event_id', hostEventIds);
+    if (
+      delStrikesEvtErr &&
+      !delStrikesEvtErr.message.includes('provider_strikes')
+    ) {
+      throw new Error(
+        `Failed deleting provider_strikes by event_id: ${delStrikesEvtErr.message}`
+      );
+    }
+  }
+  if (bookingIds.length > 0) {
+    const { error: delStrikesBkgErr } = await admin
+      .from('provider_strikes')
+      .delete()
+      .in('booking_id', bookingIds);
+    if (
+      delStrikesBkgErr &&
+      !delStrikesBkgErr.message.includes('provider_strikes')
+    ) {
+      throw new Error(
+        `Failed deleting provider_strikes by booking_id: ${delStrikesBkgErr.message}`
+      );
+    }
+  }
+
   // bookings uses ON DELETE RESTRICT on event_id, company_id, vendor_id, rfq_id, quotation_id
   if (bookingIds.length > 0) {
     const { error: delBkgErr } = await admin
@@ -711,6 +757,8 @@ export async function deletePlankoriTestUsers(
     rateLimitKeys.push(`pay-status:${uid}`);
     rateLimitKeys.push(`release-request:${uid}`);
     rateLimitKeys.push(`release-approve:${uid}`);
+    rateLimitKeys.push(`cancel-preview:${uid}`);
+    rateLimitKeys.push(`cancel-action:${uid}`);
     rateLimitKeys.push(`msg:${uid}`);
     rateLimitKeys.push(`msg-action:${uid}`);
     rateLimitKeys.push(`mark-read:${uid}`);
@@ -757,6 +805,7 @@ export async function deletePlankoriTestUsers(
       throw new Error(`Failed to delete test user ${safeEmail}: ${lastErrMessage}`);
     }
     deletedEmails.push(safeEmail);
+    SCOPED_CLIENT_CACHE.delete(safeEmail.trim().toLowerCase());
   }
 
   return { deletedEmails, removedStorageObjects };
@@ -1568,31 +1617,67 @@ export type QuotationRowAdmin =
   Database['public']['Tables']['quotations']['Row'];
 export type BookingRowAdmin = Database['public']['Tables']['bookings']['Row'];
 
+const SCOPED_CLIENT_CACHE = new Map<
+  string,
+  { client: SupabaseClient<Database>; expiresAt: number }
+>();
+const SCOPED_CLIENT_CACHE_TTL_MS = 10 * 60 * 1000;
+
 async function createScopedUserClientForSeedHelper(
   email: string,
   password: string
 ): Promise<SupabaseClient<Database>> {
+  const normalizedEmail = email.trim().toLowerCase();
+  const cached = SCOPED_CLIENT_CACHE.get(normalizedEmail);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.client;
+  }
+
   const env = loadSeedEnv({ requireAllowDevSeed: true });
   const signInClient = createClient<Database>(
     env.supabaseUrl,
     env.supabaseAnonKey,
     { auth: { autoRefreshToken: false, persistSession: false } }
   );
-  const { data, error } = await signInClient.auth.signInWithPassword({
-    email,
-    password,
-  });
-  if (error || !data.session) {
+
+  const retryDelaysMs = [4_000, 10_000, 20_000];
+  let lastErrorMessage = 'no session';
+  let accessToken: string | null = null;
+
+  for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
+    const { data, error } = await signInClient.auth.signInWithPassword({
+      email: normalizedEmail,
+      password,
+    });
+    if (!error && data.session) {
+      accessToken = data.session.access_token;
+      break;
+    }
+    lastErrorMessage = error?.message ?? 'no session';
+    const isRateLimit = /rate limit/i.test(lastErrorMessage);
+    if (!isRateLimit || attempt === retryDelaysMs.length) {
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
+  }
+
+  if (!accessToken) {
     throw new Error(
-      `Failed sign-in for seed/E2E helper (${email}): ${error?.message ?? 'no session'}`
+      `Failed sign-in for seed/E2E helper (${email}): ${lastErrorMessage}`
     );
   }
-  return createClient<Database>(env.supabaseUrl, env.supabaseAnonKey, {
+
+  const scoped = createClient<Database>(env.supabaseUrl, env.supabaseAnonKey, {
     auth: { autoRefreshToken: false, persistSession: false },
     global: {
-      headers: { Authorization: `Bearer ${data.session.access_token}` },
+      headers: { Authorization: `Bearer ${accessToken}` },
     },
   });
+  SCOPED_CLIENT_CACHE.set(normalizedEmail, {
+    client: scoped,
+    expiresAt: Date.now() + SCOPED_CLIENT_CACHE_TTL_MS,
+  });
+  return scoped;
 }
 
 export async function setUserPlanWithAdmin(
@@ -3185,5 +3270,272 @@ export async function markEventReadyWithAdmin(
   if (error) {
     throw new Error(`markEventReadyWithAdmin failed: ${error.message}`);
   }
+}
+
+export async function setRefundModeWithAdmin(
+  mode: 'sandbox_auto' | 'admin_manual'
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { error } = await admin.from('platform_settings').upsert(
+    {
+      key: 'refund_mode',
+      value_numeric: null,
+      value_text: mode,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'key' }
+  );
+  if (error) {
+    throw new Error(`setRefundModeWithAdmin failed: ${error.message}`);
+  }
+}
+
+export async function readRefundModeWithAdmin(): Promise<
+  'sandbox_auto' | 'admin_manual'
+> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin
+    .from('platform_settings')
+    .select('value_text')
+    .eq('key', 'refund_mode')
+    .maybeSingle();
+  if (error) {
+    throw new Error(`readRefundModeWithAdmin failed: ${error.message}`);
+  }
+  return data?.value_text === 'admin_manual' ? 'admin_manual' : 'sandbox_auto';
+}
+
+export async function readRefundPaymentsForMilestoneWithAdmin(
+  milestoneId: string
+): Promise<PaymentRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin
+    .from('payments')
+    .select('*')
+    .eq('milestone_id', milestoneId)
+    .eq('purpose', 'refund')
+    .order('created_at', { ascending: true });
+  if (error) {
+    throw new Error(
+      `readRefundPaymentsForMilestoneWithAdmin failed: ${error.message}`
+    );
+  }
+  return data ?? [];
+}
+
+export async function readRefundPaymentsForUserWithAdmin(
+  userId: string
+): Promise<PaymentRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin
+    .from('payments')
+    .select('*')
+    .eq('payer_id', userId)
+    .eq('purpose', 'refund')
+    .order('created_at', { ascending: false });
+  if (error) {
+    throw new Error(
+      `readRefundPaymentsForUserWithAdmin failed: ${error.message}`
+    );
+  }
+  return data ?? [];
+}
+
+export type ProviderStrikeRowAdmin =
+  Database['public']['Tables']['provider_strikes']['Row'];
+
+export async function readProviderStrikesWithAdmin(
+  ownerProfileId: string
+): Promise<ProviderStrikeRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin
+    .from('provider_strikes')
+    .select('*')
+    .eq('owner_profile_id', ownerProfileId)
+    .order('created_at', { ascending: false });
+  if (error) {
+    throw new Error(`readProviderStrikesWithAdmin failed: ${error.message}`);
+  }
+  return data ?? [];
+}
+
+export type AdminStrikeReviewRowAdmin =
+  Database['public']['Views']['admin_strike_review']['Row'];
+
+export async function readAdminStrikeReviewWithAdmin(
+  adminEmail: string
+): Promise<AdminStrikeReviewRowAdmin[]> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const adminClient = await createScopedUserClientForSeedHelper(
+    adminEmail,
+    env.seedUserPassword
+  );
+  const { data, error } = await adminClient
+    .from('admin_strike_review')
+    .select('*');
+  if (error) {
+    throw new Error(`readAdminStrikeReviewWithAdmin failed: ${error.message}`);
+  }
+  return data ?? [];
+}
+
+export async function runSettlePendingRefundsWithAdmin(
+  limit = 50
+): Promise<number> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const admin = createSeedAdminClient(env);
+  const { data, error } = await admin.rpc('settle_pending_refunds', {
+    p_limit: limit,
+  });
+  if (error) {
+    throw new Error(`runSettlePendingRefundsWithAdmin failed: ${error.message}`);
+  }
+  return Number(data ?? 0);
+}
+
+export async function adminLogRefundWithAdmin(
+  adminEmail: string,
+  params: { paymentId: string; reference: string; note?: string | null }
+): Promise<void> {
+  const env = loadSeedEnv({ requireAllowDevSeed: true });
+  const adminClient = await createScopedUserClientForSeedHelper(
+    adminEmail,
+    env.seedUserPassword
+  );
+  const { error } = await adminClient.rpc('admin_log_refund', {
+    p_payment_id: params.paymentId,
+    p_reference: params.reference,
+    p_note: params.note ?? null,
+  });
+  if (error) {
+    throw new Error(`adminLogRefundWithAdmin failed: ${error.message}`);
+  }
+}
+
+export async function shiftEventDateWithAdmin(
+  eventId: string,
+  newEventDate: string
+): Promise<void> {
+  return setEventDateWithAdmin(eventId, newEventDate);
+}
+
+export async function createFundedTrack1AndTrack2ChainWithAdmin(params: {
+  runId: string;
+  labelPrefix?: string;
+  eventTitle?: string;
+  eventDate: string;
+  serviceDate?: string;
+  categorySlug?: string;
+  agreedAmount?: number;
+  fundTrack1Mid?: boolean;
+  fundTrack2Mid?: boolean;
+}): Promise<
+  ThrowawayPendingBookingSetup & {
+    track1Milestones: EscrowMilestoneRowAdmin[];
+    track2Milestones: EscrowMilestoneRowAdmin[];
+  }
+> {
+  const targetEventDate = params.eventDate;
+  const targetServiceDate = params.serviceDate ?? params.eventDate;
+  const todayDhaka = getTodayInDhaka();
+  const minSafeDate = addDaysToDhakaDate(todayDhaka, 12);
+  const needsShift =
+    targetEventDate < minSafeDate || targetServiceDate < minSafeDate;
+  const setupDate = needsShift
+    ? addDaysToDhakaDate(todayDhaka, 30)
+    : targetEventDate;
+  const setupServiceDate = needsShift ? setupDate : targetServiceDate;
+
+  const setup = await createThrowawayPendingBookingSetup({
+    runId: params.runId,
+    labelPrefix: params.labelPrefix ?? 's11c',
+    eventTitle: params.eventTitle ?? `S11c Event ${params.runId}`,
+    eventDate: setupDate,
+    serviceDate: setupServiceDate,
+    categorySlug: params.categorySlug ?? 'catering',
+    agreedAmount: params.agreedAmount ?? 100_000,
+    companyPlanCode: 'company_pro',
+    vendorPlanCode: 'vendor_pro',
+  });
+
+  const t1 = (await readMilestonesForEventWithAdmin(setup.event.id)).filter(
+    (m) => m.track === 'host_to_company'
+  );
+  const t1Ms1 = t1.find((m) => m.sequence_order === 1);
+  if (!t1Ms1) {
+    throw new Error('Missing Track 1 advance milestone');
+  }
+  await fundMilestoneViaMockCompleteWithAdmin({
+    milestoneId: t1Ms1.id,
+    payerEmail: setup.host.email,
+    gateway: 'sslcommerz',
+  });
+  if (params.fundTrack1Mid) {
+    const t1Ms2 = t1.find((m) => m.sequence_order === 2);
+    if (t1Ms2) {
+      await fundMilestoneViaMockCompleteWithAdmin({
+        milestoneId: t1Ms2.id,
+        payerEmail: setup.host.email,
+        gateway: 'bkash',
+      });
+    }
+  }
+
+  const t2 = await readTrack2MilestonesForBookingWithAdmin(setup.booking.id);
+  const t2Ms1 = t2.find((m) => m.sequence_order === 1);
+  if (!t2Ms1) {
+    throw new Error('Missing Track 2 advance milestone');
+  }
+  await fundMilestoneViaMockCompleteWithAdmin({
+    milestoneId: t2Ms1.id,
+    payerEmail: setup.company.email,
+    gateway: 'sslcommerz',
+  });
+  if (params.fundTrack2Mid) {
+    const t2Ms2 = t2.find((m) => m.sequence_order === 2);
+    if (t2Ms2) {
+      await fundMilestoneViaMockCompleteWithAdmin({
+        milestoneId: t2Ms2.id,
+        payerEmail: setup.company.email,
+        gateway: 'bkash',
+      });
+    }
+  }
+
+  if (needsShift) {
+    if (targetEventDate !== setupDate) {
+      await shiftEventDateWithAdmin(setup.event.id, targetEventDate);
+    }
+    if (targetServiceDate !== setupServiceDate) {
+      await shiftBookingServiceDateWithAdmin(
+        setup.booking.id,
+        targetServiceDate
+      );
+    }
+  }
+
+  const [allEventMilestones, track2Milestones, finalEvent, finalBooking] =
+    await Promise.all([
+      readMilestonesForEventWithAdmin(setup.event.id),
+      readTrack2MilestonesForBookingWithAdmin(setup.booking.id),
+      needsShift ? readEventByIdWithAdmin(setup.event.id) : Promise.resolve(setup.event),
+      needsShift ? readBookingByIdWithAdmin(setup.booking.id) : Promise.resolve(setup.booking),
+    ]);
+  const track1Milestones = allEventMilestones.filter(
+    (m) => m.track === 'host_to_company'
+  );
+
+  return {
+    ...setup,
+    event: finalEvent ?? setup.event,
+    booking: finalBooking ?? setup.booking,
+    track1Milestones,
+    track2Milestones,
+  };
 }
 

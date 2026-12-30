@@ -266,9 +266,9 @@ describe('S9 notifications, URL safety & EN/BN translation completeness (D3, D6,
     expect(isSafeNotificationActionUrl('/messages\nLocation: evil')).toBe(false);
   });
 
-  it('has complete EN and BN translations for all 29 notification_type values and 24 system_key values', () => {
-    expect(ALL_NOTIFICATION_TYPES).toHaveLength(29);
-    expect(SYSTEM_MESSAGE_KEYS).toHaveLength(24);
+  it('has complete EN and BN translations for all 32 notification_type values and 28 system_key values', () => {
+    expect(ALL_NOTIFICATION_TYPES).toHaveLength(32);
+    expect(SYSTEM_MESSAGE_KEYS).toHaveLength(28);
 
     const enTypes = enMessages.notifications.types as Record<
       string,
@@ -323,8 +323,8 @@ describe('S9 notifications, URL safety & EN/BN translation completeness (D3, D6,
 });
 
 describe('S9 transactional email templates, dispatcher & cron auth (D7)', () => {
-  it('identifies strictly the 10 critical email notification types', () => {
-    expect(CRITICAL_EMAIL_NOTIFICATION_TYPES).toHaveLength(10);
+  it('identifies strictly the 12 critical email notification types', () => {
+    expect(CRITICAL_EMAIL_NOTIFICATION_TYPES).toHaveLength(12);
     for (const type of ALL_NOTIFICATION_TYPES) {
       const expected = (
         CRITICAL_EMAIL_NOTIFICATION_TYPES as readonly string[]
