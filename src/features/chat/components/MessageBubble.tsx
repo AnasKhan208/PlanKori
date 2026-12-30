@@ -42,7 +42,32 @@ function normalizeSystemParams(
     typeof params?.amount === 'string' || typeof params?.amount === 'number'
       ? params.amount
       : '';
-  return { bookingReference, milestoneTitle, amount };
+  const refundedAmount =
+    typeof params?.refundedAmount === 'string' ||
+    typeof params?.refundedAmount === 'number'
+      ? params.refundedAmount
+      : '';
+  const retainedAmount =
+    typeof params?.retainedAmount === 'string' ||
+    typeof params?.retainedAmount === 'number'
+      ? params.retainedAmount
+      : '';
+  const paymentReference =
+    typeof params?.paymentReference === 'string' ? params.paymentReference : '';
+  const providerName =
+    typeof params?.providerName === 'string' ? params.providerName : '';
+  const eventTitle =
+    typeof params?.eventTitle === 'string' ? params.eventTitle : '';
+  return {
+    bookingReference,
+    milestoneTitle,
+    amount,
+    refundedAmount,
+    retainedAmount,
+    paymentReference,
+    providerName,
+    eventTitle,
+  };
 }
 
 export function MessageBubble({ message, currentUserId }: MessageBubbleProps) {

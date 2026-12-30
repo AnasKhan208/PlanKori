@@ -6,7 +6,10 @@ import { BookingDetailView } from '@/features/bookings/components/BookingDetailV
 import { getCompanyBookingDetail } from '@/features/bookings/queries';
 import { getConversationIdByBookingOrRfq } from '@/features/chat/queries';
 import { getAvailableGateways } from '@/features/payments/actions';
-import { getPayoutMode } from '@/features/payments/queries';
+import {
+  getContractSettlementLinks,
+  getPayoutMode,
+} from '@/features/payments/queries';
 
 interface CompanyBookingDetailPageProps {
   params: Promise<{ id: string }>;
@@ -38,14 +41,18 @@ export default async function CompanyBookingDetailPage({
     notFound();
   }
 
-  const [conversationId, availableGateways, payoutMode] = await Promise.all([
-    getConversationIdByBookingOrRfq(
-      detail.booking.id,
-      detail.booking.rfqId
-    ),
-    getAvailableGateways(),
-    getPayoutMode(),
-  ]);
+  const [conversationId, availableGateways, payoutMode, settlementLinks] =
+    await Promise.all([
+      getConversationIdByBookingOrRfq(
+        detail.booking.id,
+        detail.booking.rfqId
+      ),
+      getAvailableGateways(),
+      getPayoutMode(),
+      detail.booking.status === 'cancelled'
+        ? getContractSettlementLinks(detail.booking.milestones.map((m) => m.id))
+        : Promise.resolve([]),
+    ]);
 
   return (
     <BookingDetailView
@@ -54,6 +61,8 @@ export default async function CompanyBookingDetailPage({
       conversationId={conversationId}
       availableGateways={availableGateways}
       payoutMode={payoutMode}
+      currentUserId={session.userId}
+      settlementLinks={settlementLinks}
     />
   );
 }

@@ -41,6 +41,14 @@ function getSafeIcuParams(
     milestoneTitle: '',
     amount: '',
     planName: '',
+    refundedAmount: '',
+    retainedAmount: '',
+    retainedNetAmount: '',
+    providerName: '',
+    providerType: '',
+    strikeCount: '',
+    paymentReference: '',
+    cancelledByRole: '',
     ...normalized,
   };
 }

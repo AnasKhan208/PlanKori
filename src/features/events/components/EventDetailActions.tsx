@@ -20,12 +20,14 @@ import { SubscriptionRequiredDialog } from '@/features/subscriptions/components/
 import type { HostQuotaSummary } from '@/features/events/queries';
 import { createCancelEventSchema } from '@/features/events/schemas';
 import { useEventValidationMessages } from '@/features/events/components/useEventValidationMessages';
+import { CancellationDialog } from '@/features/payments/components/CancellationDialog';
 import { Link } from '@/i18n/navigation';
 import {
   canHostCancelEventInS3,
   canHostEditEventContent,
 } from '@/lib/constants/state-transitions';
-import type { EventStatus } from '@/lib/supabase/database.types';
+import { evaluateCancellationEligibility } from '@/lib/payments/helpers';
+import type { EventStatus, MilestoneStatus } from '@/lib/supabase/database.types';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
@@ -43,21 +45,31 @@ import { cn } from '@/lib/utils';
 
 interface EventDetailActionsProps {
   eventId: string;
+  eventTitle?: string;
+  eventDate?: string;
   status: EventStatus;
   quota: HostQuotaSummary;
   activeBidsCount?: number;
+  milestoneStatuses?: readonly MilestoneStatus[];
+  cascadedBookingMilestoneStatuses?: readonly MilestoneStatus[];
 }
 
 export function EventDetailActions({
   eventId,
+  eventTitle,
+  eventDate,
   status,
   activeBidsCount = 0,
+  milestoneStatuses = [],
+  cascadedBookingMilestoneStatuses = [],
 }: EventDetailActionsProps) {
   const t = useTranslations('events.detail');
+  const tBlocks = useTranslations('cancellation.blocked');
   const validationMsgs = useEventValidationMessages();
 
   const [isPending, startTransition] = useTransition();
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
+  const [awardedCancelOpen, setAwardedCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelReasonError, setCancelReasonError] = useState<string | null>(
     null
@@ -68,10 +80,45 @@ export function EventDetailActions({
   const canEdit = canHostEditEventContent(status) && !isPublishedBidsLocked;
   const canPublish = status === 'draft';
   const canCloseBidding = status === 'published';
-  const canCancel = canHostCancelEventInS3(status);
+  const canCancelS3 = canHostCancelEventInS3(status);
+  const isPostAwardCancelableStatus =
+    status === 'awarded' || status === 'in_progress';
 
-  if (!canEdit && !canPublish && !canCloseBidding && !canCancel && !isPublishedBidsLocked) {
+  const postAwardEligibility =
+    isPostAwardCancelableStatus && eventDate
+      ? evaluateCancellationEligibility({
+          targetType: 'event',
+          actorRole: 'host',
+          status,
+          targetDateYmd: eventDate,
+          milestoneStatuses,
+          cascadedBookingMilestoneStatuses,
+        })
+      : null;
+
+  if (
+    !canEdit &&
+    !canPublish &&
+    !canCloseBidding &&
+    !canCancelS3 &&
+    !isPostAwardCancelableStatus &&
+    !isPublishedBidsLocked
+  ) {
     return null;
+  }
+
+  function getBlockedText() {
+    const first = postAwardEligibility?.blockedReasons[0];
+    if (first === 'on_or_after_target_date') {
+      return tBlocks('onOrAfterTargetDate');
+    }
+    if (first === 'pending_release') {
+      return tBlocks('pendingRelease');
+    }
+    if (first === 'disputed_milestone') {
+      return tBlocks('disputedMilestone');
+    }
+    return tBlocks('invalidStatus');
   }
 
   function handlePublish() {
@@ -207,7 +254,7 @@ export function EventDetailActions({
           </Button>
         )}
 
-        {canCancel && (
+        {canCancelS3 && (
           <Button
             type="button"
             variant="destructive"
@@ -222,7 +269,43 @@ export function EventDetailActions({
             <span>{t('cancelEventButton')}</span>
           </Button>
         )}
+
+        {isPostAwardCancelableStatus && postAwardEligibility?.canCancel && (
+          <Button
+            type="button"
+            variant="destructive"
+            data-testid="open-cancel-event-dialog"
+            onClick={() => setAwardedCancelOpen(true)}
+            className="min-h-11 gap-1.5 px-4 text-sm font-semibold"
+          >
+            <BanIcon className="size-4" />
+            <span>{t('cancelEventButton')}</span>
+          </Button>
+        )}
       </div>
+
+      {isPostAwardCancelableStatus &&
+        postAwardEligibility &&
+        !postAwardEligibility.canCancel && (
+          <Alert
+            variant="destructive"
+            data-testid="cancel-blocked-reason"
+            className="border-destructive/40 bg-destructive/5"
+          >
+            <InfoIcon className="size-4 shrink-0" />
+            <AlertDescription className="text-xs sm:text-sm">
+              {getBlockedText()}
+            </AlertDescription>
+          </Alert>
+        )}
+
+      <CancellationDialog
+        open={awardedCancelOpen}
+        onOpenChange={setAwardedCancelOpen}
+        targetType="event"
+        targetId={eventId}
+        targetLabel={eventTitle}
+      />
 
       <Dialog open={cancelDialogOpen} onOpenChange={setCancelDialogOpen}>
         <DialogContent>

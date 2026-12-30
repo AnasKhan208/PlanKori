@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
+import { RefundStatusBadge } from '@/features/payments/components/RefundStatusBadge';
 import type { PaymentLedgerItem } from '@/features/payments/queries';
 import { Link } from '@/i18n/navigation';
 import type { PaymentStatus } from '@/lib/supabase/database.types';
@@ -124,14 +125,28 @@ export function LedgerTable({
                   )}
                 </td>
                 <td className="px-4 py-3">
-                  <p className="font-semibold text-foreground">
-                    {formatContext(item)}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="font-semibold text-foreground">
+                      {formatContext(item)}
+                    </p>
+                    {item.paymentKind === 'cancellation_fee' && (
+                      <Badge variant="outline" className="text-[10px]">
+                        {t('cancellationFeeLabel')}
+                      </Badge>
+                    )}
+                  </div>
                   <p className="text-[11px] text-muted-foreground">
                     {item.bookingReference
                       ? `${item.bookingReference}`
                       : item.eventTitle ?? formatPurpose(item)}
                   </p>
+                  {item.purpose !== 'refund' && item.refundedTotal > 0 && (
+                    <p className="text-[11px] font-medium text-amber-800">
+                      {t('refundedTotalHint', {
+                        amount: item.refundedTotal.toFixed(2),
+                      })}
+                    </p>
+                  )}
                 </td>
                 <td className="px-4 py-3 font-medium text-foreground">
                   {item.counterpartLabel}
@@ -164,9 +179,13 @@ export function LedgerTable({
                   </td>
                 )}
                 <td className="px-4 py-3 whitespace-nowrap">
-                  <Badge variant={getPaymentStatusVariant(item.status)}>
-                    {tStatus(item.status)}
-                  </Badge>
+                  {item.purpose === 'refund' ? (
+                    <RefundStatusBadge status={item.status} />
+                  ) : (
+                    <Badge variant={getPaymentStatusVariant(item.status)}>
+                      {tStatus(item.status)}
+                    </Badge>
+                  )}
                 </td>
                 <td className="px-4 py-3 text-right whitespace-nowrap">
                   <Link
@@ -179,9 +198,11 @@ export function LedgerTable({
                   >
                     <FileTextIcon className="size-3.5" />
                     <span>
-                      {item.purpose === 'payout'
-                        ? t('viewPayoutAdvice')
-                        : t('viewReceipt')}
+                      {item.purpose === 'refund'
+                        ? t('viewRefundAdvice')
+                        : item.purpose === 'payout'
+                          ? t('viewPayoutAdvice')
+                          : t('viewReceipt')}
                     </span>
                   </Link>
                 </td>
@@ -208,18 +229,36 @@ export function LedgerTable({
                   {formatDhakaDateTime(item.paidAt ?? item.createdAt, locale)}
                 </p>
               </div>
-              <Badge variant={getPaymentStatusVariant(item.status)}>
-                {tStatus(item.status)}
-              </Badge>
+              {item.purpose === 'refund' ? (
+                <RefundStatusBadge status={item.status} />
+              ) : (
+                <Badge variant={getPaymentStatusVariant(item.status)}>
+                  {tStatus(item.status)}
+                </Badge>
+              )}
             </div>
 
             <div className="space-y-1 text-xs">
-              <p className="font-semibold text-foreground">
-                {formatContext(item)}
-              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <p className="font-semibold text-foreground">
+                  {formatContext(item)}
+                </p>
+                {item.paymentKind === 'cancellation_fee' && (
+                  <Badge variant="outline" className="text-[10px]">
+                    {t('cancellationFeeLabel')}
+                  </Badge>
+                )}
+              </div>
               <p className="text-muted-foreground">
                 {item.counterpartLabel} · {formatGateway(item.gateway)}
               </p>
+              {item.purpose !== 'refund' && item.refundedTotal > 0 && (
+                <p className="text-[11px] font-medium text-amber-800">
+                  {t('refundedTotalHint', {
+                    amount: item.refundedTotal.toFixed(2),
+                  })}
+                </p>
+              )}
               {item.maskedTrxId && (
                 <p className="font-mono text-[11px] text-muted-foreground">
                   {t('trxLabel')}: {item.maskedTrxId}
@@ -255,9 +294,11 @@ export function LedgerTable({
               >
                 <FileTextIcon className="size-3.5" />
                 <span>
-                  {item.purpose === 'payout'
-                    ? t('viewPayoutAdvice')
-                    : t('viewReceipt')}
+                  {item.purpose === 'refund'
+                    ? t('viewRefundAdvice')
+                    : item.purpose === 'payout'
+                      ? t('viewPayoutAdvice')
+                      : t('viewReceipt')}
                 </span>
               </Link>
             </div>

@@ -3,21 +3,25 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   FileTextIcon,
+  FlaskConicalIcon,
   SearchIcon,
 } from 'lucide-react';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
   Card,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
 import { requireRoleProfile } from '@/features/auth/queries';
 import { LedgerTable } from '@/features/payments/components/LedgerTable';
 import { LedgerTotalsCards } from '@/features/payments/components/LedgerTotalsCards';
+import { RefundStatusBadge } from '@/features/payments/components/RefundStatusBadge';
 import { SandboxPayoutBanner } from '@/features/payments/components/SandboxPayoutBanner';
 import { getHostPaymentsLedger } from '@/features/payments/queries';
 import {
@@ -112,7 +116,75 @@ export default async function HostPaymentsPage({
       {ledger.payoutMode === 'sandbox_auto' &&
         ledger.totals.releasedBdt > 0 && <SandboxPayoutBanner />}
 
+      {ledger.refundMode === 'sandbox_auto' && ledger.refunds.length > 0 && (
+        <Alert
+          data-testid="sandbox-refund-banner"
+          className="border-amber-500/40 bg-amber-50/75 text-amber-950"
+        >
+          <FlaskConicalIcon className="size-4 shrink-0 text-amber-700" />
+          <AlertDescription className="text-xs font-medium">
+            {t('sandboxRefundBanner')}
+          </AlertDescription>
+        </Alert>
+      )}
+
       <LedgerTotalsCards items={totalItems} />
+
+      {ledger.refunds.length > 0 && (
+        <Card
+          data-testid="host-refunds-section"
+          className="border-border bg-card shadow-xs"
+        >
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base font-bold sm:text-lg">
+              {t('refundsSectionTitle')}
+            </CardTitle>
+            <CardDescription>{t('refundsSectionDesc')}</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2.5">
+            {ledger.refunds.map((rf) => (
+              <div
+                key={rf.id}
+                data-testid={`host-refund-row-${rf.id}`}
+                className="flex flex-col gap-3 rounded-xl border border-border bg-muted/25 p-3.5 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-foreground">
+                      {rf.paymentReference}
+                    </span>
+                    <RefundStatusBadge status={rf.status} />
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {rf.eventTitle ?? t('purposes.refund')}
+                    {rf.originalPaymentReference
+                      ? ` · ${t('originalRefShort')}: ${rf.originalPaymentReference}`
+                      : ''}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <CurrencyDisplay
+                    amount={rf.amount}
+                    showDecimals={true}
+                    className="text-base font-extrabold text-emerald-700"
+                  />
+                  <Link
+                    href={`/payments/receipt/${rf.id}`}
+                    data-testid={`refund-advice-link-${rf.id}`}
+                    className={cn(
+                      buttonVariants({ variant: 'outline', size: 'sm' }),
+                      'min-h-11 gap-1.5 px-3 text-xs font-semibold'
+                    )}
+                  >
+                    <FileTextIcon className="size-3.5" />
+                    <span>{t('viewRefundAdvice')}</span>
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Tabs: Payments | Milestones by Event */}
       <div
@@ -384,6 +456,27 @@ export default async function HostPaymentsPage({
                             date: formatDhakaDate(m.dueDate, locale),
                           })}
                         </p>
+                        {m.status === 'refunded' && (
+                          <p className="text-xs text-muted-foreground">
+                            {t('refundedShort')}:{' '}
+                            <CurrencyDisplay
+                              amount={m.refundedAmount}
+                              showDecimals={true}
+                              className="font-semibold text-emerald-700"
+                            />
+                            {m.retainedAmount > 0 && (
+                              <>
+                                {' · '}
+                                {t('retainedShort')}:{' '}
+                                <CurrencyDisplay
+                                  amount={m.retainedAmount}
+                                  showDecimals={true}
+                                  className="font-semibold text-foreground"
+                                />
+                              </>
+                            )}
+                          </p>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">

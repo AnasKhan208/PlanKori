@@ -214,6 +214,7 @@ export function BookingCard({
                 booking.serviceDate
               )}
               hasDisputedMilestone={booking.hasDisputedMilestone}
+              milestoneStatuses={booking.milestones.map((m) => m.status)}
             />
           </div>
         )}

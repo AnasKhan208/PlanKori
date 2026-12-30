@@ -26,15 +26,17 @@ import { Link } from '@/i18n/navigation';
 import { toBengaliDigits } from '@/lib/utils/currency';
 import { formatDhakaDate, formatDhakaDateTime } from '@/lib/utils/date';
 import { CurrencyDisplay } from '@/components/shared/CurrencyDisplay';
+import { CancellationOutcomeCard } from '@/features/payments/components/CancellationOutcomeCard';
 import type { MilestoneCardData } from '@/features/payments/components/MilestoneCard';
 import { MilestoneScheduleList } from '@/features/payments/components/MilestoneScheduleList';
+import type { ContractSettlementLinkItem } from '@/features/payments/queries';
 import { OpenChatButton } from '@/features/chat/components/OpenChatButton';
 import {
   isTrack2ContractFundable,
   type AvailableGateways,
   type PayoutMode,
 } from '@/lib/payments/helpers';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
 import {
@@ -52,6 +54,8 @@ interface BookingDetailViewProps {
   conversationId?: string | null;
   availableGateways?: AvailableGateways;
   payoutMode?: PayoutMode;
+  currentUserId?: string;
+  settlementLinks?: readonly ContractSettlementLinkItem[];
 }
 
 export function BookingDetailView({
@@ -60,6 +64,8 @@ export function BookingDetailView({
   conversationId,
   availableGateways = { sslcommerz: false, bkash: false },
   payoutMode = 'sandbox_auto',
+  currentUserId,
+  settlementLinks = [],
 }: BookingDetailViewProps) {
   const locale = useLocale();
   const t = useTranslations('bookings.detail');
@@ -205,11 +211,20 @@ export function BookingDetailView({
             </Alert>
           )}
 
-          {booking.status === 'cancelled' && booking.cancellationReason && (
-            <Alert variant="destructive" data-testid="booking-cancelled-reason">
-              <AlertTitle>{t('cancelledReasonTitle')}</AlertTitle>
-              <AlertDescription>{booking.cancellationReason}</AlertDescription>
-            </Alert>
+          {booking.status === 'cancelled' && (
+            <CancellationOutcomeCard
+              entityType="booking"
+              cancelledByLabel={
+                currentUserId && booking.cancelledBy === currentUserId
+                  ? t('cancelledByYou')
+                  : (counterpartyName ?? t('cancelledByCounterparty'))
+              }
+              cancelledAt={booking.cancelledAt}
+              cancellationReason={booking.cancellationReason}
+              milestones={booking.milestones}
+              settlementLinks={settlementLinks}
+              showCommission={perspective === 'vendor'}
+            />
           )}
 
           <BookingTimeline
@@ -230,6 +245,7 @@ export function BookingDetailView({
               serviceDate={booking.serviceDate}
               canStartDeliveryWindow={canStartDeliveryWindow}
               hasDisputedMilestone={booking.hasDisputedMilestone}
+              milestoneStatuses={booking.milestones.map((m) => m.status)}
             />
           </div>
         </CardContent>
