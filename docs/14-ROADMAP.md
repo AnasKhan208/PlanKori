@@ -196,10 +196,11 @@ flowchart TD
 - **4. Pages / Routes:** `/host/payments`, `/company/payments`, `/vendor/payments`, `/payments/receipt/[paymentId]`, updated `/host/events/[id]`, `/company/events/[id]`, `/company/bookings/[id]`, `/vendor/bookings/[id]`, `/host/dashboard`, `/company/dashboard`, `/vendor/dashboard`.
 - **5. Dependencies:** `S8`, `S9`, `S11a`.
 
-#### Slice 11c (`S11c`): Cancellation Tiers, Refunds, Strikes & Awarded-Event Cancellation *(Next Task)*
-- **1. Goal:** Implement tiered cancellation refund calculations, refund settlement execution (including completing `S11a` late-conflict refund obligations kept in `initiated`), payee-cancellation strikes, and awarded-event cancellation.
-- **2. Scope:** Cancellation refund tier engine (`> 30d`, `15–30d`, `7–14d`, `< 7d`), payee strike logging & 90-day 3-strike suspension review flag, refund execution updating `S11a` `initiated` refund rows to `succeeded`/`refunded`, and awarded-event cancellation workflows.
-- **3. Dependencies:** `S11b`.
+#### Slice 11c (`S11c`): Cancellation Tiers, Refunds, Strikes & Awarded-Event Cancellation *(Current Task)*
+- **1. Goal:** Implement cancellation of awarded/in-progress events and confirmed/in-delivery bookings, company withdrawal after award, advance-only tiered refund/retention math, refund settlement (including `S11a` late-conflict obligations), cascade to vendor bookings/RFQs, provider strikes with 90-day 3-strike admin alerts, tamper-resistant `preview_cancellation` hash (`PREVIEW_CHANGED`), UI, ledgers, receipts, seed, and tests.
+- **2. Scope:** `cancellation_refund_pct()`, `preview_cancellation()`, extended `cancel_event()` & `cancel_booking()`, `company_withdraw_from_event()`, `settle_pending_refunds()` (service_role only, unscheduled until S14), `admin_log_refund()`, `provider_strikes` + `admin_strike_review`, `platform_settings.refund_mode` (`sandbox_auto`/`admin_manual`) + `get_refund_mode()`, `CancellationDialog`/`RefundTierTable`/`CancellationOutcomeCard`/`RefundStatusBadge`/`StrikeWarning`, ledger Refunds sections, and Refund Advice receipts.
+- **3. Database Changes:** `0013a_s11c_enum_additions.sql` (`contract_cancelled`, `refund_settled`, `strike_threshold`) and `0013_s11c_cancellation_refunds.sql`.
+- **4. Dependencies:** `S8`, `S9`, `S11a`, `S11b`.
 
 ---
 

@@ -96,3 +96,8 @@
 - *Chaya Chobi Wedding Films:* `"Full Biye + Holud 2-Day Drone & Cinema"` (`per_event`, `৳ 1,10,000`); `"Corporate Conference Coverage"` (`per_day`, `৳ 35,000`).
 - *Dhoni Pro Sound & LED:* `"Outdoor Concert Line-Array + P3 LED Wall"` (`per_day`, `৳ 95,000`).
 - *Royal Wedding Fleet BD:* `"Vintage Bride Car + 2x Hiace Guest Shuttle"` (`per_day`, `৳ 28,000`).
+
+## S11c Verification Coverage
+- **Unit (`tests/unit/s11c-cancellation-refunds.test.ts`):** All 22 vectors in `tests/fixtures/cancellation-refund-vectors.json`, paisa sum exactness, eligibility matrix, cascade planner, 90-day 3-strike window, ledger totals (incl. 0% refund at 1–6d and settled vs pending retention payouts), localized EN/BN parity, email templates.
+- **SQL Editor (`docs/sql/tests/s11c-verify.sql`):** Self-cleaning (`'s11cv-'` marker) 10-check verification covering privileges/RLS, tier boundaries, preview parity, 45/20/10/3d host cancels + cascade + date release + RFQ cancel + live session close + chat lock, idempotency, blocked states, company withdrawal, booking cancels + 3-strike alert, `admin_strike_review`, `admin_manual` + `admin_log_refund`, math CHECKs, late-conflict + `settle_pending_refunds`.
+- **Playwright:** `tests/e2e/cancellation.spec.ts` (desktop), `tests/e2e/cancellation-security.spec.ts` (API/RLS + 6 concurrency races), `tests/e2e/layout.spec.ts` (360px overflow + >=44px tap targets), updated `tests/e2e/bookings.spec.ts`.
