@@ -1443,6 +1443,23 @@ GRANT SELECT ON public.public_vendor_availability TO anon, authenticated, servic
 --   Revoked S8 client RPCs: confirm_booking_completed, confirm_event_completed
 --   AFTER UPDATE Trigger (exception-isolated): trg_s11b_escrow_milestones_notify
 
+-- 6.17 S11c Cancellations, Refund Tiers, Retention Payouts, Cascade & Provider Strikes (S11c, ADR-082..ADR-087)
+-- Full definitions maintained in supabase/migrations/0013a_s11c_enum_additions.sql and
+-- 0013_s11c_cancellation_refunds.sql:
+--   Enum additions: milestone_status += 'cancelled', notification_type += ('contract_cancelled', 'refund_settled', 'strike_threshold')
+--   Columns: escrow_milestones.{retained_amount, retained_commission_amount, retained_net_payout_amount, cancelled_at, cancellation_ref}
+--     + chk_escrow_milestones_refunded_math
+--   New table: public.provider_strikes (RLS enabled, zero client privileges, unique anti-dup indexes)
+--   Platform setting: refund_mode ('sandbox_auto' | 'admin_manual'), seeded 'sandbox_auto'
+--   Index: idx_payments_milestone_cancel_refund_unique, idx_payments_refund_pending
+--   Views (security_barrier): public.admin_strike_review (admin-only), updated company_awarded_events (+cancelled),
+--     updated my_payment_ledger (+refunded_total, payment_kind, refund_mode, original_payment_reference),
+--     updated my_escrow_milestones_ledger (+retained columns)
+--   Functions: cancellation_refund_pct (IMMUTABLE), get_refund_mode, preview_cancellation, extended cancel_event & cancel_booking,
+--     company_withdraw_from_event, settle_pending_refunds (service_role ONLY), admin_log_refund (admin ONLY),
+--     updated admin_log_payout, complete_payment (contract_cancelled recovery), get_receipt (Refund advice + retention)
+--   Triggers: updated S11a late-conflict triggers, updated S9 event/booking/bid triggers, trg_s11c_payments_refund_settled_notify
+
 -- ============================================================================
 -- 7. IDEMPOTENT CATALOG SEED DATA (Plans + Bangladeshi Event & Vendor Categories)
 -- ============================================================================
@@ -1473,7 +1490,8 @@ ON CONFLICT (code) DO NOTHING;
 INSERT INTO public.platform_settings (key, value_numeric, value_text) VALUES
   ('commission_company_pct', 3.00, NULL),
   ('commission_vendor_pct', 3.00, NULL),
-  ('payout_mode', NULL, 'sandbox_auto')
+  ('payout_mode', NULL, 'sandbox_auto'),
+  ('refund_mode', NULL, 'sandbox_auto')
 ON CONFLICT (key) DO NOTHING;
 
 INSERT INTO public.event_categories (slug, name_en, name_bn, icon_name, display_order) VALUES

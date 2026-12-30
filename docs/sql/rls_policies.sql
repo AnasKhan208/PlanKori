@@ -748,3 +748,23 @@ CREATE POLICY "storage_dispute_evidence_write" ON storage.objects
         AND (d.raised_by = auth.uid() OR d.against_profile_id = auth.uid())
     )
   );
+
+-- ============================================================================
+-- 8. SLICE S11c: PROVIDER STRIKES, ADMIN STRIKE REVIEW & CANCELLATION RPCs
+-- ============================================================================
+
+-- provider_strikes: RLS enabled, ZERO client privileges (service_role only).
+-- ALTER TABLE public.provider_strikes ENABLE ROW LEVEL SECURITY;
+-- REVOKE ALL ON TABLE public.provider_strikes FROM PUBLIC, anon, authenticated;
+-- GRANT ALL ON TABLE public.provider_strikes TO service_role;
+
+-- admin_strike_review (security_barrier owner-rights view, WHERE public.is_admin())
+-- REVOKE ALL ON public.admin_strike_review FROM PUBLIC, anon;
+-- GRANT SELECT ON public.admin_strike_review TO authenticated, service_role;
+
+-- S11c RPC execute grants summary:
+--   authenticated + service_role: get_refund_mode(), cancellation_refund_pct(int, boolean, boolean)
+--   authenticated only: preview_cancellation(text, uuid), cancel_event(uuid, text, text),
+--     company_withdraw_from_event(uuid, text, text), cancel_booking(uuid, text, text),
+--     admin_log_refund(uuid, text, text) [is_admin() enforced inside]
+--   service_role only: settle_pending_refunds(int) and all internal _* helpers
