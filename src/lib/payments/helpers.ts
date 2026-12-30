@@ -504,16 +504,19 @@ export function computeHostLedgerTotals(
     status: MilestoneStatus;
     grossAmount: number;
     refundedAmount?: number | null;
+    retainedAmount?: number | null;
   }>
 ): {
   paidBdt: number;
   inEscrowBdt: number;
   releasedBdt: number;
   refundedBdt: number;
+  retainedBdt: number;
 } {
   let inEscrowPaisa = 0;
   let releasedPaisa = 0;
   let refundedPaisa = 0;
+  let retainedPaisa = 0;
 
   for (const m of milestones) {
     const gross = toPaisa(m.grossAmount);
@@ -532,15 +535,24 @@ export function computeHostLedgerTotals(
     } else if (m.status === 'released') {
       releasedPaisa += gross;
     } else if (m.status === 'refunded') {
-      refundedPaisa += refunded > 0 ? refunded : gross;
+      // S11c: respect exact refundedAmount (including 0 for 1-6d 0% refund tier)
+      const explicitRetained =
+        m.retainedAmount !== undefined && m.retainedAmount !== null
+          ? toPaisa(m.retainedAmount)
+          : Math.max(gross - refunded, 0);
+      refundedPaisa += refunded;
+      retainedPaisa += Math.max(explicitRetained, 0);
     }
   }
 
   return {
-    paidBdt: fromPaisa(inEscrowPaisa + releasedPaisa + refundedPaisa),
+    paidBdt: fromPaisa(
+      inEscrowPaisa + releasedPaisa + refundedPaisa + retainedPaisa
+    ),
     inEscrowBdt: fromPaisa(inEscrowPaisa),
     releasedBdt: fromPaisa(releasedPaisa),
     refundedBdt: fromPaisa(refundedPaisa),
+    retainedBdt: fromPaisa(retainedPaisa),
   };
 }
 
@@ -550,6 +562,10 @@ export function computePayeeLedgerTotals(
     grossAmount: number;
     commissionAmount: number;
     netPayoutAmount: number;
+    retainedAmount?: number | null;
+    retainedCommissionAmount?: number | null;
+    retainedNetPayoutAmount?: number | null;
+    retentionPayoutStatus?: PaymentStatus | null;
   }>
 ): {
   releasedNetBdt: number;
@@ -573,6 +589,20 @@ export function computePayeeLedgerTotals(
       m.status === 'approved_for_release'
     ) {
       pendingReleaseNetPaisa += toPaisa(m.netPayoutAmount);
+    } else if (m.status === 'refunded') {
+      const retainedNet = toPaisa(m.retainedNetPayoutAmount ?? 0);
+      if (retainedNet > 0) {
+        if (
+          m.retentionPayoutStatus === 'initiated' ||
+          m.retentionPayoutStatus === 'processing'
+        ) {
+          pendingReleaseNetPaisa += retainedNet;
+        } else {
+          releasedNetPaisa += retainedNet;
+          totalCommissionPaisa += toPaisa(m.retainedCommissionAmount ?? 0);
+          releasedGrossPaisa += toPaisa(m.retainedAmount ?? 0);
+        }
+      }
     }
   }
 
@@ -626,4 +656,248 @@ export function formatRemainingAutoApproval(
   const hours = Math.floor(diffMin / 60);
   const minutes = diffMin % 60;
   return { expired: false, hours, minutes };
+}
+
+// ============================================================================
+// Slice S11c: Cancellation Eligibility, Cascade Planning, Strikes & Refunds
+// ============================================================================
+
+export type RefundMode = 'sandbox_auto' | 'admin_manual';
+
+export type CancellationTargetType =
+  | 'event'
+  | 'company_withdrawal'
+  | 'booking';
+
+export type CancellationBlockReason =
+  | 'wrong_role'
+  | 'invalid_status'
+  | 'on_or_after_target_date'
+  | 'pending_release'
+  | 'disputed_milestone';
+
+export interface CancellationEligibilityInput {
+  targetType: CancellationTargetType;
+  actorRole: 'host' | 'company' | 'vendor';
+  status: EventStatus | BookingStatus;
+  targetDateYmd: string;
+  todayDhakaYmd?: string;
+  milestoneStatuses: readonly MilestoneStatus[];
+  cascadedBookingMilestoneStatuses?: readonly MilestoneStatus[];
+}
+
+export interface CancellationEligibilityResult {
+  canCancel: boolean;
+  daysBefore: number;
+  isPayerCancel: boolean;
+  willRecordStrike: boolean;
+  blockedReasons: CancellationBlockReason[];
+}
+
+const MS_PER_DAY = 86_400_000;
+
+function diffYmdDays(targetYmd: string, todayYmd: string): number {
+  const [ty = 0, tm = 1, td = 1] = targetYmd.split('-').map(Number);
+  const [cy = 0, cm = 1, cd = 1] = todayYmd.split('-').map(Number);
+  const targetUtc = Date.UTC(ty, tm - 1, td);
+  const todayUtc = Date.UTC(cy, cm - 1, cd);
+  return Math.round((targetUtc - todayUtc) / MS_PER_DAY);
+}
+
+/**
+ * Pure mirror of S11c D2 cancellation eligibility rules in `Asia/Dhaka`.
+ */
+export function evaluateCancellationEligibility(
+  input: CancellationEligibilityInput
+): CancellationEligibilityResult {
+  const today = input.todayDhakaYmd ?? getTodayInDhaka();
+  const daysBefore = diffYmdDays(input.targetDateYmd, today);
+  const blocked: CancellationBlockReason[] = [];
+
+  let isPayerCancel = true;
+  let willRecordStrike = false;
+
+  if (input.targetType === 'event') {
+    if (input.actorRole !== 'host') {
+      blocked.push('wrong_role');
+    }
+    if (input.status !== 'awarded' && input.status !== 'in_progress') {
+      blocked.push('invalid_status');
+    }
+    if (daysBefore < 1) {
+      blocked.push('on_or_after_target_date');
+    }
+    isPayerCancel = true;
+    willRecordStrike = false;
+  } else if (input.targetType === 'company_withdrawal') {
+    if (input.actorRole !== 'company') {
+      blocked.push('wrong_role');
+    }
+    if (input.status !== 'awarded' && input.status !== 'in_progress') {
+      blocked.push('invalid_status');
+    }
+    if (daysBefore < 1) {
+      blocked.push('on_or_after_target_date');
+    }
+    isPayerCancel = false;
+    willRecordStrike = true;
+  } else {
+    if (input.actorRole === 'company') {
+      isPayerCancel = true;
+      willRecordStrike = false;
+      if (input.status === 'pending_advance') {
+        // Always allowed before advance funding (S8)
+      } else if (input.status === 'confirmed') {
+        if (daysBefore < 1) {
+          blocked.push('on_or_after_target_date');
+        }
+      } else {
+        blocked.push('invalid_status');
+      }
+    } else if (input.actorRole === 'vendor') {
+      isPayerCancel = false;
+      if (input.status === 'pending_advance') {
+        willRecordStrike = false;
+      } else if (
+        input.status === 'confirmed' ||
+        input.status === 'in_delivery'
+      ) {
+        // Vendors may cancel confirmed or in_delivery bookings any time (even on the day) with a strike
+        willRecordStrike = true;
+      } else {
+        blocked.push('invalid_status');
+      }
+    } else {
+      blocked.push('wrong_role');
+    }
+  }
+
+  const allMs = [
+    ...input.milestoneStatuses,
+    ...(input.cascadedBookingMilestoneStatuses ?? []),
+  ];
+  if (
+    allMs.some(
+      (s) => s === 'release_requested' || s === 'approved_for_release'
+    )
+  ) {
+    blocked.push('pending_release');
+  }
+  if (allMs.some((s) => s === 'disputed')) {
+    blocked.push('disputed_milestone');
+  }
+
+  const uniqueReasons = Array.from(new Set(blocked));
+  return {
+    canCancel: uniqueReasons.length === 0,
+    daysBefore,
+    isPayerCancel,
+    willRecordStrike,
+    blockedReasons: uniqueReasons,
+  };
+}
+
+export interface EventCascadePlan<T extends { status: BookingStatus }> {
+  toCancel: T[];
+  untouched: T[];
+  alreadyCancelled: T[];
+}
+
+export function planEventCancellationCascade<
+  T extends { status: BookingStatus },
+>(bookings: readonly T[]): EventCascadePlan<T> {
+  const toCancel: T[] = [];
+  const untouched: T[] = [];
+  const alreadyCancelled: T[] = [];
+
+  for (const bk of bookings) {
+    if (
+      bk.status === 'pending_advance' ||
+      bk.status === 'confirmed' ||
+      bk.status === 'in_delivery'
+    ) {
+      toCancel.push(bk);
+    } else if (bk.status === 'delivered' || bk.status === 'completed') {
+      untouched.push(bk);
+    } else if (bk.status === 'cancelled') {
+      alreadyCancelled.push(bk);
+    }
+  }
+
+  return { toCancel, untouched, alreadyCancelled };
+}
+
+export const STRIKE_WINDOW_DAYS = 90;
+export const STRIKE_THRESHOLD_COUNT = 3;
+
+export function countStrikesInWindow(
+  strikeCreatedAtIsos: readonly string[],
+  nowMs: number = Date.now(),
+  windowDays: number = STRIKE_WINDOW_DAYS
+): number {
+  const cutoffMs = nowMs - windowDays * MS_PER_DAY;
+  let count = 0;
+  for (const iso of strikeCreatedAtIsos) {
+    const ts = Date.parse(iso);
+    if (!Number.isNaN(ts) && ts >= cutoffMs && ts <= nowMs) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export function hasReachedStrikeThreshold(
+  strikesInWindow: number,
+  threshold: number = STRIKE_THRESHOLD_COUNT
+): boolean {
+  return strikesInWindow >= threshold;
+}
+
+export function computeLedgerRefundTotals(
+  refundRows: ReadonlyArray<{
+    status: PaymentStatus;
+    amount: number;
+  }>
+): {
+  settledRefundBdt: number;
+  pendingRefundBdt: number;
+  totalRefundBdt: number;
+} {
+  let settledPaisa = 0;
+  let pendingPaisa = 0;
+
+  for (const row of refundRows) {
+    const amt = toPaisa(row.amount);
+    if (row.status === 'succeeded') {
+      settledPaisa += amt;
+    } else if (row.status === 'initiated' || row.status === 'processing') {
+      pendingPaisa += amt;
+    }
+  }
+
+  return {
+    settledRefundBdt: fromPaisa(settledPaisa),
+    pendingRefundBdt: fromPaisa(pendingPaisa),
+    totalRefundBdt: fromPaisa(settledPaisa + pendingPaisa),
+  };
+}
+
+export function totalRefundedForPayment(
+  originalPaymentId: string,
+  refundRows: ReadonlyArray<{
+    status: PaymentStatus;
+    amount: number;
+    originalPaymentId?: string | null;
+  }>
+): number {
+  let sumPaisa = 0;
+  for (const row of refundRows) {
+    if (
+      row.status === 'succeeded' &&
+      row.originalPaymentId === originalPaymentId
+    ) {
+      sumPaisa += toPaisa(row.amount);
+    }
+  }
+  return fromPaisa(sumPaisa);
 }

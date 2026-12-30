@@ -156,6 +156,34 @@ function getLocalizedCopy(
           ctaLabel,
           footer,
         };
+      case 'contract_cancelled': {
+        const refText = bookingRef !== 'your booking' ? bookingRef : eventTitle;
+        const refundedAmount = readParamString(params, 'refundedAmount', '');
+        const retainedNetAmount = readParamString(params, 'retainedNetAmount', '');
+        const detail = refundedAmount
+          ? ` রিফান্ড: ৳ ${refundedAmount}।`
+          : retainedNetAmount
+            ? ` নিট রিটেনশন পেআউট: ৳ ${retainedNetAmount}।`
+            : '';
+        return {
+          subject: `চুক্তি বাতিল হয়েছে: ${refText}`,
+          heading: 'চুক্তি বাতিলের বিজ্ঞপ্তি',
+          body: `"${refText}" বাতিল করা হয়েছে।${detail} বিস্তারিত দেখতে PlanKori-তে লগইন করুন।`,
+          ctaLabel,
+          footer,
+        };
+      }
+      case 'refund_settled': {
+        const refundedAmount = readParamString(params, 'refundedAmount', amount);
+        const paymentReference = readParamString(params, 'paymentReference', '');
+        return {
+          subject: `রিফান্ড সম্পন্ন হয়েছে${paymentReference ? `: ${paymentReference}` : ''}`,
+          heading: 'রিফান্ড সম্পন্ন',
+          body: `আপনার ${refundedAmount ? `৳ ${refundedAmount} ` : ''}রিফান্ড সফলভাবে রেকর্ড ও সম্পন্ন হয়েছে। PlanKori-তে রিফান্ড অ্যাডভাইস দেখুন।`,
+          ctaLabel,
+          footer,
+        };
+      }
       case 'milestone_released':
         return {
           subject: 'মাইলস্টোন পেমেন্ট রিলিজ হয়েছে',
@@ -256,6 +284,34 @@ function getLocalizedCopy(
         ctaLabel,
         footer,
       };
+    case 'contract_cancelled': {
+      const refText = bookingRef !== 'your booking' ? bookingRef : eventTitle;
+      const refundedAmount = readParamString(params, 'refundedAmount', '');
+      const retainedNetAmount = readParamString(params, 'retainedNetAmount', '');
+      const detail = refundedAmount
+        ? ` Refund to payer: BDT ${refundedAmount}.`
+        : retainedNetAmount
+          ? ` Net retention payout: BDT ${retainedNetAmount}.`
+          : '';
+      return {
+        subject: `Contract cancelled: ${refText}`,
+        heading: 'Contract Cancellation Notice',
+        body: `"${refText}" has been cancelled.${detail} Sign in to PlanKori to review the outcome and ledger entries.`,
+        ctaLabel,
+        footer,
+      };
+    }
+    case 'refund_settled': {
+      const refundedAmount = readParamString(params, 'refundedAmount', amount);
+      const paymentReference = readParamString(params, 'paymentReference', '');
+      return {
+        subject: `Refund settled${paymentReference ? `: ${paymentReference}` : ''}`,
+        heading: 'Refund Settled',
+        body: `Your refund${refundedAmount ? ` of BDT ${refundedAmount}` : ''} has been settled. Sign in to PlanKori to view your refund advice.`,
+        ctaLabel,
+        footer,
+      };
+    }
     case 'milestone_released':
       return {
         subject: 'Escrow milestone released',
